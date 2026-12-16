@@ -1,0 +1,20 @@
+NEXORA — Phase 24: Intent & Dialogue Intelligence
+
+This is an incremental patch. Apply it to the NEXORA project after the Central AI Hub + Personality / Phase 23 patch.
+
+1. Back up your current project.
+2. Extract this ZIP into the NEXORA project root and allow files to be overwritten.
+3. Open PowerShell in apps\api and run:
+
+   npm run typecheck
+   npx vitest run tests/unit/dialogue-intelligence.test.ts tests/unit/ai-prompts.test.ts
+
+No database migration is required.
+
+Files in this patch:
+- apps/api/src/modules/ai/dialogue-intelligence.ts (new)
+- apps/api/src/modules/ai/chat.service.ts
+- apps/api/src/modules/ai/prompts.ts
+- apps/api/tests/unit/dialogue-intelligence.test.ts (new)
+- apps/api/tests/unit/ai-prompts.test.ts
+- docs/PHASE24_INTENT_DIALOGUE_INTELLIGENCE_FA.md (new)

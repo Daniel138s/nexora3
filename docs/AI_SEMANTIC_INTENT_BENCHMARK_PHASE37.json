@@ -1,0 +1,8 @@
+{
+  "benchmark": "semantic-intent-v1",
+  "total": 30,
+  "passed": 30,
+  "failed": 0,
+  "accuracy": 100,
+  "failures": []
+}

@@ -1,0 +1,9 @@
+apps/web/src/app/layout.tsx
+apps/web/src/app/product-refresh-v19.css
+apps/web/src/app/product-refresh-v20.css
+apps/web/src/app/(app)/calendar/page.tsx
+apps/web/src/app/(app)/my-work/page.tsx
+apps/web/src/app/(app)/goals/page.tsx
+apps/web/src/components/product/agent-center-page.tsx
+NEXORA_V18_59_FIGMA_REDESIGN_FA.md
+NEXORA_V18_59_CHANGED_FILES.txt

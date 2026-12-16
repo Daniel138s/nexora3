@@ -1,0 +1,56 @@
+NEXORA v18.57.4 — Phase 57.1.4: Backend Simplification & Hygiene
+
+Modified files:
+  .env.example
+  NEXORA_AI_VERSION.txt
+  NEXORA_FULL_PROJECT_MANIFEST_FA.md
+  README.md
+  apps/api/.env.example
+  apps/api/package-lock.json
+  apps/api/package.json
+  apps/api/scripts/ai-cost-baseline.ts
+  apps/api/src/config/env.ts
+  apps/api/src/config/version.ts
+  apps/api/src/modules/ai/agent-run.service.ts
+  apps/api/src/modules/ai/gateway.ts
+  apps/api/src/modules/ai/model-pricing.ts
+  apps/api/src/modules/ai/provider-resilience.test.ts
+  apps/api/src/modules/ai/provider.ts
+  apps/api/src/modules/ai/providers/index.ts
+  apps/api/src/modules/ai/usage-ledger.ts
+  apps/api/tests/setup-env.ts
+  apps/api/tests/unit/ai-model-pricing.test.ts
+  apps/api/tests/unit/env.test.ts
+  apps/api/tsconfig.build.json
+  apps/api/vitest.config.ts
+
+Removed files:
+  apps/api/scripts/diagnose-anthropic.ts
+  apps/api/scripts/diagnose-gemini.ts
+  apps/api/scripts/diagnose-groq.ts
+  apps/api/scripts/diagnose-orcarouter.ts
+  apps/api/src/modules/ai/chat/calendar.handlers.ts
+  apps/api/src/modules/ai/chat/misc.utils.ts
+  apps/api/src/modules/ai/chat/routine.handlers.ts
+  apps/api/src/modules/ai/chat/tool-execution.service.ts
+  apps/api/src/modules/ai/chat/verification.service.ts
+  apps/api/src/modules/ai/providers/anthropic.provider.ts
+  apps/api/src/modules/ai/providers/gemini-proxy-fetch.ts
+  apps/api/src/modules/ai/providers/gemini.provider.ts
+  apps/api/src/modules/ai/providers/groq.provider.ts
+  apps/api/src/modules/ai/providers/orcarouter.provider.ts
+  apps/api/src/modules/ai/providers/token-budget.ts
+  apps/api/tests/unit/anthropic-provider.test.ts
+  apps/api/tests/unit/gemini-provider.test.ts
+  apps/api/tests/unit/groq-provider.test.ts
+  apps/api/tests/unit/groq-token-budget.test.ts
+  apps/api/tests/unit/orcarouter-provider.test.ts
+  apps/api/tests/unit/token-budget.test.ts
+
+Added files:
+  NEXORA_V18_57_4_CHANGED_FILES.txt
+  NEXORA_V18_57_4_BACKEND_AUDIT_FA.md
+  NEXORA_V18_57_4_INSTALL_FA.md
+  NEXORA_V18_57_4_RELEASE_NOTES_FA.md
+
+No Prisma migration, Prisma schema, or frontend files were changed.

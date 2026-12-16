@@ -1,0 +1,20 @@
+{
+  "benchmark": "ai-intent-routing",
+  "total": 150,
+  "passed": 150,
+  "failed": 0,
+  "accuracy": 100,
+  "failures": [],
+  "scope": [
+    "intent classification",
+    "tool selection",
+    "read-only versus write-tool separation",
+    "explicit task-title detection",
+    "forced tool sequencing for task creation, task lookup, calendar writes and rescheduling"
+  ],
+  "execution": "Deterministic local harness: TypeScript sources transpiled and executed with Node 22.16.0",
+  "provider_e2e": "not measured",
+  "database_integration": "not measured",
+  "vitest_full_suite": "not run",
+  "full_typecheck_and_build": "not run"
+}

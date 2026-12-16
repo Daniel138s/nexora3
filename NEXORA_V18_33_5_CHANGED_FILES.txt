@@ -1,0 +1,10 @@
+apps/api/src/modules/ai/intent-typo-detection.ts
+apps/api/src/modules/ai/conversation-understanding.ts
+apps/api/tests/unit/conversation-understanding.test.ts
+apps/api/tests/integration/ai.test.ts
+apps/api/src/config/version.ts
+NEXORA_AI_VERSION.txt
+NEXORA_V18_33_5_RELEASE_NOTES_FA.md
+NEXORA_V18_33_5_INSTALL_FA.md
+docs/PHASE55_NATURAL_LANGUAGE_UNDERSTANDING_FA.md
+NEXORA_FULL_PROJECT_MANIFEST_FA.md

@@ -1,0 +1,68 @@
+{
+  "name": "nexora-api",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/server.ts",
+    "build": "prisma generate && tsc --project ./tsconfig.build.json",
+    "start": "node --env-file-if-exists=.env dist/server.js",
+    "typecheck": "prisma generate && tsc --project ./tsconfig.json --noEmit",
+    "test": "prisma generate && vitest run --config ./vitest.config.ts",
+    "test:watch": "vitest --config ./vitest.config.ts",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "ai:diagnose": "tsx --env-file-if-exists=.env scripts/diagnose-gapgpt.ts",
+    "start:worker": "node --env-file-if-exists=.env dist/worker.js",
+    "start:scheduler": "node --env-file-if-exists=.env dist/scheduler.js",
+    "dev:worker": "tsx watch --env-file-if-exists=.env src/worker.ts",
+    "dev:scheduler": "tsx watch --env-file-if-exists=.env src/scheduler.ts",
+    "ai:benchmark:intent": "tsx scripts/ai-intent-benchmark.ts",
+    "ai:benchmark:semantic": "tsx scripts/ai-semantic-intent-benchmark.ts",
+    "ai:benchmark:conversation": "tsx --env-file-if-exists=.env scripts/ai-conversation-quality-benchmark.ts",
+    "ai:diagnose:tools": "tsx --env-file-if-exists=.env scripts/diagnose-tool-calling.ts",
+    "ai:baseline": "prisma generate && tsx --env-file-if-exists=.env scripts/ai-cost-baseline.ts",
+    "ai:pricing:check": "tsx --env-file-if-exists=.env scripts/ai-pricing-check.ts",
+    "ai:context:check": "tsx scripts/ai-context-check.ts",
+    "test:unit": "prisma generate && vitest run --config ./vitest.config.ts tests/unit src",
+    "test:integration": "prisma generate && vitest run --config ./vitest.config.ts tests/integration",
+    "db:validate": "prisma validate --schema ./prisma/schema.prisma"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
+    "jose": "^6.2.13",
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.5",
+    "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "pino-pretty": "^13.2.0",
+    "prisma": "^7.10.1",
+    "supertest": "^7.3.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "effect": "3.22.1",
+    "ws": "8.23.0"
+  }
+}

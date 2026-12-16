@@ -1,0 +1,6 @@
+apps/api/src/modules/ai/chat-action-planner.ts
+apps/api/tests/unit/chat-action-planner.test.ts
+apps/api/tests/integration/ai.test.ts
+NEXORA_AI_VERSION.txt
+NEXORA_V18_17_RELEASE_NOTES_FA.md
+docs/NEXORA_V18_17_AI_CALENDAR_DIALOGUE_REPAIR_FA.md

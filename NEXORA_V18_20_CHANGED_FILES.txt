@@ -1,0 +1,7 @@
+apps/api/src/modules/ai/chat.service.ts
+apps/api/src/modules/ai/dialogue-state.ts
+apps/api/tests/integration/ai.test.ts
+NEXORA_AI_VERSION.txt
+NEXORA_V18_20_RELEASE_NOTES_FA.md
+NEXORA_V18_20_CHANGED_FILES.txt
+README.md

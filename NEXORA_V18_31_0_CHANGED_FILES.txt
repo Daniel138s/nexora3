@@ -1,0 +1,22 @@
+NEXORA v18.31.0 — Phase 53: Live Conversational Quality & Execution Benchmark
+
+apps/api/scripts/ai-conversation-quality-benchmark.ts
+apps/api/tests/fixtures/ai-conversation-quality-benchmark.ts
+apps/api/tests/unit/ai-conversation-quality-benchmark.test.ts
+apps/api/src/modules/ai/chat-context-router.ts
+apps/api/tests/unit/chat-context-router.test.ts
+apps/api/src/config/version.ts
+apps/api/package.json
+apps/api/tsconfig.json
+package.json
+NEXORA_AI_VERSION.txt
+README.md
+docs/ROADMAP.md
+docs/PHASE53_LIVE_CONVERSATIONAL_QUALITY_BENCHMARK_FA.md
+NEXORA-PHASE53-INSTALL-FA.md
+NEXORA_V18_31_0_RELEASE_NOTES_FA.md
+NEXORA_FULL_PROJECT_MANIFEST_FA.md
+
+No Prisma schema or migration changes.
+No frontend source files changed.
+No new npm dependencies.

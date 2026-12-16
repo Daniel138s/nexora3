@@ -1,0 +1,17 @@
+/* v15: task collaboration surfaces and real analytics workspace. */
+.task-detail-dialog { width: min(100%, 1120px); max-width: 1120px; max-height: min(94dvh, 980px); border-radius: 22px; }
+.task-detail-dialog > header { padding: 21px 25px 17px; }
+.task-detail-dialog > header h2 { font-size: 17px; line-height: 1.4; }
+.task-detail-body { padding: 20px 25px 24px; }
+.task-detail-dialog > footer { padding: 14px 25px; }
+.task-detail-body .product-input { min-height: 42px; width: 100%; border: 1px solid var(--nexora-line); border-radius: 10px; padding: 9px 11px; color: var(--nexora-ink); background: var(--nexora-surface); font-size: 12px; outline: none; }
+.task-detail-body .product-input:focus { border-color: #9c97ff; box-shadow: 0 0 0 3px rgba(98,92,245,.10); }
+.task-detail-body .product-input::placeholder { color: var(--nexora-faint); }
+.task-detail-dialog article { background: var(--nexora-surface); }
+.task-detail-dialog button:disabled { cursor: not-allowed; opacity: .55; }
+@media (max-width: 767px) {
+  .task-detail-dialog { width: 100%; max-height: 96dvh; border-radius: 20px 20px 0 0; }
+  .task-detail-dialog > header { padding: 15px 15px 12px; }
+  .task-detail-body { padding: 14px 13px 18px; }
+  .task-detail-dialog > footer { padding: 11px 13px calc(11px + env(safe-area-inset-bottom)); }
+}

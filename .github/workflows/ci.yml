@@ -1,0 +1,91 @@
+name: NEXORA CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexora-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nexora_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nexora_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexora_test
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexora_test
+      JWT_ACCESS_SECRET: ci-only-secret-value-at-least-32-characters-long
+      AI_PROVIDER: mock
+      LOG_LEVEL: silent
+      API_ORIGIN: http://localhost:4000
+      TEST_API_ORIGIN: http://127.0.0.1:4000
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.2
+          cache: npm
+          cache-dependency-path: |
+            apps/api/package-lock.json
+            apps/web/package-lock.json
+
+      - name: Install API dependencies
+        run: npm ci --prefix apps/api
+
+      - name: Install Web dependencies
+        run: npm ci --prefix apps/web
+
+      - name: Generate Prisma Client
+        run: npm run db:generate
+
+      - name: Typecheck API and Web
+        run: npm run typecheck
+
+      - name: Run API unit and integration tests
+        run: npm run test:api
+
+      - name: Start API for Web smoke tests
+        run: |
+          nohup npm run dev:api > /tmp/nexora-api.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4000/api/v1/health/ready > /dev/null; then
+              echo "API is ready for Web smoke tests"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/nexora-api.log
+          exit 1
+
+      - name: Run Web component and smoke tests
+        run: npm run test:web:smoke
+
+      - name: Build API
+        run: npm run build:api
+
+      - name: Build Web
+        run: npm run build:web

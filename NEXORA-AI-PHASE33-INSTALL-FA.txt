@@ -1,0 +1,22 @@
+NEXORA AI PHASE 33 — INSTALL NOTES
+
+این نسخه بهینه‌سازی هوشمندی مکالمه و مصرف توکن را اضافه می‌کند.
+
+- هیچ Migration دیتابیس لازم نیست.
+- وابستگی جدیدی اضافه نشده است.
+- فایل apps/api/.env فعلی را نگه دارید.
+- Node.js حداقل 22.22.2 لازم است.
+
+پس از جایگزینی پروژه و نصب وابستگی‌ها:
+
+cd apps/api
+npm ci
+npx prisma generate
+npm run typecheck
+npx vitest run tests/unit/chat-context-router.test.ts tests/unit/chat-prefetch.test.ts tests/unit/dialogue-intelligence.test.ts tests/unit/ai-prompts.test.ts tests/unit/ai-tools.test.ts
+npm test
+npm run dev
+
+برای مقایسه مصرف توکن، چند درخواست ثابت را با Provider واقعی اجرا و لاگ‌های AI chat context prepared و AI chat workflow completed را بررسی کنید.
+
+توجه: تست کامل، Build نهایی و تست زنده GapGPT در محیط بسته‌سازی اجرا نشده‌اند.

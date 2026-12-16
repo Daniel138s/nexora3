@@ -1,0 +1,458 @@
+NEXORA — نقشه راه جامع بک‌اند برای تبدیل‌شدن به محصول تجاری حرفه‌ای
+نسخه سند: 1.0
+مبنای فنی فعلی: v18.33.0
+مرحله توسعه بعدی: Phase 55 — Execution Reliability (پس از تأیید تست‌های v18.33.0)
+
+وضعیت فنی آخرین نسخه:
+- v18.33.0 / Phase 54.2 — Intelligent Context & Token Optimization پیاده‌سازی شده؛
+  اجرای کامل Typecheck/Vitest/Build در محیط محلی هنوز لازم است.
+- معماری فعلی از یک مدل اصلی GapGPT استفاده می‌کند؛ مدل دوم در این مرحله لازم نیست.
+- بودجه تطبیقی Context، Prompt فشرده محدود Read-only و Prompt Attribution اضافه شده‌اند.
+- هیچ کاهش هزینه واقعی تا زمان مقایسه Usage دقیق Provider قبل/بعد قطعی اعلام نمی‌شود.
+
+======================================================================
+۱) چشم‌انداز محصول
+======================================================================
+
+NEXORA باید یک دستیار اجرایی و سیستم مدیریت کار هوشمند باشد؛ نه صرفاً یک
+Task Manager و نه فقط یک Chatbot.
+
+کاربر شخصی باید بتواند تمام کارهای زندگی و کارش را در یک محیط مدیریت کند:
+- هدف‌های روزانه، هفتگی، ماهانه و سالانه تعریف کند.
+- هدف‌ها را به نتایج قابل‌اندازه‌گیری، Milestone و Task تبدیل کند.
+- زمان واقعی و ظرفیت آزادش را در نظر بگیرد.
+- برنامه را با تقویم، تعهدها، عادت‌ها و محدودیت‌های شخصی هماهنگ کند.
+- اگر کاری انجام نشد، برنامه را واقع‌بینانه بازسازی کند.
+- در کمبود زمان، اولویت، حذف، جابه‌جایی یا واگذاری کار پیشنهاد بگیرد.
+
+کاربر تیمی نیز باید بتواند در Workspace مستقل از فضای شخصی کار کند:
+- تیم، پروژه، عضو، نقش، وظیفه و هدف تیمی داشته باشد.
+- تسک‌ها را به اعضا واگذار کند و وضعیت و وابستگی‌ها را ببیند.
+- کارها و اطلاعات پروژه را با اعضا به اشتراک بگذارد.
+- از AI برای تقسیم پروژه، پیشنهاد مسئول، زمان‌بندی و شناسایی ریسک استفاده کند.
+- چت و همکاری تیمی و در آینده فایل، نظر، اعلان و گردش‌کار داشته باشد.
+
+هوش مصنوعی باید با زبان طبیعی فارسی و انگلیسی درخواست را بفهمد، Context را
+حفظ کند، ابزار صحیح را انتخاب کند و نتیجه واقعی بک‌اند را گزارش دهد. تجربه
+باید از نظر سادگی و برنامه‌ریزی به محصولات پیشرفته‌ای مثل Motion نزدیک باشد،
+اما منطق، قابلیت‌ها و هویت مستقل NEXORA را داشته باشد.
+
+هدف ظرفیت محصول: پشتیبانی از حدود ۱۰٬۰۰۰ کاربر ثبت‌نام‌شده. این عدد به‌تنهایی
+به معنی اثبات ۱۰٬۰۰۰ کاربر هم‌زمان نیست؛ ظرفیت هم‌زمان باید با Load Test واقعی
+و زیرساخت مشخص اندازه‌گیری شود.
+
+======================================================================
+۲) اصول غیرقابل مذاکره محصول
+======================================================================
+
+۱. کیفیت فهم و اجرای AI نباید برای کاهش هزینه قربانی شود.
+۲. هیچ عملیات نوشتنی بدون تأیید صریح کاربر اجرا نشود؛ مگر جایی که محصول بعداً
+   یک مجوز/اتوماسیون مشخص و قابل‌لغو تعریف کرده باشد.
+۳. «آماده تأیید» با «ثبت شد» یکسان نیست. ادعای موفقیت فقط بعد از نتیجه واقعی
+   بک‌اند مجاز است.
+۴. هر Task، Calendar Block، Routine، Goal و Project باید شناسه و مالکیت واقعی
+   داشته باشد؛ مدل اجازه ساختن ID یا Workspace ID ندارد.
+۵. تغییر زمان باید همان موجودیت را به‌روزرسانی کند، نه اینکه نسخه تکراری بسازد.
+۶. عملیات چندمرحله‌ای باید قابل توقف، ادامه، لغو، بازیابی و ممیزی باشد.
+۷. داده شخصی و Workspace تیمی باید از نظر دسترسی و Context کاملاً جدا و ایمن
+   باشند؛ عضویت در یک تیم به معنی دسترسی به تیم دیگر نیست.
+۸. کاهش Token فقط با Benchmark قبل/بعد و حفظ کیفیت پذیرفته می‌شود.
+۹. هیچ قابلیت یا ظرفیت تجاری فقط بر اساس وجود کد «کامل» اعلام نمی‌شود؛ تست،
+   مانیتورینگ و اجرای واقعی لازم است.
+۱۰. Frontend و API باید قرارداد روشن و نسخه‌پذیر داشته باشند.
+
+======================================================================
+۳) معماری هدف بک‌اند
+======================================================================
+
+در مرحله فعلی معماری Modular Monolith با مرزبندی دامنه‌ای روشن انتخاب مناسبی
+است. تبدیل زودهنگام همه ماژول‌ها به Microservice هزینه عملیاتی و پیچیدگی را
+بالا می‌برد. جداسازی سرویس‌ها فقط وقتی انجام شود که بار، استقلال انتشار یا
+نیاز سازمانی آن را توجیه کند.
+
+دامنه‌های اصلی:
+- Identity & Access: حساب، ورود، نشست، MFA، نقش و مجوز.
+- Personal Work: کارها، تقویم، روتین، تمرکز و یادآورها.
+- Planning Intelligence: هدف، OKR، ظرفیت، زمان‌بندی و بازبرنامه‌ریزی.
+- Workspace: تیم، عضو، نقش، پروژه، تسک تیمی و همکاری.
+- AI Platform: مکالمه، فهم زبان، Router، Tool Registry، Agent، Memory و Usage.
+- Integrations: تقویم خارجی، ایمیل، اعلان، فایل و Webhook.
+- Billing & Entitlements: پلن، اشتراک، مصرف، سقف‌ها و صورتحساب.
+- Admin & Support: مدیریت کاربران، تیم‌ها، پلن‌ها، رخدادها و پشتیبانی.
+- Platform Operations: صف، Worker، زمان‌بند، Cache، Observability و Audit.
+
+مرز هر دامنه باید شامل Service، Repository/Data Access، Schema، Permission
+Policy، Event و تست‌های مستقل باشد. منطق تجاری نباید داخل Controller یا UI
+پراکنده شود.
+
+======================================================================
+۴) هسته هوش مصنوعی و Agent — بالاترین اولویت
+======================================================================
+
+هدف: تبدیل NEXORA AI به یک دستیار اجرایی قابل اعتماد.
+
+۴.۱ فهم درخواست (NLU)
+- درک فارسی محاوره‌ای، غلط تایپی، نیم‌فاصله، اعداد فارسی/عربی و متن ترکیبی.
+- درک انگلیسی و درخواست‌های چندزبانه.
+- تشخیص Intent، Domain، Action، Entity، زمان، مالک و میزان قطعیت.
+- تشخیص تفاوت سؤال آموزشی، پیشنهاد، فرضیه، دستور واقعی و دستور منفی.
+- تشخیص Create، Read, Update، Delete، Complete، Assign، Reschedule و Cancel.
+- استخراج فیلدهای ضروری بدون حدس‌زدن اطلاعات ناموجود.
+- پرسیدن فقط یک سؤال ضروری در هر مرحله.
+
+۴.۲ حافظه مکالمه و Dialogue State
+- نگهداری Intent اصلی، Slotها، آخرین سؤال، پاسخ کاربر و Entity IDهای تأییدشده.
+- اتصال «حذفش کن»، «زمانشو عوض کن»، «همون قبلی» و پاسخ‌های کوتاه به موجودیت درست.
+- تشخیص Topic Switch و جلوگیری از انتقال Context قدیمی به درخواست جدید.
+- پشتیبانی از چند عملیات در یک مکالمه بدون مخلوط‌شدن شناسه‌ها.
+- انقضای State، بازیابی بعد از Restart و جلوگیری از هم‌زمانی دو Turn روی یک
+  مکالمه.
+- عدم استفاده از Memory به‌عنوان مجوز؛ دستور جدید کاربر و Permission جاری مقدم‌اند.
+
+۴.۳ Router و Tool Calling
+- Tool Registry مرکزی با Schema معتبر و توضیح روشن برای هر ابزار.
+- کمترین مجموعه ابزار لازم برای هر درخواست (Least Privilege Tool Routing).
+- اعتبارسنجی آرگومان‌ها در سرور، مستقل از خروجی مدل.
+- ID Resolution برای Task، Member، Project، Calendar Block و Goal از طریق
+  ابزار Read مجاز و در محدوده Workspace انتخاب‌شده.
+- جلوگیری از UUID حدس‌زده‌شده، ID خارجی، نتیجه ناقص یا نتیجه قدیمی.
+- محدودیت تعداد Tool Call، Round، زمان و بودجه Token.
+- جلوگیری از Parallel Write ناامن و اجرای وابستگی‌ها به ترتیب.
+
+۴.۴ اجرای امن و قابل اتکا
+- Pending Action با Preview واضح، مالک، Workspace، نسخه موجودیت و زمان انقضا.
+- تأیید صریح برای هر Write حساس.
+- Idempotency Key برای جلوگیری از اجرای دوباره پس از Retry یا Timeout.
+- Optimistic Concurrency/Version Check برای جلوگیری از Overwrite تغییرات جدید.
+- Transaction برای عملیات اتمیک Task + Calendar Block و تغییرهای چندجدولی.
+- بعد از Write، Read-back Verification با ابزار مناسب.
+- ثبت خطای قابل‌فهم، Retry محدود، Failover و Reconciliation.
+- لغو Pending Action و امکان Resume امن Agent پس از تأیید یا پاسخ کاربر.
+
+۴.۵ Agent Center
+- Mission Plan با Step ID، وابستگی، وضعیت، Owner و خروجی قابل مشاهده.
+- Worker پایدار با Claim اتمیک، Lease، Heartbeat و Recovery.
+- Checkpoint و Idempotency قبل از Replay خودکار.
+- Pause برای تأیید یا ورودی کاربر، Resume همان Mission و Cancel واقعی.
+- سقف هزینه، زمان و تعداد ابزار برای هر Mission.
+- گزارش نهایی تفکیک‌شده: انجام‌شده، در انتظار، ناموفق و مسدودشده.
+
+۴.۶ ارزیابی کیفیت AI
+- مجموعه حداقل ۳۰۰ سناریوی فارسی/انگلیسی برای مکالمه، Follow-up و Tool Call.
+- پوشش ساخت/ویرایش/حذف/تکمیل/واگذاری/تغییر زمان/روتین/برنامه‌ریزی.
+- Benchmark جدا برای Router، Argument، Entity Resolution و اجرای واقعی DB.
+- ارزیابی انسانی نمونه‌ای برای کیفیت جواب، نه فقط پاس‌شدن Schema.
+- Regression Test برای هر خطای واقعی کاربر.
+- نگهداری نسخه Prompt، Model، Tool Schema و Benchmark Result.
+- سنجش کیفیت قبل و بعد از هر تغییر مدل یا Prompt.
+
+======================================================================
+۵) کاهش هزینه AI بدون افت کیفیت
+======================================================================
+
+- Adaptive Model Routing: مدل سریع برای سؤال ساده، مدل متعادل برای عملیات
+  معمول و مدل قوی برای برنامه‌ریزی پیچیده و چنددامنه‌ای.
+- Model Override باید اختیاری باشد و فقط برای Model ID تأییدشده Provider فعال شود.
+- Prompt تخصصی کوتاه فقط برای مسیرهای ساده و کم‌ریسک؛ مسیرهای پیچیده، اصلاح،
+  حذف، مکالمه چندمرحله‌ای و دارای Context باید Prompt کامل داشته باشند.
+- Adaptive Context: حذف تاریخچه نامرتبط، حفظ کامل زنجیره Clarification و State.
+- عدم اجرای Structured Understanding برای درخواست‌هایی که با Parser/State
+  قطعی و امن حل می‌شوند.
+- جلوگیری از Fetch تکراری Workspace، Calendar و Memory.
+- محدودکردن Tool Schema به ابزارهای موردنیاز.
+- خروجی Token Budget متناسب با سختی درخواست.
+- Cache فقط برای داده‌های Read-only، نسخه‌دار و با رعایت Permission؛ هرگز Cache
+  نتیجه شخصی یک کاربر برای کاربر دیگر.
+- اندازه‌گیری Input/Output Token واقعی Provider، Retry، Failover و مدل واقعی.
+- قیمت دقیق به تفکیک Provider و Model؛ مقدار صفر به معنی رایگان نیست.
+- محاسبه هزینه هر Conversation Turn، Mission و قابلیت محصول.
+- سقف هزینه روزانه/ماهانه برای هر پلن و هشدار نزدیک‌شدن به سقف.
+- مقایسه هزینه به ازای «درخواست موفق» نه صرفاً هر فراخوانی مدل.
+- هر کاهش هزینه باید شرط Non-Inferiority کیفیت را پاس کند.
+
+معیار هدف: کاهش تدریجی هزینه متوسط هر کار موفق، بدون افت معنادار در Tool
+Selection، Argument Validity، Task Completion، Safety و رضایت ارزیابی انسانی.
+
+======================================================================
+۶) موتور برنامه‌ریزی شخصی شبیه Motion
+======================================================================
+
+۶.۱ مدیریت هدف
+- هدف روزانه، هفتگی، ماهانه، فصلی و سالانه.
+- تبدیل Goal به Objective، Key Result، Milestone و Task.
+- Baseline، مقدار فعلی، Target، واحد، جهت پیشرفت و وزن KR.
+- بررسی واقع‌بینانه‌بودن هدف با ظرفیت، زمان آزاد، تعهدها و کارهای جاری.
+- هشدار هدف در معرض خطر با توضیح شفاف و بدون نمایش احتمال ساختگی.
+
+۶.۲ برنامه‌ریزی هوشمند
+- برنامه‌ریزی روزانه/هفتگی/ماهانه با ظرفیت واقعی.
+- تخمین مدت Task و تقسیم کار بزرگ به بخش‌های قابل انجام.
+- رعایت Working Hours، Timezone، Buffer، Break و Calendar Commitment.
+- جلوگیری از Overbooking و Taskهای هم‌زمان.
+- اولویت بر اساس Deadline، Impact، Dependency، Effort و ترجیح کاربر.
+- سناریوهای Balanced، Lighter Load و Deep Focus.
+- پیشنهاد جابه‌جایی، حذف، کوچک‌سازی یا واگذاری کار با دلیل.
+- توضیح Trade-off و کارهایی که در ظرفیت فعلی جا نمی‌شوند.
+
+۶.۳ بازبرنامه‌ریزی تطبیقی
+- شناسایی Task انجام‌نشده، عقب‌افتاده یا لغوشده.
+- حفظ Deadline اصلی به‌عنوان Context و اعلام صریح عبور از Deadline.
+- ساخت Recovery Plan با حفظ Dependency و ظرفیت.
+- باززمان‌بندی فقط پس از تأیید کاربر.
+- یادگیری ترجیح زمان و مدت از رفتار واقعی، با حداقل داده و قابلیت کنترل کاربر.
+
+۶.۴ Routine و Focus
+- روتین روزانه، هفتگی، ماهانه، روزهای انتخابی و استثناها.
+- Occurrence مستقل با وضعیت planned/completed/skipped/missed.
+- Streak و آمار پایبندی بدون قضاوت یا برچسب شخصیتی.
+- Focus Session با Pause/Resume، Task Link و History.
+- Reminder با Snooze، Dismiss، Reschedule و Notification Delivery.
+
+======================================================================
+۷) Workspace و مدیریت تیم
+======================================================================
+
+- Multi-tenant Workspace با جداسازی کامل داده و Permission.
+- Team، Member، Invite، Role، Permission و مدیریت خروج عضو.
+- Project، Board/List، Task، Subtask، Dependency، Milestone و Timeline.
+- Assign/Unassign با جست‌وجوی عضو واقعی و شناسه تأییدشده.
+- Team Goals، OKR، KPI و اتصال به پروژه و Task.
+- ظرفیت عضو، Workload، Availability و جلوگیری از تخصیص بیش‌ازحد.
+- پیش‌بینی ریسک تأخیر بر پایه Dependency، Progress، Capacity و Deadline.
+- پیشنهاد تقسیم پروژه توسط AI با تأیید مدیر قبل از ثبت.
+- فعالیت تیم، Audit Trail، Comment، Mention و Notification.
+- Team Chat و Share Task/Project در چت.
+- دسترسی مهمان و نقش‌های محدود در صورت نیاز محصول.
+- انتقال مالکیت و خروج عضو بدون orphan شدن Task/Project.
+
+مرز شخصی و تیمی باید روشن بماند: تسک شخصی در My Work کاربر دیده می‌شود؛ تسک
+تیمی نیز در My Work همان کاربر قابل مشاهده است، اما منبع، مالکیت و Permission
+آن همچنان Workspace تیمی است. تکمیل یا تغییر باید در منبع اصلی همگام شود.
+
+======================================================================
+۸) SaaS تجاری، پلن و پرداخت
+======================================================================
+
+- پلن Free، Pro، Team و Business با Entitlementهای مشخص.
+- Subscription، Trial، Upgrade، Downgrade، Cancel، Grace Period و Renewal.
+- اتصال درگاه پرداخت معتبر و Webhook امضاشده با Idempotency.
+- فاکتور، رسید، مالیات و تاریخچه پرداخت متناسب با بازار هدف.
+- محدودیت بر اساس پلن: تعداد Workspace، عضو، Project، Task فعال، Storage،
+  AI Request و سقف هزینه AI.
+- Metering دقیق برای قابلیت‌های پولی و جلوگیری از Double Charge.
+- Graceful Degradation وقتی سقف تمام می‌شود؛ داده کاربر حذف نشود.
+- Feature Flag برای انتشار مرحله‌ای قابلیت‌ها.
+- امکان تغییر پلن و محاسبه شفاف هزینه قبل از تأیید.
+- سیستم Trial و Coupon در صورت نیاز تجاری.
+
+======================================================================
+۹) پنل مدیریت و پشتیبانی (Admin Console)
+======================================================================
+
+- داشبورد وضعیت کاربران، اشتراک، Workspace، رشد، مصرف AI و خطاها.
+- جست‌وجوی کاربر و Workspace با کنترل دسترسی قوی.
+- تعلیق/فعال‌سازی حساب، بستن نشست‌ها و رسیدگی به گزارش‌ها.
+- مدیریت پلن، Entitlement، Feature Flag و سقف‌های مصرف.
+- گزارش Provider، Model، Token، Cost، Failover، Error و Latency.
+- مدیریت صف Worker، Jobهای گیرکرده، Retry و Dead Letter.
+- Audit Log غیرقابل‌دستکاری برای عملیات مدیران.
+- Support View با حداقل دسترسی و بدون نمایش Secret یا داده خصوصی غیرضروری.
+- Impersonation فقط در صورت ضرورت، با مجوز، ثبت کامل Audit و محدودیت زمانی.
+- ابزار Export/Delete داده کاربر طبق سیاست محصول و قوانین قابل اعمال.
+
+======================================================================
+۱۰) امنیت، حریم خصوصی و کنترل دسترسی
+======================================================================
+
+- Password Hashing استاندارد، Refresh Token Rotation و Session Revocation.
+- MFA/Passkey در برنامه امنیتی محصول.
+- RBAC/ABAC و کنترل Permission در سطح هر Query و هر عملیات.
+- تست IDOR و Cross-Tenant Access برای تمام Endpointهای Workspace.
+- Rate Limit جدا برای Auth، API Read، API Write، Admin و AI.
+- اعتبارسنجی ورودی با Schema و جلوگیری از Mass Assignment.
+- جلوگیری از SQL Injection، XSS، CSRF، SSRF و Unsafe File Upload.
+- رمزنگاری Secret و OAuth Token در حالت سکون و TLS در انتقال.
+- مدیریت Secret در Secret Manager؛ نه در Git، Log یا Backup عمومی.
+- ثبت Audit برای عملیات حساس و دسترسی مدیر.
+- سیاست Retention برای مکالمه، AI Usage، Audit، فایل و داده حذف‌شده.
+- Export/Delete Account و مدیریت Consent.
+- بررسی الزامات GDPR برای کاربران اتحادیه اروپا و سایر قوانین بازار هدف با
+  مشاور حقوقی؛ این سند جایگزین ارزیابی حقوقی نیست.
+- Threat Modeling، Dependency Scanning، SAST/DAST و Penetration Test پیش از
+  عرضه عمومی.
+
+======================================================================
+۱۱) مقیاس‌پذیری و زیرساخت برای ۱۰٬۰۰۰ کاربر
+======================================================================
+
+- API Stateless تا حد امکان و امکان Horizontal Scaling.
+- PostgreSQL با Index، Query Plan، Connection Pooling و Migration کنترل‌شده.
+- Redis برای Cache، Distributed Lock و Rate Limit فقط در جایی که واقعاً لازم است.
+- Workerهای جدا برای Agent، Email، Reminder، Web Push، Integration و Cleanup.
+- Queue با Claim اتمیک، Retry، Backoff، Dead Letter و Idempotency.
+- Scheduler مقاوم در برابر اجرای چند Replica.
+- Object Storage برای فایل‌ها با Signed URL و محدودیت دسترسی.
+- CDN برای فایل‌های عمومی و Static Asset.
+- Backup خودکار، Point-in-Time Recovery و تست Restore دوره‌ای.
+- Disaster Recovery Plan و RPO/RTO مشخص.
+- Load Test با سناریوی واقعی: ورود، لیست Task، Calendar، AI Chat، تیم و Worker.
+- تست جداگانه Registered Users، Daily Active Users و Concurrent Users.
+- Capacity Plan برای DB، Redis، API، Worker، Storage و Provider Quota.
+- Graceful Shutdown، Health Check، Readiness و Liveness.
+
+======================================================================
+۱۲) Observability و عملیات تولید
+======================================================================
+
+- Structured Logging با Correlation ID، Request ID، Conversation Turn ID و
+  Agent Run ID.
+- Metrics برای Error Rate، P50/P95/P99، Queue Wait، DB Pool، Worker Lag و
+  Provider Attempts.
+- Distributed Tracing برای مسیر API تا DB، Queue و Provider.
+- داشبورد SLO و Alert برای Error Spike، Queue Backlog، DB Saturation و هزینه AI.
+- ثبت خطا بدون Prompt، Password، Token یا PII غیرضروری.
+- Runbook برای Database Failure، Provider Outage، Billing Webhook Failure و
+  Worker Stuck.
+- Incident Management، Release Rollback و Postmortem بدون سرزنش.
+- Feature Flag و Canary Release برای تغییرات پرریسک.
+
+======================================================================
+۱۳) Integration، Voice و قابلیت‌های آینده
+======================================================================
+
+- Google Calendar و Microsoft Outlook با OAuth Token Encryption و Sync امن.
+- Conflict Resolution و Source of Truth روشن بین NEXORA و تقویم خارجی.
+- Webhookهای امضاشده و Idempotent برای اتصال سرویس‌های دیگر.
+- Email و Push Notification قابل‌اعتماد و قابل‌لغو.
+- Voice-to-Text برای فارسی و انگلیسی، با نمایش متن قبل از ارسال در صورت نیاز.
+- پشتیبانی از پیام صوتی و در آینده مکالمه صوتی زنده.
+- File Upload، Document Extraction و خلاصه‌سازی با Permission و Malware Scan.
+- Import/Export از ابزارهای رایج مدیریت کار.
+- API عمومی و Integration Marketplace فقط پس از تکمیل OAuth Scope، Rate Limit
+  و Security Review.
+
+======================================================================
+۱۴) تست و استاندارد انتشار
+======================================================================
+
+هر قابلیت باید حداقل این لایه‌ها را داشته باشد:
+- Unit Test برای منطق دامنه و Parser.
+- Integration Test برای DB، Transaction، Permission و Queue.
+- API Contract Test برای ورودی/خروجی و خطاها.
+- End-to-End Test برای مسیر واقعی کاربر.
+- Regression Test برای هر Bug گزارش‌شده.
+- Load/Stress Test برای Endpointهای پرترافیک.
+- Security Test برای مالکیت، Tenant Isolation و عملیات Admin.
+- Migration Test روی دیتابیس خالی و دیتابیس نسخه قبلی.
+- Backup/Restore Test برای داده‌های حیاتی.
+
+Definition of Done برای هر قابلیت:
+۱. Requirement و Permission مشخص باشد.
+۲. Schema و Validation کامل باشد.
+۳. مسیر موفق، خطا، Retry، Cancel و Concurrency تست شده باشد.
+۴. Log/Metric/Audit لازم موجود باشد.
+۵. Frontend/API Contract سازگار باشد.
+۶. مستندات و Runbook به‌روز باشد.
+۷. Regression Suite سبز باشد.
+۸. رفتار واقعی در محیط Staging تأیید شود.
+
+======================================================================
+۱۵) شاخص‌های پذیرش تجاری (هدف اولیه، نه وضعیت فعلی)
+======================================================================
+
+کیفیت AI:
+- Tool Selection Accuracy در Benchmark کنترل‌شده: حداقل ۹۸٪.
+- Schema-valid Tool Arguments: حداقل ۹۹٪.
+- False Write / عملیات ناخواسته: صفر.
+- Conversation Continuity در سناریوهای پشتیبانی‌شده: حداقل ۹۸٪.
+- موفقیت اجرای عملیات پس از تأیید: حداقل ۹۹٫۵٪ در تست‌های کنترل‌شده.
+- هر مدل ارزان‌تر باید در کیفیت اصلی Non-Inferior باشد.
+
+قابلیت اطمینان:
+- هدف Availability اولیه: ۹۹٫۹٪ ماهانه پس از راه‌اندازی مانیتورینگ و On-call.
+- API غیر-AI: هدف P95 کمتر از ۵۰۰ms برای مسیرهای معمول، پس از Load Test.
+- AI Latency: هدف بر اساس نوع درخواست و Provider جداگانه تعیین شود؛ عدد واحد
+  برای تمام درخواست‌ها معیار مناسبی نیست.
+- Backup Restore و Recovery باید به‌صورت عملی آزمایش شده باشند.
+
+امنیت و داده:
+- هیچ Cross-Tenant Read/Write در تست‌ها و Security Review.
+- همه عملیات حساس دارای Audit و Permission Check.
+- تمام Secretها خارج از سورس و Log.
+
+هزینه:
+- قیمت واقعی هر Model/Provider پیکربندی و صحت آن تأیید شده باشد.
+- هزینه هر درخواست موفق، هر Turn و هر Mission قابل محاسبه باشد.
+- هیچ گزارش هزینه‌ای با قیمت صفرِ تنظیم‌نشده به‌عنوان هزینه واقعی نمایش داده نشود.
+
+ظرفیت:
+- ۱۰٬۰۰۰ کاربر ثبت‌نام‌شده به‌عنوان هدف محصول.
+- تعداد کاربران هم‌زمان قابل پشتیبانی فقط بعد از Load Test و Capacity Report اعلام شود.
+
+======================================================================
+۱۶) ترتیب اجرای پیشنهادی
+======================================================================
+
+Phase 54 — Adaptive Model Routing & Token Efficiency
+- مدل‌های Fast/Balanced/Reasoning اختیاری.
+- Prompt و Context متناسب با درخواست.
+- Benchmark هم‌راستا با مسیر واقعی Production.
+- اندازه‌گیری هزینه و کیفیت قبل/بعد.
+
+Phase 55 — Conversation & Action Execution Reliability
+- E2E کامل ساخت، حذف، ویرایش، تکمیل، جابه‌جایی و Routine.
+- Idempotency، Concurrency، Version Check و Read-back Verification.
+- تست مکالمه‌های طولانی فارسی و چندمرحله‌ای.
+
+Phase 56 — Unified Personal Planning Intelligence
+- ظرفیت شخصی، Goal، OKR، برنامه روزانه/هفتگی/ماهانه/سالانه.
+- پیش‌بینی فشار کاری و بازبرنامه‌ریزی تطبیقی.
+- Scenario Comparison و توضیح Trade-off.
+
+Phase 57 — Workspace & Team Intelligence
+- Role/Permission کامل، Team Goals، Project Decomposition، Member Capacity.
+- تخصیص هوشمند، همکاری تیمی و Risk Forecast.
+
+Phase 58 — SaaS Commercial Foundation
+- Billing، Subscription، Entitlement، Usage Metering و Admin Console.
+
+Phase 59 — Security & Compliance Hardening
+- Threat Model، Penetration Test، Data Export/Delete، Retention و Audit.
+
+Phase 60 — Scale & Production Readiness
+- Load Test، Horizontal Scaling، Cache/Queue Tuning، Backup/Restore و DR.
+
+Phase 61 — Voice & External Integrations
+- Voice-to-Text، Calendar Sync، Webhook، File/Document و Integration APIs.
+
+توجه: شماره Phaseها برای نظم برنامه‌ریزی هستند؛ ترتیب نهایی ممکن است بعد از
+ممیزی سورس، تست و اولویت تجاری تغییر کند. قابلیت موجود فقط وقتی تیک کامل می‌گیرد
+که تست و رفتار واقعی آن تأیید شده باشد.
+
+======================================================================
+۱۷) مواردی که نباید زودتر از موعد انجام شوند
+======================================================================
+
+- Microservice کردن سیستم قبل از نیاز اندازه‌گیری‌شده.
+- فعال‌کردن مدل ارزان‌تر بدون Benchmark کیفیت.
+- افزودن Tool جدید بدون Schema، Permission، Approval Policy و تست.
+- اجرای خودکار Write صرفاً به دلیل پاسخ «بله» به سؤال تکمیلی.
+- ادعای ظرفیت ۱۰هزار کاربر بدون Load Test.
+- عرضه Billing بدون Webhook Idempotency و Reconciliation.
+- اتصال تقویم خارجی بدون OAuth Token Encryption و Sync Conflict Policy.
+- ساخت پنل Admin بدون Audit و Role Separation.
+- ذخیره Prompt، Secret یا PII غیرضروری در Log.
+- اعلام «انجام شد» قبل از تأیید نتیجه واقعی Backend.
+
+======================================================================
+۱۸) وضعیت این سند
+======================================================================
+
+این فایل نقشه هدف و برنامه تجاری NEXORA است؛ فهرست ادعای تکمیل‌شدن تمام
+قابلیت‌ها نیست. بخشی از قابلیت‌ها در سورس فعلی وجود دارند، بخشی ناقص یا نیازمند
+تست واقعی‌اند و بخشی هنوز باید طراحی و پیاده‌سازی شوند. در هر نسخه باید وضعیت
+هر مورد با بررسی سورس، Migration، تست و اجرای محلی به‌روزرسانی شود.
+
+اصل نهایی: NEXORA باید محصولی قابل اعتماد، امن، قابل اندازه‌گیری، اقتصادی و
+مقیاس‌پذیر باشد؛ هوش مصنوعی باید کار واقعی را با تأیید و شواهد انجام دهد، نه اینکه
+فقط پاسخ قانع‌کننده تولید کند.

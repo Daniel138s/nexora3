@@ -1,0 +1,22 @@
+NEXORA v18.33.1 — Changed files
+
+apps/api/src/modules/ai/agent-run.service.ts
+apps/api/src/modules/ai/ai.tools.ts
+apps/api/src/modules/ai/chat-action-guards.ts
+apps/api/src/modules/ai/chat-action-planner.ts
+apps/api/src/modules/ai/chat-context-router.ts
+apps/api/src/modules/ai/chat.service.ts
+apps/api/src/modules/ai/prompts.ts
+apps/api/tests/integration/agent-runs.test.ts
+apps/api/tests/integration/ai.test.ts
+apps/api/tests/integration/schedule.test.ts
+apps/api/tests/integration/workspaces.test.ts
+apps/api/tests/unit/chat-action-guards.test.ts
+apps/api/tests/unit/chat-action-planner.test.ts
+apps/api/tests/unit/chat-context-router.test.ts
+apps/web/src/features/ai/queries.ts
+NEXORA_AI_VERSION.txt
+NEXORA_FULL_PROJECT_MANIFEST_FA.md
+NEXORA_V18_33_1_RELEASE_NOTES_FA.md
+README.md
+START-HERE-FA.md

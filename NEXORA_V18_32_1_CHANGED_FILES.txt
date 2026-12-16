@@ -1,0 +1,32 @@
+NEXORA v18.32.1 — Phase 54.1
+
+Runtime / AI:
+- apps/api/src/modules/ai/chat-language.ts
+- apps/api/src/modules/ai/chat-language.test.ts
+- apps/api/src/modules/ai/chat.service.ts
+- apps/api/scripts/ai-pricing-check.ts
+- apps/api/src/config/version.ts
+- NEXORA_AI_VERSION.txt
+
+Configuration / scripts:
+- .env.example
+- package.json
+- apps/api/package.json
+- scripts/deploy-production.ps1
+
+Tests:
+- apps/api/tests/unit/env.test.ts
+
+Documentation:
+- README.md
+- START-HERE-FA.md
+- apps/api/README.md
+- docs/AI_SETUP_FA.md
+- docs/PHASE54_1_BENCHMARK_ROUTING_HARDENING_FA.md
+- docs/PRODUCTION_DEPLOYMENT_FA.md
+- docs/SCALING_ARCHITECTURE_FA.md
+- NEXORA_V18_32_1_RELEASE_NOTES_FA.md
+
+No frontend source files changed.
+No Prisma schema or migration changed.
+No npm dependencies added.

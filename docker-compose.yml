@@ -1,0 +1,19 @@
+# Local PostgreSQL for development and tests.
+#   docker compose up -d
+# Creates two databases: nexora_dev (development) and nexora_test (tests).
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: nexora_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - nexora_pg:/var/lib/postgresql/data
+      - ./scripts/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+
+volumes:
+  nexora_pg:

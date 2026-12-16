@@ -1,0 +1,47 @@
+import { prisma } from "../../infrastructure/prisma.js";
+import { normalizeDialogueText } from "./dialogue-intelligence.js";
+import { keywords, looksSensitive, relevance } from "./memory-language.js";
+import { getWorkspaceAccess } from "../workspaces/workspace-access.js";
+
+export async function recallThread(userId: string, workspaceId: string, conversationId: string, query: string, first: boolean) {
+  const rows = await prisma.aiConversationMessage.findMany({
+    where: { conversationId, conversation: { userId, workspaceId }, role: "user" },
+    orderBy: first ? [{ createdAt: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }, { id: "desc" }],
+    // The current request is already durable.
+    skip: first ? 0 : 1, take: first ? 1 : 60, select: { content: true },
+  });
+  const terms = keywords(query);
+  return rows.filter(row => !looksSensitive(row.content) && (!first || row.content !== query))
+    .map(row => ({ content: row.content.slice(0, 650), score: relevance(terms, row.content) }))
+    .sort((a,b) => b.score - a.score).slice(0, 3).map(row => row.content);
+}
+
+const clean = (s: string) => normalizeDialogueText(s).replace(/[؟?!.,،:«»"“”]+/gu, " ").replace(/\s+/g, " ").trim();
+const followUp = /^(?:خب )?(?:چی ازش مونده|ازش چی مونده|چیا مونده|چی مونده|وضعیتش چطوره|چقدرش مونده|تسک هاش چیه|what(?:'s| is) left(?: on it)?|how is it going)$/u;
+
+export function projectReference(latest: string, previousUser?: string) {
+  const text = clean(latest);
+  const follow = followUp.test(text);
+  if (!follow && !/(?:وضعیت|پیشرفت|مونده|باقی مانده|چطوره|چطوریه|status|progress|remaining|what's left)/u.test(text)) return null;
+  const source = follow ? clean(previousUser ?? "") : text;
+  return /(?:^| )(?:پروژه|project) /u.test(source) ? source : null;
+}
+
+/** Resolve only a unique, explicitly named project. Never use model-generated IDs. */
+export async function projectSnapshot(userId: string, workspaceId: string, reference: string) {
+  const workspace = await getWorkspaceAccess(userId, workspaceId);
+  const projects = await prisma.project.findMany({ where: { workspaceId: workspace.id }, take: 101,
+    orderBy: { id: "asc" }, select: { id: true, name: true } });
+  const matches = projects.filter(p => {
+    const name = clean(p.name);
+    return name && ["پروژه " + name, "project " + name, name + " project"].some(part => ` ${reference} `.includes(` ${part} `));
+  });
+  if (projects.length > 100 || matches.length !== 1) return { unresolved: true };
+  const project = matches[0]!;
+  const open = { workspaceId: workspace.id, status: { in: ["todo", "in_progress"] as Array<"todo" | "in_progress"> } };
+  return prisma.project.findFirst({ where: { id: project.id, workspaceId: workspace.id },
+    select: { name: true, status: true, dueAt: true, _count: { select: { tasks: { where: open } } },
+      tasks: { where: open, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: 6,
+        select: { title: true, priority: true, status: true, dueAt: true } } },
+  });
+}

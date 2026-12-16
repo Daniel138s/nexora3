@@ -1,0 +1,9 @@
+apps/api/tests/integration/ai.test.ts
+apps/api/tests/unit/ai-gateway.test.ts
+apps/api/scripts/ai-cost-baseline.ts
+apps/api/src/config/version.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_29_1_RELEASE_NOTES_FA.md
+NEXORA_V18_29_1_CHANGED_FILES.txt
+NEXORA_FULL_PROJECT_MANIFEST_FA.md

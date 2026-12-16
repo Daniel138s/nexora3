@@ -1,0 +1,16 @@
+NEXORA v18.30.3 — Calendar Follow-up & Team Assignment Repair
+
+apps/api/src/modules/ai/chat.service.ts
+apps/api/src/modules/ai/chat-context-router.ts
+apps/api/tests/unit/chat-context-router.test.ts
+apps/api/tests/unit/ai-gateway.test.ts
+apps/api/src/config/version.ts
+NEXORA_AI_VERSION.txt
+README.md
+NEXORA_FULL_PROJECT_MANIFEST_FA.md
+NEXORA_V18_30_3_RELEASE_NOTES_FA.md
+NEXORA_V18_30_3_CHANGED_FILES.txt
+
+No Prisma migration added.
+No frontend source files changed.
+NEXORA_V18_30_3_TEST_CONTRACT_FIX_FA.md

@@ -1,0 +1,13 @@
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_60_PHASE60_BRAIN_FOUNDATION_FA.md
+NEXORA_V18_60_CHANGED_FILES.txt
+apps/api/src/config/version.ts
+apps/api/prisma/schema.prisma
+apps/api/prisma/migrations/20261218100000_agent_run_ai_usage_correlation/migration.sql
+apps/api/src/modules/ai/usage-ledger.ts
+apps/api/src/modules/ai/gateway.ts
+apps/api/src/modules/ai/agent-run.service.ts
+apps/api/src/modules/ai/gateway.test.ts
+apps/api/tests/integration/agent-runs.test.ts
+apps/api/scripts/ai-cost-baseline.ts

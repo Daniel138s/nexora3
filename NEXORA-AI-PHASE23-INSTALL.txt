@@ -1,0 +1,14 @@
+NEXORA AI Hub + Phase 23 patch
+
+Apply this archive from the repository root (the folder containing apps/ and docs/).
+It includes the Central AI Hub patch from the previous step plus Phase 23 personality and situational-awareness changes.
+
+No Prisma migration is required.
+
+Run from apps/api:
+  npm run typecheck
+  npx vitest run tests/unit/situation-awareness.test.ts tests/unit/ai-prompts.test.ts tests/unit/ai-gateway.test.ts
+
+Then restart the API and Agent Worker.
+
+Note: full project typecheck and Vitest suite must be run in the user's installed environment.

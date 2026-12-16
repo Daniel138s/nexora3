@@ -1,0 +1,35 @@
+NEXORA v18.32.0 — Phase 54
+
+Added:
+- NEXORA_V18_32_0_CHANGED_FILES.txt
+- NEXORA_BACKEND_COMMERCIAL_PRODUCT_ROADMAP_FA.txt
+- NEXORA_V18_32_0_RELEASE_NOTES_FA.md
+- docs/PHASE54_ADAPTIVE_MODEL_ROUTING_FA.md
+- apps/api/src/modules/ai/chat-action-guards.ts
+- apps/api/src/modules/ai/chat-model-routing.ts
+- apps/api/tests/unit/chat-action-guards.test.ts
+- apps/api/tests/unit/chat-model-routing.test.ts
+
+Modified:
+- NEXORA_AI_VERSION.txt
+- NEXORA_FULL_PROJECT_MANIFEST_FA.md
+- README.md
+- apps/api/README.md
+- apps/api/scripts/ai-conversation-quality-benchmark.ts
+- apps/api/scripts/ai-cost-baseline.ts
+- apps/api/src/config/env.ts
+- apps/api/src/config/version.ts
+- apps/api/src/modules/ai/chat.service.ts
+- apps/api/src/modules/ai/conversation.ts
+- apps/api/src/modules/ai/gateway.test.ts
+- apps/api/src/modules/ai/gateway.ts
+- apps/api/src/modules/ai/prompts.ts
+- apps/api/src/modules/ai/providers/index.ts
+- apps/api/src/modules/ai/usage-ledger.ts
+- apps/api/tests/fixtures/ai-conversation-quality-benchmark.ts
+- apps/api/tests/unit/ai-conversation-quality-benchmark.test.ts
+- apps/api/tests/unit/env.test.ts
+- docs/ROADMAP.md
+
+No files removed. All 126 frontend files are byte-for-byte identical to v18.31.1.
+No Prisma migration or npm dependency was added.

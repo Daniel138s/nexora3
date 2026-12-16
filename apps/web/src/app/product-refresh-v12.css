@@ -1,0 +1,353 @@
+/* NEXORA v12 — consolidated visual layer for the commercial workspace screens. */
+:root {
+  --sidebar-width: 252px;
+  --nexora-canvas: #f7f8fc;
+  --nexora-surface: #ffffff;
+  --nexora-surface-soft: #fafbfe;
+  --nexora-ink: #20232d;
+  --nexora-muted: #687286;
+  --nexora-faint: #9aa2b2;
+  --nexora-line: #e6e9f1;
+  --nexora-sidebar: #ffffff;
+  --nexora-topbar: rgba(255,255,255,.97);
+  --nexora-accent: #625cf5;
+  --nexora-accent-strong: #514be2;
+  --nexora-focus: rgba(98,92,245,.16);
+  --nexora-card-shadow: 0 1px 2px rgba(20,25,40,.025);
+}
+:root[data-theme="dark"] {
+  --nexora-canvas: #151720;
+  --nexora-surface: #1d202b;
+  --nexora-surface-soft: #252938;
+  --nexora-ink: #f1f3fa;
+  --nexora-muted: #a4acc0;
+  --nexora-faint: #7d879e;
+  --nexora-line: #303649;
+  --nexora-sidebar: #1d202b;
+  --nexora-topbar: rgba(29,32,43,.97);
+  --nexora-accent: #8c86ff;
+  --nexora-accent-strong: #aaa5ff;
+  --nexora-focus: rgba(140,134,255,.2);
+  --nexora-card-shadow: 0 1px 2px rgba(0,0,0,.12);
+}
+
+html, body { background: var(--nexora-canvas); color: var(--nexora-ink); }
+body { font-family: Inter, "Vazirmatn", "NEXORA Persian", Tahoma, "Segoe UI", sans-serif; }
+::selection { background: rgba(98,92,245,.2); color: var(--nexora-ink); }
+:focus-visible { outline: 2px solid var(--nexora-accent); outline-offset: 3px; }
+
+/* App shell: white rail, quiet top bar and consistent content gutter. */
+.app-workspace { min-height: 100dvh; background: var(--nexora-canvas); }
+.app-sidebar {
+  position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 40;
+  display: flex; width: var(--sidebar-width); flex-direction: column;
+  border-inline-end: 1px solid var(--nexora-line); background: var(--nexora-sidebar);
+  box-shadow: none; padding: 0;
+}
+.sidebar-inner { display: flex; height: 100%; min-height: 0; flex-direction: column; padding: 20px 16px 18px; }
+.sidebar-brand { min-height: 42px; margin: 0 0 16px; padding-inline: 7px; }
+.nexora-logo { gap: 11px; }
+.nexora-logo-mark { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(145deg,#736bff,#5148e7); box-shadow: 0 3px 8px rgba(98,92,245,.18); font-size: 19px; }
+.nexora-logo-word { color: var(--nexora-ink); font-size: 19px; font-weight: 780; letter-spacing: -.055em; }
+.workspace-switcher-wrap { margin-bottom: 14px; }
+.workspace-switcher { min-height: 50px; border-color: var(--nexora-line); border-radius: 10px; background: var(--nexora-surface-soft); }
+.workspace-avatar, .workspace-menu-avatar { color: #625cf5; background: #eeedff; }
+.sidebar-navigation { padding-top: 1px; }
+.sidebar-navigation ul { gap: 4px; }
+.sidebar-link { min-height: 40px; border: 1px solid transparent; border-radius: 8px; padding-inline: 12px; color: #687286; font-size: 13px; font-weight: 500; }
+.sidebar-link svg { color: #8790a2; }
+.sidebar-link:hover { color: var(--nexora-ink); background: var(--nexora-surface-soft); }
+.sidebar-link.is-active { color: #514be2; background: #efeeff; font-weight: 680; }
+.sidebar-link.is-active svg { color: #625cf5; }
+.sidebar-bottom { border-top: 1px solid var(--nexora-line); padding-top: 16px; }
+.sidebar-invite { min-height: 39px; border-color: var(--nexora-line); border-radius: 9px; color: var(--nexora-ink); background: var(--nexora-surface); font-size: 12px; font-weight: 600; }
+.sidebar-invite:hover { border-color: #c9c7ff; background: #fafaff; }
+.sidebar-account { margin-top: 16px; border-top: 1px solid var(--nexora-line); padding-top: 16px; }
+.sidebar-avatar, .topbar-avatar { color: #3735a6; background: #e9e9ff; }
+.sidebar-account-copy strong { font-size: 11px; }
+.sidebar-account-copy small { font-size: 10px; }
+
+.app-main-column { min-height: 100dvh; min-width: 0; margin-inline-start: var(--sidebar-width); }
+.app-topbar {
+  position: sticky; inset-block-start: 0; z-index: 30; display: flex; min-height: 76px;
+  align-items: center; gap: 14px; border-bottom: 1px solid var(--nexora-line);
+  padding-inline: 32px; background: var(--nexora-topbar); box-shadow: none;
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+}
+.topbar-search { width: min(100%, 440px); min-height: 42px; gap: 10px; border-color: var(--nexora-line); border-radius: 10px; padding-inline: 13px; background: var(--nexora-surface-soft); }
+.topbar-search input { font-size: 12px; }
+.topbar-search kbd { border: 0; color: var(--nexora-faint); font-size: 10px; white-space: nowrap; }
+.topbar-actions { gap: 8px; }
+.topbar-icon-button { width: 36px; height: 36px; border: 1px solid transparent; border-radius: 50%; color: var(--nexora-muted); background: var(--nexora-surface-soft); }
+.topbar-icon-button:hover { border-color: var(--nexora-line); color: var(--nexora-accent); background: var(--nexora-surface); }
+.topbar-locale { min-width: 32px; height: 32px; border-radius: 50%; color: var(--nexora-muted); font-size: 10px; }
+.topbar-avatar { width: 38px; height: 38px; }
+.app-main { width: 100%; min-width: 0; padding: 26px 34px 58px; animation: page-enter .2s ease both; }
+.app-content { width: 100%; max-width: 1480px; margin-inline: auto; }
+
+/* Shared page hierarchy and surfaces. */
+.product-page { width: 100%; color: var(--nexora-ink); }
+.product-page-header { display: flex; min-height: 72px; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
+.product-heading { margin: 0; color: var(--nexora-ink); font-size: clamp(27px,2.1vw,30px); font-weight: 760; line-height: 1.22; letter-spacing: -.045em; }
+.product-subtitle { margin-top: 7px; color: var(--nexora-muted); font-size: 13px; line-height: 1.6; }
+.product-header-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 9px; }
+.product-btn { min-height: 38px; border-radius: 9px; padding-inline: 14px; font-size: 12px; font-weight: 650; }
+.product-btn.primary { border-color: #625cf5; background: #625cf5; box-shadow: 0 2px 6px rgba(98,92,245,.13); }
+.product-btn.primary:hover:not(:disabled) { border-color: #514be2; background: #514be2; }
+.product-panel, .product-card, .product-table-panel, .assistant-product-chat, .assistant-context-panel {
+  min-width: 0; border: 1px solid var(--nexora-line); border-radius: 12px;
+  background: var(--nexora-surface); box-shadow: var(--nexora-card-shadow);
+}
+.product-panel { padding: 20px 22px; }
+.product-panel-heading { min-height: 33px; border-bottom: 1px solid var(--nexora-line); padding-bottom: 13px; }
+.product-panel-heading h2 { font-size: 15px; font-weight: 740; letter-spacing: -.02em; }
+.product-panel-heading > a { color: #625cf5; font-size: 11px; font-weight: 650; }
+.product-panel-state { padding: 36px 12px; color: var(--nexora-muted); font-size: 12px; }
+.product-badge { min-height: 24px; padding: 3px 11px; font-size: 10px; font-weight: 680; }
+.product-metrics-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; margin-bottom: 18px; }
+.product-metric-card { min-height: 112px; border: 1px solid var(--nexora-line); border-radius: 12px; padding: 16px 18px; background: var(--nexora-surface); }
+.product-metric-label { gap: 10px; font-size: 12px; }
+.product-metric-value { margin-top: 8px; font-size: 28px; font-weight: 780; }
+.product-metric-detail { margin-top: 5px; font-size: 11px; }
+.product-progress-track { height: 8px; background: #eceef3; }
+.product-avatar { width: 31px; height: 31px; }
+
+/* Overview dashboard. */
+.dashboard-primary-grid { display: grid; grid-template-columns: minmax(0,1.04fr) minmax(0,1fr); gap: 16px; }
+.dashboard-secondary-grid { display: grid; grid-template-columns: minmax(0,1.45fr) minmax(290px,.85fr); gap: 16px; margin-top: 16px; }
+.schedule-list { padding-top: 8px; }
+.schedule-row { display: grid; grid-template-columns: 60px minmax(0,1fr); align-items: center; gap: 12px; padding: 6px 0; }
+.schedule-row > time { color: var(--nexora-muted); font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.schedule-event { display: flex; min-width: 0; min-height: 54px; align-items: center; gap: 12px; border-radius: 9px; padding: 7px 12px; }
+.schedule-tone-0 .schedule-event { background: #f0efff; }
+.schedule-tone-1 .schedule-event { background: #eaf3ff; }
+.schedule-tone-2 .schedule-event { background: #e8f6ef; }
+.schedule-tone-3 .schedule-event { background: #fff4e4; }
+.schedule-event-accent { width: 4px; height: 35px; flex: 0 0 auto; border-radius: 5px; background: #625cf5; }
+.schedule-tone-1 .schedule-event-accent { background: #3482d2; }
+.schedule-tone-2 .schedule-event-accent { background: #168b60; }
+.schedule-tone-3 .schedule-event-accent { background: #c8891d; }
+.schedule-event-copy { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.schedule-event-copy strong { overflow: hidden; color: #252936; font-size: 12px; font-weight: 720; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-event-copy small { color: #737d90; font-size: 10px; }
+.priority-list { padding-top: 3px; }
+.priority-task-row { min-height: 57px; gap: 12px; }
+.priority-task-title { font-size: 12px; font-weight: 550; }
+.priority-task-row time { min-width: 60px; font-size: 10px; }
+.product-checkbox { width: 19px; height: 19px; border-radius: 6px; }
+.project-progress-row { grid-template-columns: minmax(140px,.8fr) minmax(120px,1fr) 40px; gap: 16px; padding: 13px 1px; }
+.project-progress-name strong { font-size: 12px; }
+.project-progress-name small { font-size: 10px; }
+.project-progress-value { font-size: 11px; }
+.activity-row { gap: 12px; padding: 11px 0; }
+.activity-row strong { font-size: 11px; }
+.activity-row small { font-size: 10px; }
+
+/* Tasks list and filters. */
+.product-tabs { gap: 28px; margin-bottom: 18px; }
+.product-tabs button { min-height: 42px; font-size: 12px; }
+.task-filter-bar { gap: 10px; margin-bottom: 18px; border-radius: 11px; padding: 10px 14px; }
+.task-filter-bar > label { min-width: 120px; }
+.task-filter-bar > label > span, .task-filter-bar select { font-size: 10px; }
+.task-filter-bar select { min-height: 28px; }
+.product-table-panel { overflow: hidden; }
+.product-table { width: 100%; border-collapse: collapse; }
+.product-table th { padding: 16px 13px; color: var(--nexora-muted); font-size: 10px; font-weight: 750; letter-spacing: .035em; text-align: start; white-space: nowrap; }
+.product-table td { border-top: 1px solid var(--nexora-line); padding: 14px 13px; color: var(--nexora-ink); font-size: 12px; vertical-align: middle; }
+.tasks-table { min-width: 850px; }
+.tasks-table th:first-child, .tasks-table td:first-child { padding-inline-start: 23px; }
+.tasks-table th:last-child, .tasks-table td:last-child { padding-inline-end: 22px; }
+.task-name-cell { min-width: 220px; gap: 14px; }
+.task-title-button { font-size: 12px; font-weight: 560; }
+.task-assignee { min-width: 110px; gap: 8px; }
+.task-assignee .product-avatar { width: 29px; height: 29px; }
+.product-table-footer { min-height: 52px; padding-inline: 22px; font-size: 10px; }
+
+/* Project board: four honest API states, with direct drag-and-drop status changes. */
+.project-overview-strip { align-items: center; gap: 24px; margin: 2px 0 20px; }
+.project-overview-main { gap: 0; }
+.project-overview-icon { display: none; }
+.project-overview-copy p { max-width: 680px; margin-top: 5px; font-size: 11px; }
+.project-overview-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 15px; margin-top: 7px; color: var(--nexora-muted); font-size: 10px; }
+.project-overview-meta span { display: inline-flex; align-items: center; gap: 5px; }
+.project-progress-summary { width: min(220px,28%); }
+.project-progress-summary > strong { font-size: 13px; }
+.project-board-toolbar { margin-bottom: 16px; }
+.project-view-tabs { gap: 22px; }
+.project-view-tabs > span, .project-view-tabs > a { min-height: 40px; font-size: 11px; }
+.kanban-board { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; }
+.kanban-column { min-height: 560px; border-radius: 12px; padding: 10px; background: #f7f8fb; transition: border-color .15s, background .15s; }
+.kanban-column.is-drag-over { border-color: #a9a4ff; background: #f1f0ff; }
+.kanban-column-heading { min-height: 32px; gap: 8px; padding: 0 3px 8px; }
+.kanban-column-heading h3 { font-size: 12px; font-weight: 720; }
+.kanban-task-card { border-color: #e4e7ef; border-radius: 10px; padding: 13px; cursor: grab; transition: border-color .15s, box-shadow .15s, opacity .15s, transform .15s; }
+.kanban-task-card:hover { border-color: #d7d4ff; box-shadow: 0 5px 15px rgba(37,39,70,.055); transform: translateY(-1px); }
+.kanban-task-card:active { cursor: grabbing; }
+.kanban-task-card.is-dragging { opacity: .42; transform: scale(.985); }
+.kanban-task-title { font-size: 12px; font-weight: 720; white-space: normal; line-height: 1.5; }
+.kanban-task-tags { margin-top: 10px; }
+.kanban-task-footer { margin-top: 12px; padding-top: 10px; }
+.kanban-task-footer > span:first-child { font-size: 10px; }
+.kanban-add-task { min-height: 34px; font-size: 11px; }
+
+/* Team capacity table. */
+.team-metrics-grid { margin-bottom: 18px; }
+.team-table-panel { margin-top: 0; }
+.team-table-heading { margin: 0 20px; padding-top: 18px; }
+.team-table { min-width: 900px; }
+.team-table th:first-child, .team-table td:first-child { padding-inline-start: 22px; }
+.team-table th:last-child, .team-table td:last-child { padding-inline-end: 22px; }
+.team-member-cell { min-width: 220px; gap: 10px; }
+.team-member-cell > span:last-child { gap: 3px; }
+.team-member-cell strong { font-size: 12px; }
+.team-member-cell small { font-size: 10px; }
+.team-load-cell { min-width: 170px; gap: 10px; }
+.team-load-cell .product-progress-track { width: min(150px,100%); height: 8px; }
+.team-load-cell strong { min-width: 34px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.team-task-count { text-align: end; font-variant-numeric: tabular-nums; }
+.team-table-note { border-top: 1px solid var(--nexora-line); padding: 13px 22px; color: var(--nexora-faint); font-size: 10px; line-height: 1.7; }
+
+/* AI assistant workspace. */
+.assistant-product-grid { grid-template-columns: minmax(0,1fr) 342px; gap: 18px; }
+.assistant-product-chat { min-height: 690px; padding: 0 22px 14px; }
+.assistant-product-heading { min-height: 58px; }
+.assistant-product-heading h2 { font-size: 14px; }
+.assistant-product-messages { gap: 17px; padding: 20px 4px; }
+.assistant-message-bubble { border-radius: 13px; padding: 13px 16px; }
+.assistant-message-bubble p { font-size: 12px; line-height: 1.8; }
+.assistant-product-composer { min-height: 50px; border-radius: 11px; }
+.assistant-product-composer input { font-size: 12px; }
+.assistant-context-panel { padding: 20px; }
+.assistant-context-section { padding-block: 18px; }
+.assistant-deadline-row { font-size: 11px; }
+.assistant-quick-actions button { min-height: 38px; font-size: 11px; }
+
+/* Calendar: the reference's mini month + wide, readable week grid. */
+.calendar-product-header { align-items: flex-start; margin-bottom: 17px; }
+.calendar-product-header h1 { font-size: 29px; font-weight: 770; letter-spacing: -.045em; }
+.calendar-product-header p { margin-top: 6px; font-size: 12px; }
+.calendar-product-actions { gap: 9px; }
+.calendar-toolbar-card { border: 0; border-radius: 0; padding: 0 !important; background: transparent; box-shadow: none; }
+.calendar-toolbar-card > div { align-items: center; }
+.calendar-toolbar-card [role="tablist"] { border: 1px solid var(--nexora-line); border-radius: 9px; padding: 3px; background: var(--nexora-surface); }
+.calendar-toolbar-card [role="tab"] { min-height: 31px; border-radius: 7px; padding-inline: 11px; font-size: 10px; }
+.calendar-toolbar-card [role="tab"][aria-selected="true"] { color: #514be2; background: #efeeff; }
+.calendar-toolbar-card button { min-height: 34px; border-radius: 8px; font-size: 10px; }
+.calendar-week-layout { display: grid !important; grid-template-columns: 232px minmax(0,1fr) !important; align-items: stretch; gap: 16px; }
+.calendar-month-sidebar { min-width: 0; border: 1px solid var(--nexora-line); border-radius: 12px; padding: 17px 16px; background: var(--nexora-surface); }
+.calendar-mini-month-heading strong { font-size: 12px; }
+.calendar-mini-weekdays { margin-top: 18px; }
+.calendar-mini-weekdays span { font-size: 9px; }
+.calendar-mini-days { margin-top: 8px; }
+.calendar-mini-days button { width: 28px; height: 28px; font-size: 10px; }
+.calendar-mini-legend { gap: 13px; margin-top: 18px; padding-top: 17px; }
+.calendar-mini-legend h3 { font-size: 11px; }
+.calendar-mini-legend > span { font-size: 10px; }
+.calendar-mini-legend > button { min-height: 36px; margin-top: 22px; font-size: 10px; }
+.calendar-week-primary { min-width: 0; border-radius: 12px; }
+.calendar-week-scroll { min-width: 0; overflow-x: auto; }
+.calendar-week-canvas { min-width: 0; grid-template-rows: 60px auto; }
+.calendar-week-dayhead { min-width: 0; }
+.calendar-week-lane { background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 61px, var(--nexora-line) 61px, var(--nexora-line) 62px); }
+.calendar-week-hourlabel { font-size: 9px; }
+.calendar-event { border-radius: 8px; }
+.calendar-event-title { font-size: 10px; }
+.calendar-event-time { font-size: 9px; }
+.calendar-now-line { background: #625cf5; }
+.calendar-now-line span { background: #625cf5; }
+
+/* Responsive refinements. */
+@media (max-width: 1279px) {
+  .app-main { padding-inline: 25px; }
+  .assistant-product-grid { grid-template-columns: minmax(0,1fr) 300px; }
+  .kanban-board { gap: 10px; }
+  .kanban-column { padding: 8px; }
+  .calendar-week-layout { grid-template-columns: 210px minmax(0,1fr) !important; gap: 12px; }
+}
+@media (max-width: 1023px) {
+  .app-sidebar { display: none; }
+  .app-main-column { margin-inline-start: 0; }
+  .app-topbar { min-height: 64px; padding-inline: 18px; }
+  .topbar-mobile-brand { display: block; }
+  .topbar-mobile-brand .nexora-logo-mark { width: 31px; height: 31px; }
+  .topbar-mobile-brand .nexora-logo-word { display: none; }
+  .app-main { padding: 23px 24px 96px; }
+  .app-mobile-nav { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 50; display: flex; justify-content: space-around; border-top: 1px solid var(--nexora-line); padding: 6px 8px calc(7px + env(safe-area-inset-bottom)); background: var(--nexora-topbar); backdrop-filter: blur(16px); }
+  .mobile-nav-link { min-width: 0; flex: 1; padding: 5px 3px; color: var(--nexora-muted); font-size: 9px; }
+  .mobile-nav-link.is-active { color: #625cf5; }
+}
+@media (max-width: 767px) {
+  .app-topbar { min-height: 58px; gap: 9px; padding-inline: 12px; }
+  .topbar-search { min-height: 36px; gap: 7px; padding-inline: 9px; }
+  .topbar-search input { font-size: 10px; }
+  .topbar-search kbd { display: none; }
+  .topbar-actions { gap: 4px; }
+  .topbar-icon-button { width: 31px; height: 31px; }
+  .topbar-locale { min-width: 28px; }
+  .topbar-avatar { width: 32px; height: 32px; font-size: 10px; }
+  .app-main { padding: 18px 14px 92px; }
+  .product-page-header { min-height: 0; flex-direction: column; gap: 14px; margin-bottom: 19px; }
+  .product-heading { font-size: 24px; }
+  .product-subtitle { font-size: 11px; }
+  .product-header-actions { width: 100%; }
+  .product-header-actions > * { flex: 1; }
+  .product-metrics-grid { grid-template-columns: 1fr; gap: 9px; }
+  .product-metric-card { min-height: 88px; padding: 13px 15px; }
+  .product-metric-value { margin-top: 5px; font-size: 23px; }
+  .dashboard-primary-grid, .dashboard-secondary-grid { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .product-panel { padding: 16px 15px; }
+  .schedule-row { grid-template-columns: 44px minmax(0,1fr); gap: 8px; }
+  .schedule-event { gap: 8px; padding-inline: 8px; }
+  .project-progress-row { grid-template-columns: minmax(0,1fr) 70px 34px; gap: 8px; }
+  .product-tabs { gap: 20px; }
+  .task-filter-bar { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; padding: 10px; }
+  .task-filter-bar > label { min-width: 0; flex-wrap: wrap; gap: 3px; }
+  .task-filter-bar > label > span { width: 100%; }
+  .task-filter-bar select { width: 100%; max-width: 100%; }
+  .task-search-filter { grid-column: 1 / -1; }
+  .product-table-footer { padding-inline: 12px; font-size: 9px; }
+  .product-table-footer > div { gap: 5px; }
+  .project-overview-strip { align-items: flex-start; flex-direction: column; gap: 13px; }
+  .project-overview-main { width: 100%; flex-wrap: wrap; }
+  .project-switcher { width: 100%; }
+  .project-progress-summary { width: 100%; }
+  .project-progress-summary > strong { text-align: start; }
+  .kanban-board { grid-template-columns: repeat(4,minmax(230px,1fr)); overflow-x: auto; padding-bottom: 8px; }
+  .kanban-column { min-height: 360px; }
+  .assistant-product-grid { grid-template-columns: minmax(0,1fr); }
+  .assistant-product-chat { min-height: 570px; padding-inline: 13px; }
+  .assistant-context-panel { padding: 16px; }
+  .assistant-message-bubble { max-width: 90%; }
+  .calendar-product-header { flex-direction: column; }
+  .calendar-product-header h1 { font-size: 25px; }
+  .calendar-product-actions { width: 100%; }
+  .calendar-product-actions > * { flex: 1; }
+  .calendar-toolbar-card > div { align-items: flex-start; }
+  .calendar-week-layout { grid-template-columns: minmax(0,1fr) !important; }
+  .calendar-month-sidebar { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 13px; }
+  .calendar-mini-legend { border-top: 0; border-inline-start: 1px solid var(--nexora-line); margin-top: 0; padding-inline-start: 12px; padding-inline-end: 0; }
+  .calendar-mini-legend > button { margin-top: 5px; }
+  .team-table-note { padding-inline: 13px; }
+  .invite-link-row { flex-direction: column; }
+  .invite-link-row input { min-height: 38px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-main, .assistant-stream-cursor { animation: none !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+
+:root[data-theme="dark"] .sidebar-link { color: var(--nexora-muted); }
+:root[data-theme="dark"] .sidebar-link.is-active { color: #c7c4ff; background: rgba(140,134,255,.13); }
+:root[data-theme="dark"] .sidebar-link.is-active svg { color: #aaa5ff; }
+:root[data-theme="dark"] .schedule-tone-0 .schedule-event { background: rgba(98,92,245,.17); }
+:root[data-theme="dark"] .schedule-tone-1 .schedule-event { background: rgba(52,130,210,.16); }
+:root[data-theme="dark"] .schedule-tone-2 .schedule-event { background: rgba(22,139,96,.15); }
+:root[data-theme="dark"] .schedule-tone-3 .schedule-event { background: rgba(200,137,29,.15); }
+:root[data-theme="dark"] .schedule-event-copy strong { color: var(--nexora-ink); }
+:root[data-theme="dark"] .kanban-column { background: var(--nexora-surface-soft); }
+:root[data-theme="dark"] .kanban-column.is-drag-over { background: rgba(140,134,255,.12); }
+:root[data-theme="dark"] .kanban-task-card { border-color: var(--nexora-line); }
+:root[data-theme="dark"] .assistant-message-row.is-user .assistant-message-bubble { border-color: rgba(140,134,255,.2); color: #e3e1ff; background: rgba(98,92,245,.16); }
+:root[data-theme="dark"] .calendar-event-planned { color: #d2ceff; background: rgba(98,92,245,.19); }
+:root[data-theme="dark"] .calendar-event-completed { color: #9ce0c4; background: rgba(22,139,96,.18); }
+:root[data-theme="dark"] .calendar-event-missed { color: #f0a1a8; background: rgba(214,77,88,.18); }

@@ -1,0 +1,6 @@
+apps/api/src/modules/ai/chat.service.ts
+apps/api/tests/integration/ai.test.ts
+apps/api/src/config/version.ts
+README.md
+NEXORA_V18_28_RELEASE_NOTES_FA.md
+NEXORA_V18_28_CHANGED_FILES.txt

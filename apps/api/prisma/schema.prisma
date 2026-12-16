@@ -1,0 +1,1647 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ProjectStatus {
+  active
+  archived
+}
+
+enum WorkspaceType {
+  personal
+  team
+}
+
+enum WorkspaceRole {
+  owner
+  admin
+  member
+  guest
+}
+
+enum TaskStatus {
+  todo
+  in_progress
+  done
+  cancelled
+}
+
+enum TaskPriority {
+  low
+  medium
+  high
+  urgent
+}
+
+enum GoalStatus {
+  active
+  paused
+  completed
+  abandoned
+}
+
+enum MilestoneStatus {
+  pending
+  in_progress
+  done
+}
+
+enum GoalLevel {
+  personal
+  team
+  organization
+}
+
+enum GoalPeriod {
+  weekly
+  monthly
+  quarterly
+  yearly
+  custom
+}
+
+enum KeyResultDirection {
+  increase
+  decrease
+  maintain
+}
+
+enum ScheduleBlockStatus {
+  planned
+  completed
+  missed
+  cancelled
+}
+
+enum SchedulePlanProposalStatus {
+  draft
+  applied
+  rejected
+  expired
+}
+
+enum RoutineFrequency {
+  daily
+  weekly
+  monthly
+}
+
+enum RoutineOccurrenceStatus {
+  planned
+  completed
+  skipped
+  missed
+}
+
+enum ReminderStatus {
+  scheduled
+  sent
+  dismissed
+  cancelled
+}
+
+enum TaskDemandLevel {
+  low
+  medium
+  high
+}
+
+enum FocusMode {
+  focus
+  short_break
+  long_break
+}
+
+enum FocusSessionStatus {
+  running
+  paused
+  completed
+  abandoned
+}
+
+enum AssistantBriefingKind {
+  morning
+  evening
+}
+
+enum PushDeliveryStatus {
+  pending
+  processing
+  sent
+  failed
+}
+
+enum DraftKind {
+  goal_plan
+  replan
+}
+
+enum DraftStatus {
+  draft
+  applied
+  rejected
+}
+
+enum ActionStatus {
+  pending
+  executing
+  executed
+  rejected
+  failed
+}
+
+enum AgentRunStatus {
+  queued
+  running
+  waiting_approval
+  waiting_input
+  completed
+  failed
+  cancelled
+}
+
+enum AiConversationMessageRole {
+  user
+  assistant
+}
+
+enum EmailActionTokenType {
+  verify_email
+  reset_password
+  workspace_invitation
+}
+
+enum EmailOutboxStatus {
+  pending
+  processing
+  sent
+  failed
+  cancelled
+}
+
+enum UserRole {
+  user
+  support
+  admin
+}
+
+enum UserStatus {
+  active
+  suspended
+}
+
+enum PlanBillingInterval {
+  month
+  year
+  lifetime
+}
+
+enum SubscriptionStatus {
+  active
+  trialing
+  past_due
+  canceled
+  expired
+}
+
+enum BillingPaymentStatus {
+  pending
+  succeeded
+  failed
+  refunded
+}
+
+enum CalendarProvider {
+  google
+  microsoft
+}
+
+enum CalendarConnectionStatus {
+  active
+  reauth_required
+  revoked
+}
+
+enum WorkspaceEventStatus {
+  pending
+  processing
+  processed
+  failed
+}
+
+enum WorkflowRunStatus {
+  queued
+  processing
+  completed
+  failed
+  cancelled
+}
+
+enum ProjectMilestoneStatus {
+  pending
+  in_progress
+  done
+}
+
+enum TaskRecurrenceFrequency {
+  daily
+  weekly
+  monthly
+}
+
+model User {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  email        String   @unique
+  emailVerifiedAt DateTime?
+  passwordHash String
+  name         String?
+  timezone     String   @default("UTC")
+  role         UserRole @default(user)
+  status       UserStatus @default(active)
+  authVersion  Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  preferences   UserPreference?
+  refreshTokens RefreshToken[]
+  emailActionTokens EmailActionToken[]
+  emailOutboxMessages EmailOutbox[]
+  projects      Project[]
+  ownedProjects Project[] @relation("ProjectOwner")
+  tasks         Task[]
+  taskCommands  TaskCommand[]
+  ownedWorkspaces Workspace[] @relation("WorkspaceOwner")
+  workspaceMemberships WorkspaceMember[]
+  sentWorkspaceInvitations WorkspaceInvitation[] @relation("WorkspaceInvitationInvitedBy")
+  assignedTasks Task[] @relation("TaskAssignee")
+  taskComments TaskComment[]
+  workspaceActivities WorkspaceActivity[]
+  createdWorkspaceLabels WorkspaceLabel[]
+  createdDocuments WorkspaceDocument[] @relation("WorkspaceDocumentCreator")
+  updatedDocuments WorkspaceDocument[] @relation("WorkspaceDocumentUpdater")
+  documentRevisions DocumentRevision[]
+  goals         Goal[]
+  ownedGoals    Goal[] @relation("GoalOwner")
+  keyResultHistories KeyResultHistory[]
+  goalProgressEntries GoalProgressHistory[]
+  blocks        ScheduleBlock[]
+  routines      Routine[]
+  routineOccurrences RoutineOccurrence[]
+  drafts        AiDraft[]
+  actions       AiPendingAction[]
+  agentRuns     AgentRun[]
+  auditLogs     AuditLog[]
+  reminders     Reminder[]
+  focusSessions FocusSession[]
+  pushSubscriptions PushSubscription[]
+  assistantBriefings AssistantBriefing[]
+  pushDeliveries PushDelivery[]
+  aiConversations AiConversation[]
+  aiMemories AiMemory[]
+  aiUsageDaily AiUsageDaily[]
+  aiUsageEvents AiUsageEvent[]
+  behaviorEvents BehaviorEvent[]
+  subscriptions Subscription[]
+  billingPayments BillingPayment[]
+  calendarConnections CalendarConnection[]
+  calendarOAuthStates CalendarOAuthState[]
+  createdWorkflows Workflow[]
+  workspaceEvents WorkspaceEvent[]
+  workspaceNotificationsReceived WorkspaceNotification[] @relation("WorkspaceNotificationRecipient")
+  workspaceNotificationsSent WorkspaceNotification[] @relation("WorkspaceNotificationActor")
+  createdProjectMilestones ProjectMilestone[]
+  createdTaskRecurrences TaskRecurrence[]
+  schedulePlanProposals SchedulePlanProposal[]
+
+  @@index([status, createdAt])
+  @@index([role, status])
+}
+
+model Workspace {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  name      String        @db.VarChar(100)
+  slug      String        @unique @db.VarChar(140)
+  type      WorkspaceType @default(team)
+  ownerId   String        @db.Uuid
+  timezone  String        @default("UTC") @db.VarChar(64)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  owner       User                  @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members     WorkspaceMember[]
+  invitations WorkspaceInvitation[]
+  projects    Project[]
+  goals       Goal[]
+  tasks       Task[]
+  taskCommands TaskCommand[]
+  scheduleBlocks ScheduleBlock[]
+  comments    TaskComment[]
+  activities  WorkspaceActivity[]
+  labels      WorkspaceLabel[]
+  documents   WorkspaceDocument[]
+  taskDependencies TaskDependency[]
+  taskLabels TaskLabel[]
+  reminders Reminder[]
+  focusSessions FocusSession[]
+  aiConversations AiConversation[]
+  aiPendingActions AiPendingAction[]
+  agentRuns   AgentRun[]
+  calendarConnections CalendarConnection[]
+  calendarOAuthStates CalendarOAuthState[]
+  workflows Workflow[]
+  workflowRuns WorkflowRun[]
+  workspaceEvents WorkspaceEvent[]
+  notifications WorkspaceNotification[]
+  projectMilestones ProjectMilestone[]
+  taskRecurrences TaskRecurrence[]
+
+  @@index([ownerId, type])
+  @@index([type, updatedAt])
+}
+
+model WorkspaceMember {
+  workspaceId String        @db.Uuid
+  userId      String        @db.Uuid
+  role        WorkspaceRole @default(member)
+  joinedAt    DateTime      @default(now())
+  createdAt   DateTime      @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+  @@index([userId, joinedAt])
+  @@index([workspaceId, role])
+}
+
+model WorkspaceInvitation {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  workspaceId String        @db.Uuid
+  invitedById String        @db.Uuid
+  email       String        @db.VarChar(320)
+  role        WorkspaceRole @default(member)
+  tokenHash   String        @unique @db.VarChar(64)
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime      @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy User      @relation("WorkspaceInvitationInvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, email, acceptedAt, revokedAt])
+  @@index([expiresAt])
+}
+
+model UserPreference {
+  userId            String   @id @db.Uuid
+  locale            String   @default("fa")
+  weekStartsOn      Int      @default(6)
+  remindersEnabled  Boolean  @default(true)
+  morningBriefingEnabled Boolean @default(false)
+  morningBriefingTime String @default("08:00")
+  eveningReviewEnabled Boolean @default(false)
+  eveningReviewTime String @default("20:30")
+  maxDailyWorkMinutes Int    @default(360)
+  bufferMinutes       Int    @default(10)
+  autoScheduleNewTasks Boolean @default(false)
+  shareAvailabilityWithWorkspace Boolean @default(false)
+  // Array of { weekday: 0-6 (0 = Sunday), start: "HH:mm", end: "HH:mm" }
+  availability      Json
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @db.Uuid
+  familyId     String    @db.Uuid
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+  userAgent    String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@index([userId, familyId, revokedAt, expiresAt])
+}
+
+model Project {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  workspaceId String        @db.Uuid
+  userId      String?       @db.Uuid
+  ownerId     String?       @db.Uuid
+  name        String
+  description String?
+  status      ProjectStatus @default(active)
+  priority    TaskPriority  @default(medium)
+  color       String?       @db.VarChar(24)
+  startAt     DateTime?
+  dueAt       DateTime?
+  position    Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  owner     User?     @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  tasks     Task[]
+  milestones ProjectMilestone[]
+  goalLinks GoalProject[]
+
+  @@index([workspaceId, status, updatedAt])
+  @@index([workspaceId, priority, dueAt])
+  @@index([workspaceId, ownerId, status])
+  @@index([userId, status])
+}
+
+model Goal {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  userId          String     @db.Uuid
+  workspaceId     String     @db.Uuid
+  ownerId         String?    @db.Uuid
+  parentGoalId    String?    @db.Uuid
+  title           String
+  description     String?
+  successCriteria String?
+  blockers        String?
+  deadline        DateTime?
+  startDate       DateTime?
+  level           GoalLevel  @default(personal)
+  period          GoalPeriod @default(custom)
+  status          GoalStatus @default(active)
+  completedAt     DateTime?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  owner         User?         @relation("GoalOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  workspace     Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent        Goal?         @relation("GoalHierarchy", fields: [parentGoalId], references: [id], onDelete: SetNull)
+  children      Goal[]        @relation("GoalHierarchy")
+  milestones    Milestone[]
+  tasks         Task[]
+  keyResults    KeyResult[]
+  projectLinks  GoalProject[]
+  progressHistory GoalProgressHistory[]
+
+  @@index([workspaceId, status, deadline])
+  @@index([workspaceId, parentGoalId])
+  @@index([ownerId, status])
+  @@index([userId, status])
+}
+
+model KeyResult {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  goalId      String              @db.Uuid
+  title       String
+  description String?
+  unit        String              @default("%") @db.VarChar(32)
+  direction   KeyResultDirection  @default(increase)
+  startValue  Float               @default(0)
+  currentValue Float              @default(0)
+  targetValue Float
+  weight      Float               @default(1)
+  dueDate     DateTime?
+  position    Int                 @default(0)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  goal    Goal                   @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  history KeyResultHistory[]
+
+  @@index([goalId, position])
+}
+
+model KeyResultHistory {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  keyResultId    String   @db.Uuid
+  value          Float
+  progressPercent Float
+  note           String?  @db.VarChar(1000)
+  changedById    String   @db.Uuid
+  createdAt      DateTime @default(now())
+
+  keyResult KeyResult @relation(fields: [keyResultId], references: [id], onDelete: Cascade)
+  changedBy User      @relation(fields: [changedById], references: [id], onDelete: Cascade)
+
+  @@index([keyResultId, createdAt])
+  @@index([changedById, createdAt])
+}
+
+model GoalProject {
+  goalId    String   @db.Uuid
+  projectId String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  goal    Goal    @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@id([goalId, projectId])
+  @@index([projectId])
+}
+
+model GoalProgressHistory {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  goalId          String   @db.Uuid
+  progressPercent Float
+  source          String   @db.VarChar(32)
+  note            String?  @db.VarChar(1000)
+  createdById     String   @db.Uuid
+  createdAt       DateTime @default(now())
+
+  goal      Goal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([goalId, createdAt])
+}
+
+model Milestone {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  goalId      String          @db.Uuid
+  title       String
+  description String?
+  dueDate     DateTime?
+  position    Int             @default(0)
+  status      MilestoneStatus @default(pending)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  goal  Goal   @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  tasks Task[]
+
+  @@index([goalId, position])
+}
+
+model Task {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  workspaceId      String       @db.Uuid
+  userId           String?      @db.Uuid
+  assigneeId       String?      @db.Uuid
+  projectId        String?      @db.Uuid
+  parentTaskId     String?      @db.Uuid
+  goalId           String?      @db.Uuid
+  milestoneId      String?      @db.Uuid
+  projectMilestoneId String?    @db.Uuid
+  title            String
+  description      String?
+  status           TaskStatus   @default(todo)
+  priority         TaskPriority @default(medium)
+  startAt          DateTime?
+  dueAt            DateTime?
+  estimatedMinutes Int?
+  position         Int          @default(0)
+  completedAt      DateTime?
+  version          Int          @default(1)
+  idempotencyKey   String?      @unique @db.VarChar(200)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  assignee  User?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  project   Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  parentTask Task?    @relation("TaskSubtasks", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  subtasks   Task[]   @relation("TaskSubtasks")
+  goal      Goal?     @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  milestone Milestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  projectMilestone ProjectMilestone? @relation(fields: [projectMilestoneId], references: [id], onDelete: SetNull)
+  recurrenceDefinition TaskRecurrence? @relation("TaskRecurrenceTemplate")
+  recurrenceOccurrence TaskRecurrenceOccurrence?
+  blocks    ScheduleBlock[]
+  reminders Reminder[]
+  focusSessions FocusSession[]
+  dependencies TaskDependency[] @relation("TaskDependsOn")
+  dependents TaskDependency[] @relation("TaskRequiredBy")
+  comments TaskComment[]
+  labels TaskLabel[]
+
+  energyRequirement TaskDemandLevel @default(medium)
+  focusRequirement TaskDemandLevel @default(medium)
+  splitAllowed Boolean @default(true)
+
+  @@index([workspaceId, status, dueAt])
+  @@index([workspaceId, assigneeId, status])
+  @@index([workspaceId, projectId, position])
+  @@index([workspaceId, parentTaskId, position])
+  @@index([workspaceId, projectMilestoneId])
+  @@index([userId, status, dueAt])
+  @@index([userId, goalId])
+}
+
+model TaskCommand {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  workspaceId    String   @db.Uuid
+  userId         String   @db.Uuid
+  idempotencyKey String   @db.VarChar(200)
+  command        String   @db.VarChar(64)
+  taskId         String?  @db.Uuid
+  status         String   @default("processing") @db.VarChar(32)
+  payload        Json?
+  result         Json?
+  error          String?  @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([status, updatedAt])
+}
+
+model TaskDependency {
+  taskId        String   @db.Uuid
+  dependsOnId   String   @db.Uuid
+  workspaceId   String   @db.Uuid
+  createdAt     DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task @relation("TaskDependsOn", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn Task @relation("TaskRequiredBy", fields: [dependsOnId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, dependsOnId])
+  @@index([workspaceId, taskId])
+  @@index([workspaceId, dependsOnId])
+}
+
+model TaskComment {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  taskId      String   @db.Uuid
+  authorId    String?  @db.Uuid
+  body        String   @db.Text
+  editedAt    DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author    User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, taskId, createdAt])
+  @@index([authorId, createdAt])
+}
+
+model WorkspaceActivity {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  actorId     String?  @db.Uuid
+  action      String   @db.VarChar(64)
+  entityType  String   @db.VarChar(40)
+  entityId    String   @db.VarChar(100)
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, entityType, entityId])
+}
+
+model WorkspaceLabel {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  createdById String?  @db.Uuid
+  name        String   @db.VarChar(48)
+  color       String   @default("slate") @db.VarChar(24)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  tasks      TaskLabel[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId, createdAt])
+}
+
+model TaskLabel {
+  taskId      String   @db.Uuid
+  labelId     String   @db.Uuid
+  workspaceId String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  label     WorkspaceLabel @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, labelId])
+  @@index([workspaceId, labelId])
+}
+
+model WorkspaceDocument {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  createdById String?  @db.Uuid
+  updatedById String?  @db.Uuid
+  title       String   @db.VarChar(180)
+  content     Json     @default("{}")
+  isArchived  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User?              @relation("WorkspaceDocumentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  updatedBy User?              @relation("WorkspaceDocumentUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+  revisions DocumentRevision[]
+
+  @@index([workspaceId, isArchived, updatedAt])
+}
+
+model DocumentRevision {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  documentId  String   @db.Uuid
+  authorId    String?  @db.Uuid
+  title       String   @db.VarChar(180)
+  content     Json
+  createdAt   DateTime @default(now())
+
+  document WorkspaceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  author   User?             @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([documentId, createdAt])
+}
+
+model ScheduleBlock {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  workspaceId String              @db.Uuid
+  userId      String              @db.Uuid
+  taskId      String?             @db.Uuid
+  title     String
+  startsAt  DateTime
+  endsAt    DateTime
+  status              ScheduleBlockStatus @default(planned)
+  routineOccurrenceId String?             @unique @db.Uuid
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  workspace          Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task               Task?              @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  routineOccurrence  RoutineOccurrence? @relation(fields: [routineOccurrenceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, userId, startsAt, endsAt])
+  @@index([userId, startsAt, endsAt])
+  @@index([userId, status, endsAt])
+}
+
+
+model SchedulePlanProposal {
+  id           String                     @id @default(uuid(7)) @db.Uuid
+  userId       String                     @db.Uuid
+  status       SchedulePlanProposalStatus @default(draft)
+  snapshotHash String                     @db.VarChar(64)
+  input        Json
+  proposal     Json
+  result       Json?
+  expiresAt    DateTime
+  createdAt    DateTime                   @default(now())
+  appliedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+  @@index([status, expiresAt])
+}
+
+model Routine {
+  id              String           @id @default(uuid(7)) @db.Uuid
+  userId          String           @db.Uuid
+  title           String
+  description     String?
+  frequency       RoutineFrequency
+  interval        Int              @default(1)
+  weekdays        Int[]            @default([])
+  dayOfMonth      Int?
+  startDate       DateTime         @db.Date
+  endDate         DateTime?        @db.Date
+  timeOfDay       String?
+  durationMinutes Int              @default(30)
+  isActive        Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  occurrences RoutineOccurrence[]
+
+  @@index([userId, isActive, startDate])
+}
+
+model RoutineOccurrence {
+  id             String                  @id @default(uuid(7)) @db.Uuid
+  userId         String                  @db.Uuid
+  routineId      String                  @db.Uuid
+  occurrenceDate DateTime                @db.Date
+  startsAt       DateTime?
+  endsAt         DateTime?
+  status         RoutineOccurrenceStatus @default(planned)
+  completedAt    DateTime?
+  skippedAt      DateTime?
+  note           String?                 @db.Text
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  routine       Routine       @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  scheduleBlock ScheduleBlock?
+
+  @@unique([routineId, occurrenceDate])
+  @@index([userId, occurrenceDate, status])
+  @@index([routineId, occurrenceDate])
+}
+
+
+model Reminder {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  userId      String         @db.Uuid
+  workspaceId String         @db.Uuid
+  taskId      String?        @db.Uuid
+  title     String
+  message   String?        @db.Text
+  dueAt     DateTime
+  status    ReminderStatus @default(scheduled)
+  sentAt    DateTime?
+  version   Int            @default(0)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  pushDeliveries PushDelivery[]
+
+  @@index([userId, workspaceId, status, dueAt])
+  @@index([workspaceId, status, dueAt])
+  @@index([status, dueAt])
+  @@index([taskId])
+}
+
+model FocusSession {
+  id              String             @id @default(uuid(7)) @db.Uuid
+  userId          String             @db.Uuid
+  workspaceId     String             @db.Uuid
+  taskId          String?            @db.Uuid
+  title           String
+  mode            FocusMode          @default(focus)
+  status          FocusSessionStatus @default(running)
+  plannedMinutes  Int
+  elapsedSeconds  Int                @default(0)
+  startedAt       DateTime           @default(now())
+  lastResumedAt   DateTime?
+  endedAt         DateTime?
+  qualityRating   Int?
+  distractionCount Int @default(0)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([userId, workspaceId, status, startedAt])
+  @@index([workspaceId, status, startedAt])
+  @@index([status, lastResumedAt])
+  @@index([taskId])
+}
+
+
+model AiConversation {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  userId      String   @db.Uuid
+  workspaceId String   @db.Uuid
+  title       String   @default("New conversation") @db.VarChar(120)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user      User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  messages  AiConversationMessage[]
+  dialogueState AiDialogueState?
+
+  @@index([userId, workspaceId, updatedAt])
+  @@index([workspaceId, updatedAt])
+}
+
+model AiConversationMessage {
+  id             String                    @id @default(uuid(7)) @db.Uuid
+  conversationId String                    @db.Uuid
+  role           AiConversationMessageRole
+  content        String                    @db.Text
+  metadata       Json?
+  createdAt      DateTime                  @default(now())
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt, id])
+}
+
+/// Versioned operational state for a conversation; separate from display history.
+model AiDialogueState {
+  conversationId String   @id @db.Uuid
+  schemaVersion  Int      @default(1)
+  revision       Int      @default(0)
+  state          Json     @default("{}")
+  expiresAt      DateTime?
+  leaseToken     String?  @db.Uuid
+  leaseExpiresAt DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([leaseExpiresAt])
+}
+
+
+model AiMemory {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  content   String    @db.VarChar(500)
+  category  String    @default("general") @db.VarChar(40)
+  source    String    @default("user") @db.VarChar(30)
+  lastUsedAt DateTime?
+  archivedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, content])
+  @@index([userId, archivedAt, updatedAt])
+}
+
+model AiDraft {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  userId      String      @db.Uuid
+  kind        DraftKind
+  status      DraftStatus @default(draft)
+  // Original user input (goal text, answers, ...)
+  input       Json
+  // Validated plan proposed by the model; user may edit it before applying.
+  plan        Json
+  warnings    Json
+  goalId      String?     @db.Uuid
+  createdAt   DateTime    @default(now())
+  appliedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status, createdAt])
+}
+
+model AiPendingAction {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  userId      String       @db.Uuid
+  workspaceId String       @db.Uuid
+  tool        String
+  args       Json
+  status     ActionStatus @default(pending)
+  result      Json?
+  expiresAt   DateTime
+  executingAt DateTime?
+  taskVersion Int?
+  createdAt   DateTime     @default(now())
+  resolvedAt  DateTime?
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agentRunId   String?   @db.Uuid
+  providerCallId String?
+  agentRun     AgentRun? @relation(fields: [agentRunId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([workspaceId, status])
+  @@index([agentRunId, status])
+  @@index([status, executingAt])
+  @@index([status, expiresAt])
+}
+
+model AgentRun {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  userId      String         @db.Uuid
+  workspaceId String         @db.Uuid
+  objective   String         @db.Text
+  status      AgentRunStatus @default(queued)
+  summary     String?        @db.Text
+  error       String?        @db.Text
+  // Persisted provider conversation allows a mission to continue after approval.
+  conversation Json?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  steps       AgentRunStep[]
+  actions     AiPendingAction[]
+  usageEvents AiUsageEvent[]
+
+  @@index([userId, status, createdAt])
+  @@index([workspaceId, status, createdAt])
+  @@index([status, createdAt])
+}
+
+model AgentRunStep {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  runId       String   @db.Uuid
+  sequence    Int
+  kind        String
+  status      String
+  title       String
+  detail      String?  @db.Text
+  payload     Json?
+  createdAt   DateTime @default(now())
+  completedAt DateTime?
+
+  run AgentRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, sequence])
+  @@index([runId, sequence])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  userId    String?  @db.Uuid
+  action    String
+  entity    String?
+  entityId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+}
+
+
+model PushSubscription {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @db.Uuid
+  endpoint       String   @unique @db.Text
+  p256dh         String
+  auth           String
+  expirationTime DateTime?
+  userAgent      String?
+  lastUsedAt     DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model AssistantBriefing {
+  id          String                 @id @default(uuid(7)) @db.Uuid
+  userId      String                 @db.Uuid
+  kind        AssistantBriefingKind
+  localDate   DateTime               @db.Date
+  title       String
+  body        String                 @db.Text
+  payload     Json
+  readAt      DateTime?
+  pushedAt    DateTime?
+  createdAt   DateTime               @default(now())
+  updatedAt   DateTime               @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveries PushDelivery[]
+
+  @@unique([userId, kind, localDate])
+  @@index([userId, localDate, createdAt])
+}
+
+model PushDelivery {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  userId      String             @db.Uuid
+  reminderId  String?            @db.Uuid
+  briefingId  String?             @db.Uuid
+  dedupeKey   String             @unique
+  payload     Json
+  status      PushDeliveryStatus @default(pending)
+  attempts    Int                @default(0)
+  availableAt DateTime           @default(now())
+  lockedAt    DateTime?
+  sentAt      DateTime?
+  lastError   String?            @db.Text
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminder Reminder?         @relation(fields: [reminderId], references: [id], onDelete: Cascade)
+  briefing AssistantBriefing? @relation(fields: [briefingId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt, lockedAt])
+  @@index([userId, createdAt])
+  @@index([reminderId])
+  @@index([briefingId])
+}
+
+/// Durable per-user AI usage counters. The composite key makes quota checks
+/// shared across API and Worker processes without relying on process memory.
+
+model BehaviorEvent {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @db.Uuid
+  eventType      String   @db.VarChar(48)
+  subjectType    String?  @db.VarChar(32)
+  subjectId      String?  @db.VarChar(100)
+  idempotencyKey String?  @db.VarChar(100)
+  metadata       Json?
+  occurredAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, occurredAt])
+  @@index([userId, eventType, occurredAt])
+  @@index([userId, subjectType, subjectId])
+}
+
+model AiUsageDaily {
+  userId          String   @db.Uuid
+  day             DateTime @db.Date
+  requestCount    Int      @default(0)
+  successCount    Int      @default(0)
+  failedCount     Int      @default(0)
+  inputTokens     BigInt   @default(0)
+  outputTokens    BigInt   @default(0)
+  costMicrosUsd   BigInt   @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
+  @@index([day])
+}
+
+/// One record for every model invocation, including each Agent tool round.
+/// Prompts, completions, tool arguments and personal content are never stored.
+model AiUsageEvent {
+  id                    String   @id @default(uuid(7)) @db.Uuid
+  /// Unique id for this individual provider attempt.
+  requestId                    String   @unique @db.Uuid
+  /// Shared id for all provider attempts belonging to one Gateway invocation.
+  gatewayRequestId             String   @db.Uuid
+  /// Shared id for all model invocations triggered by one user-facing chat turn.
+  conversationTurnId            String?  @db.Uuid
+  /// Durable Agent Center mission that owns this model invocation, when applicable.
+  agentRunId                    String?  @db.Uuid
+  attemptNumber                Int      @default(1)
+  userId                       String   @db.Uuid
+  day                          DateTime @db.Date
+  feature                      String   @db.VarChar(40)
+  operation                    String   @db.VarChar(24)
+  routingProfile               String?  @db.VarChar(16)
+  provider                     String   @db.VarChar(40)
+  model                        String   @db.VarChar(120)
+  status                       String   @db.VarChar(16)
+  usageSource                  String   @default("estimated") @db.VarChar(16)
+  /// Best-effort total: provider-reported when available, otherwise estimated.
+  inputTokens                  Int?
+  outputTokens                 Int?
+  /// Exact provider counters are kept separately from fallback estimates.
+  providerInputTokens          Int?
+  providerOutputTokens         Int?
+  estimatedInputTokens         Int      @default(0)
+  estimatedOutputTokens        Int      @default(0)
+  reservedOutputBudgetTokens   Int      @default(0)
+  inputChars                   Int
+  outputChars                  Int
+  durationMs                   Int
+  queueWaitMs                  Int
+  costMicrosUsd                BigInt   @default(0)
+  pricingSource                String   @default("unpriced") @db.VarChar(24)
+  inputPricePerMillionUsd      Decimal? @db.Decimal(18, 8)
+  outputPricePerMillionUsd     Decimal? @db.Decimal(18, 8)
+  errorCode                    String?  @db.VarChar(64)
+  errorStatusCode            Int?
+  createdAt                    DateTime @default(now())
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agentRun AgentRun? @relation(fields: [agentRunId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([userId, day])
+  @@index([createdAt])
+  @@index([provider, model, createdAt])
+  @@index([feature, routingProfile, createdAt])
+  @@index([status, createdAt])
+  @@index([gatewayRequestId, attemptNumber])
+  @@index([conversationTurnId, createdAt])
+  @@index([agentRunId, createdAt])
+  @@index([pricingSource, createdAt])
+}
+
+
+
+/// Single-use, hashed tokens for email verification and password recovery.
+model EmailActionToken {
+  id         String               @id @default(uuid(7)) @db.Uuid
+  userId     String               @db.Uuid
+  type       EmailActionTokenType
+  tokenHash  String               @unique @db.VarChar(64)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime             @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, consumedAt])
+  @@index([expiresAt])
+}
+
+/// Durable transactional email queue. Action tokens remain encrypted at rest;
+/// the corresponding EmailActionToken table stores only their hashes.
+model EmailOutbox {
+  id                 String            @id @default(uuid(7)) @db.Uuid
+  userId             String            @db.Uuid
+  type               EmailActionTokenType
+  recipient          String            @db.VarChar(320)
+  recipientName      String?           @db.VarChar(160)
+  encryptedToken     String?           @db.Text
+  status             EmailOutboxStatus @default(pending)
+  attempts           Int               @default(0)
+  availableAt        DateTime          @default(now())
+  lockedAt           DateTime?
+  sentAt             DateTime?
+  providerMessageId  String?           @db.VarChar(180)
+  lastError          String?           @db.VarChar(120)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt, lockedAt])
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+/// Shared, database-backed request counters for all API replicas.
+
+/// Commercial subscription catalog. Limits are explicit and enforced by the API.
+/// A value of -1 means unlimited; amounts are stored as minor currency units.
+model Plan {
+  id                  String             @id @default(uuid(7)) @db.Uuid
+  code                String             @unique @db.VarChar(40)
+  name                String             @db.VarChar(100)
+  description         String?            @db.Text
+  amountMinor         Int                @default(0)
+  currency            String             @default("EUR") @db.VarChar(3)
+  billingInterval     PlanBillingInterval @default(month)
+  intervalCount       Int                @default(1)
+  dailyAiRequests     Int                @default(10)
+  maxActiveGoals      Int                @default(3)
+  maxActiveProjects   Int                @default(2)
+  maxActiveTasks      Int                @default(100)
+  maxActiveRoutines   Int                @default(5)
+  features            Json               @default("{}")
+  isActive            Boolean            @default(true)
+  isPublic            Boolean            @default(true)
+  sortOrder           Int                @default(0)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  subscriptions Subscription[]
+  payments      BillingPayment[]
+
+  @@index([isActive, isPublic, sortOrder])
+}
+
+/// One row per subscription period/change; a partial unique index in SQL ensures
+/// that a user can have at most one currently entitled subscription.
+model Subscription {
+  id                    String             @id @default(uuid(7)) @db.Uuid
+  userId                String             @db.Uuid
+  planId                String             @db.Uuid
+  status                SubscriptionStatus @default(active)
+  currentPeriodStart    DateTime           @default(now())
+  currentPeriodEnd      DateTime?
+  cancelAtPeriodEnd     Boolean            @default(false)
+  canceledAt            DateTime?
+  cancelReason          String?            @db.VarChar(500)
+  provider              String             @default("system") @db.VarChar(32)
+  providerCustomerId    String?            @db.VarChar(160)
+  providerSubscriptionId String?           @db.VarChar(160)
+  metadata              Json?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  user     User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan     Plan               @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments BillingPayment[]
+
+  @@index([userId, status, createdAt])
+  @@index([planId, status])
+  @@index([currentPeriodEnd, status])
+}
+
+/// Provider-neutral payment ledger. Sensitive card/bank details must never be stored here.
+model BillingPayment {
+  id                String               @id @default(uuid(7)) @db.Uuid
+  userId            String               @db.Uuid
+  subscriptionId    String?              @db.Uuid
+  planId            String?              @db.Uuid
+  provider          String               @db.VarChar(32)
+  providerReference String?              @db.VarChar(180)
+  idempotencyKey    String               @unique @db.VarChar(128)
+  amountMinor       Int
+  currency          String               @db.VarChar(3)
+  status            BillingPaymentStatus @default(pending)
+  description       String?              @db.VarChar(255)
+  paidAt            DateTime?
+  refundedAt        DateTime?
+  metadata          Json?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  plan         Plan?         @relation(fields: [planId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, providerReference])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
+/// Stores webhook deduplication metadata only (not raw payloads or personal data).
+model BillingWebhookEvent {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  provider       String   @db.VarChar(32)
+  eventId        String   @db.VarChar(180)
+  eventType      String   @db.VarChar(120)
+  payloadHash    String   @db.VarChar(64)
+  receivedAt     DateTime @default(now())
+  processedAt    DateTime?
+  processingError String? @db.VarChar(120)
+
+  @@unique([provider, eventId])
+  @@index([receivedAt])
+  @@index([processedAt])
+}
+
+model RateLimitBucket {
+  key             String   @id @db.VarChar(64)
+  hits            Int      @default(0)
+  windowStartedAt DateTime
+  expiresAt       DateTime
+  updatedAt       DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+/// OAuth credentials are encrypted at rest. Connections are personal to a member
+/// even when created from a team workspace; other members cannot read the tokens.
+model CalendarConnection {
+  id                    String                  @id @default(uuid(7)) @db.Uuid
+  userId                String                  @db.Uuid
+  workspaceId           String                  @db.Uuid
+  provider              CalendarProvider
+  providerAccountId     String                  @db.VarChar(180)
+  accountEmail          String                  @db.VarChar(320)
+  calendarId            String                  @default("primary") @db.VarChar(255)
+  accessTokenCiphertext String                  @db.Text
+  refreshTokenCiphertext String?                @db.Text
+  tokenExpiresAt        DateTime?
+  scopes                String[]                @default([])
+  status                CalendarConnectionStatus @default(active)
+  lastSyncedAt          DateTime?
+  nextSyncAt            DateTime?
+  syncLockedAt          DateTime?
+  lastError             String?                 @db.VarChar(500)
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  events    CalendarExternalEvent[]
+
+  @@unique([userId, workspaceId, provider])
+  @@index([workspaceId, userId, status])
+  @@index([status, nextSyncAt, syncLockedAt])
+}
+
+/// Short-lived, one-use OAuth state with PKCE verifier encrypted at rest.
+model CalendarOAuthState {
+  stateHash              String           @id @db.VarChar(64)
+  userId                 String           @db.Uuid
+  workspaceId            String           @db.Uuid
+  provider               CalendarProvider
+  codeVerifierCiphertext String           @db.Text
+  expiresAt              DateTime
+  consumedAt             DateTime?
+  createdAt              DateTime         @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId, workspaceId, createdAt])
+}
+
+model CalendarExternalEvent {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  connectionId      String   @db.Uuid
+  providerEventId   String   @db.VarChar(512)
+  calendarId        String   @db.VarChar(255)
+  title             String   @db.VarChar(500)
+  description       String?  @db.Text
+  location          String?  @db.VarChar(1000)
+  startAt           DateTime
+  endAt             DateTime
+  isAllDay          Boolean  @default(false)
+  status            String   @default("confirmed") @db.VarChar(24)
+  htmlLink          String?  @db.Text
+  etag              String?  @db.VarChar(255)
+  providerUpdatedAt DateTime?
+  syncedAt          DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  connection CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, providerEventId])
+  @@index([connectionId, startAt, endAt])
+  @@index([connectionId, status, startAt])
+}
+
+/// Transactional outbox: domain mutations and their automation events commit together.
+model WorkspaceEvent {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  workspaceId    String              @db.Uuid
+  actorId        String?             @db.Uuid
+  eventType      String              @db.VarChar(80)
+  entityType     String              @db.VarChar(40)
+  entityId       String              @db.VarChar(100)
+  payload        Json
+  status         WorkspaceEventStatus @default(pending)
+  attempts       Int                 @default(0)
+  availableAt    DateTime            @default(now())
+  lockedAt       DateTime?
+  processedAt    DateTime?
+  lastError      String?             @db.VarChar(500)
+  idempotencyKey String?             @unique @db.VarChar(180)
+  createdAt      DateTime            @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User?     @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  workflowRuns WorkflowRun[]
+
+  @@index([status, availableAt, lockedAt])
+  @@index([workspaceId, eventType, createdAt])
+}
+
+model Workflow {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  createdById String   @db.Uuid
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(1000)
+  triggerEvent String  @db.VarChar(80)
+  conditions  Json     @default("[]")
+  actions     Json
+  isEnabled   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy User      @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  runs      WorkflowRun[]
+
+  @@index([workspaceId, isEnabled, triggerEvent])
+  @@index([createdById, createdAt])
+}
+
+model WorkflowRun {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  workspaceId String           @db.Uuid
+  workflowId  String           @db.Uuid
+  eventId     String           @db.Uuid
+  status      WorkflowRunStatus @default(queued)
+  input       Json
+  result      Json?
+  error       String?          @db.VarChar(1000)
+  attempts    Int              @default(0)
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workflow  Workflow       @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  event     WorkspaceEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([workflowId, eventId])
+  @@index([workspaceId, createdAt])
+  @@index([status, createdAt])
+}
+
+model WorkspaceNotification {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  recipientId String   @db.Uuid
+  actorId     String?  @db.Uuid
+  type        String   @db.VarChar(64)
+  title       String   @db.VarChar(180)
+  body        String?  @db.VarChar(1000)
+  data        Json?
+  dedupeKey   String?  @unique @db.VarChar(180)
+  readAt      DateTime?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  recipient User      @relation("WorkspaceNotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     User?     @relation("WorkspaceNotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, workspaceId, readAt, createdAt])
+  @@index([workspaceId, createdAt])
+}
+
+model ProjectMilestone {
+  id          String                @id @default(uuid(7)) @db.Uuid
+  workspaceId String                @db.Uuid
+  projectId   String                @db.Uuid
+  createdById String?               @db.Uuid
+  name        String                @db.VarChar(160)
+  description String?               @db.Text
+  startAt     DateTime?
+  dueAt       DateTime?
+  status      ProjectMilestoneStatus @default(pending)
+  position    Int                   @default(0)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User?     @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  tasks     Task[]
+
+  @@index([workspaceId, projectId, position])
+  @@index([workspaceId, dueAt, status])
+}
+
+/// A recurrence definition attached to a template task. Generated tasks are
+/// independent records; deleting/pausing the definition never deletes history.
+model TaskRecurrence {
+  id              String                  @id @default(uuid(7)) @db.Uuid
+  workspaceId     String                  @db.Uuid
+  templateTaskId  String                  @unique @db.Uuid
+  createdById     String                  @db.Uuid
+  frequency       TaskRecurrenceFrequency
+  interval        Int                     @default(1)
+  weekdays        Int[]                   @default([])
+  dayOfMonth      Int?
+  startDate       DateTime                @db.Date
+  endDate         DateTime?               @db.Date
+  localTime       String                  @default("09:00") @db.VarChar(5)
+  timezone        String                  @db.VarChar(64)
+  nextRunAt       DateTime
+  maxOccurrences  Int?
+  generatedCount  Int                     @default(0)
+  isActive        Boolean                 @default(true)
+  lockedAt        DateTime?
+  retryAt         DateTime?
+  lastError       String?                 @db.VarChar(500)
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  workspace    Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  templateTask Task                       @relation("TaskRecurrenceTemplate", fields: [templateTaskId], references: [id], onDelete: Cascade)
+  createdBy    User                       @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  occurrences  TaskRecurrenceOccurrence[]
+
+  @@index([workspaceId, isActive, nextRunAt, lockedAt])
+  @@index([isActive, nextRunAt, retryAt, lockedAt])
+  @@index([createdById, createdAt])
+}
+
+model TaskRecurrenceOccurrence {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  recurrenceId String   @db.Uuid
+  taskId       String   @unique @db.Uuid
+  scheduledFor DateTime
+  createdAt    DateTime @default(now())
+
+  recurrence TaskRecurrence @relation(fields: [recurrenceId], references: [id], onDelete: Cascade)
+  task       Task           @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([recurrenceId, scheduledFor])
+  @@index([recurrenceId, createdAt])
+}
+

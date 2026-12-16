@@ -1,0 +1,13 @@
+NEXORA v18.33.2 — Changed files
+
+apps/api/src/modules/routines/routine.service.ts
+apps/api/src/modules/tasks/task.service.ts
+apps/api/src/modules/schedule/schedule-policy.ts
+apps/api/src/modules/schedule/schedule.service.ts
+apps/api/src/modules/my-work/scheduling.service.ts
+NEXORA_AI_VERSION.txt
+README.md
+START-HERE-FA.md
+NEXORA_FULL_PROJECT_MANIFEST_FA.md
+NEXORA_V18_33_2_RELEASE_NOTES_FA.md
+NEXORA_V18_33_2_CHANGED_FILES.txt

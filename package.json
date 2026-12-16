@@ -1,0 +1,32 @@
+{
+  "name": "nexora",
+  "version": "1.0.0",
+  "private": true,
+  "description": "NEXORA SaaS workspace",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "scripts": {
+    "dev:api": "npm --prefix apps/api run dev",
+    "dev:web": "npm --prefix apps/web run dev",
+    "build:api": "npm --prefix apps/api run build",
+    "build:web": "npm --prefix apps/web run build",
+    "typecheck:api": "npm --prefix apps/api run typecheck",
+    "typecheck:web": "npm --prefix apps/web run typecheck",
+    "typecheck": "npm run typecheck:api && npm run typecheck:web",
+    "test:api": "npm --prefix apps/api test",
+    "test:web:smoke": "npm --prefix apps/web run test:smoke",
+    "db:generate": "npm --prefix apps/api run db:generate",
+    "db:deploy": "npm --prefix apps/api run db:deploy",
+    "db:studio": "npm --prefix apps/api run db:studio",
+    "dev:worker": "npm --prefix apps/api run dev:worker",
+    "dev:scheduler": "npm --prefix apps/api run dev:scheduler",
+    "build": "npm run build:api && npm run build:web",
+    "test": "npm run test:api",
+    "ai:benchmark:semantic": "npm --prefix apps/api run ai:benchmark:semantic",
+    "ai:benchmark:conversation": "npm --prefix apps/api run ai:benchmark:conversation",
+    "ai:baseline": "npm --prefix apps/api run ai:baseline",
+    "ai:pricing:check": "npm --prefix apps/api run ai:pricing:check",
+    "db:validate": "npm --prefix apps/api run db:validate"
+  }
+}

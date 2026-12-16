@@ -1,0 +1,38 @@
+NEXORA v18.33.0 — Phase 54.2
+
+Runtime / AI:
+- apps/api/src/config/version.ts
+- NEXORA_AI_VERSION.txt
+- apps/api/src/modules/ai/chat-context-budget.ts (new)
+- apps/api/src/modules/ai/chat.service.ts
+- apps/api/src/modules/ai/chat-model-routing.ts
+- apps/api/src/modules/ai/prompts.ts
+
+Tests:
+- apps/api/tests/unit/chat-context-budget.test.ts (new)
+- apps/api/tests/unit/ai-prompts.test.ts
+- apps/api/tests/integration/schedule.test.ts (stable local-time fixture; production behavior unchanged)
+
+Scripts:
+- apps/api/scripts/ai-context-check.ts (new)
+- apps/api/package.json
+
+Documentation:
+- docs/PHASE54_2_INTELLIGENT_CONTEXT_TOKEN_OPTIMIZATION_FA.md (new)
+- NEXORA_V18_33_0_RELEASE_NOTES_FA.md (new)
+- NEXORA_BACKEND_COMMERCIAL_PRODUCT_ROADMAP_FA.txt
+- NEXORA_FULL_PROJECT_MANIFEST_FA.md
+- README.md
+
+No frontend source files changed.
+No Prisma schema or migration changed.
+No npm dependencies added.
+No new environment variables required.
+
+Local setup packaging:
+- apps/api/.env.example (new; GapGPT-only local profile)
+- apps/api/tests/unit/env.test.ts (verify local GapGPT-only profile and disabled failover)
+- NEXORA_V18_33_0_NEXT_STEPS_FA.md (new; Windows setup and validation guide)
+- README.md (local vs production environment instructions)
+- START-HERE-FA.md (current version and GapGPT-only setup reference)
+- .env.example (clarified production/full deployment usage)

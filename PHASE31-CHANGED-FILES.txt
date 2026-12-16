@@ -1,0 +1,32 @@
+Phase 31 — GapGPT API Integration + Gemini provider/proxy correction
+
+Modified:
+- README.md
+- START-HERE-FA.md
+- apps/api/.env.example
+- apps/api/.env.production.example
+- apps/api/README.md
+- apps/api/package.json
+- apps/api/src/config/env.ts
+- apps/api/src/modules/ai/providers/index.ts
+- apps/api/src/modules/ai/providers/gemini.provider.ts
+- apps/api/scripts/diagnose-gemini.ts
+- docs/AI_SETUP_FA.md
+- docs/TROUBLESHOOTING_LOCAL_DEV_FA.md
+- apps/api/tests/unit/gemini-provider.test.ts
+- NEXORA-PHASE31-GAPGPT-INTEGRATION-FA.md
+- apps/web/src/components/agents/agent-center.tsx
+- apps/web/src/app/(app)/planner/page.tsx
+
+Added:
+- NEXORA-GEMINI-PROXY-SETUP-FA.md
+- apps/api/src/modules/ai/providers/gemini-proxy-fetch.ts
+- NEXORA-PHASE31-GAPGPT-INTEGRATION-FA.md
+- apps/api/scripts/diagnose-gapgpt.ts
+- apps/api/src/modules/ai/providers/gapgpt.provider.ts
+- apps/api/src/modules/ai/providers/gapgpt.provider.test.ts
+- apps/web/src/components/ai/ai-provider-disclosure.tsx
+
+No Prisma schema or migration changes were required.
+Gemini model selection now always uses GEMINI_MODEL. Gemini-only SOCKS5/HTTP CONNECT proxy support is configured through GEMINI_PROXY_URL.
+No real API key, .env file, node_modules, build output or database data is included.

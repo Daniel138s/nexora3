@@ -1,0 +1,8 @@
+{
+  "benchmark": "ai-intent-routing",
+  "total": 150,
+  "passed": 150,
+  "failed": 0,
+  "accuracy": 100,
+  "failures": []
+}

@@ -1,0 +1,111 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nexora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in apps/api/.env.production}
+      POSTGRES_DB: ${POSTGRES_DB:-nexora}
+    volumes:
+      - nexora_prod_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    networks: [nexora-internal]
+
+  migrate:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: build
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in apps/api/.env.production}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks: [nexora-internal]
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: runtime
+    restart: unless-stopped
+    env_file:
+      - ./apps/api/.env.production
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks: [nexora-internal]
+
+  agent-worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: runtime
+    command: ["node", "dist/worker.js"]
+    restart: unless-stopped
+    env_file:
+      - ./apps/api/.env.production
+    environment:
+      NODE_ENV: production
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [nexora-internal]
+
+  scheduler:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+      target: runtime
+    command: ["node", "dist/scheduler.js"]
+    restart: unless-stopped
+    env_file:
+      - ./apps/api/.env.production
+    environment:
+      NODE_ENV: production
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [nexora-internal]
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        API_ORIGIN: http://api:4000
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      API_ORIGIN: http://api:4000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [nexora-internal]
+
+networks:
+  nexora-internal:
+    driver: bridge
+
+volumes:
+  nexora_prod_pg:

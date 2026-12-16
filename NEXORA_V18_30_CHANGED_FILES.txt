@@ -1,0 +1,21 @@
+NEXORA v18.30.0 — Conversational Action Integrity & Recurring Calendar Execution
+
+apps/api/src/config/version.ts
+apps/api/src/modules/ai/chat.service.ts
+apps/api/src/modules/ai/ai.tools.ts
+apps/api/src/modules/ai/dialogue-state.ts
+apps/api/src/modules/ai/chat-context-router.ts
+apps/api/src/modules/ai/conversation-understanding.ts
+apps/api/src/modules/ai/semantic-intent.ts
+apps/api/src/modules/ai/prompts.ts
+apps/api/tests/integration/ai.test.ts
+apps/api/tests/unit/chat-context-router.test.ts
+apps/api/tests/unit/ai-gateway.test.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_FULL_PROJECT_MANIFEST_FA.md
+NEXORA_V18_30_RELEASE_NOTES_FA.md
+NEXORA_V18_30_CHANGED_FILES.txt
+
+No Prisma migration added.
+No frontend source files changed.

@@ -1,0 +1,40 @@
+# NEXORA v18.57.3 — Changed Files
+
+## Added
+- NEXORA_V18_57_3_CHANGED_FILES.txt
+- NEXORA_V18_57_3_INSTALL_FA.md
+- NEXORA_V18_57_3_RELEASE_NOTES_FA.md
+- NEXORA_V18_57_3_TEST_REPORT_FA.md
+
+## Modified
+- .env.example
+- NEXORA-Rate-Limit-Protection-Install-FA.md
+- NEXORA_AI_VERSION.txt
+- NEXORA_FULL_PROJECT_MANIFEST_FA.md
+- README.md
+- START-HERE-FA.md
+- apps/api/.env.example
+- apps/api/package.json
+- apps/api/src/config/env.ts
+- apps/api/src/config/version.ts
+- apps/api/src/modules/ai/providers/index.ts
+- apps/api/tests/unit/env.test.ts
+- docs/AI_ARCHITECTURE_FA.md
+- docs/AI_ARCHITECTURE_IMPLEMENTATION_REPORT_FA.md
+- docs/AI_EXECUTION_RELIABILITY_DELIVERY_FA.md
+- docs/AI_SETUP_FA.md
+- docs/NEXORA-CENTRAL-AI-HUB-FA.md
+- docs/NEXORA_V18_7_AI_ACTION_ORCHESTRATION_FA.md
+- docs/NEXORA_V18_7_BACKEND_AUDIT_AND_HARDENING.md
+- docs/PHASE-22-BACKEND-REGRESSION-FIXES-FA.md
+- docs/PHASE19_LOCAL_AI_RELEASE_FA.md
+- docs/PHASE20_DURABLE_AGENT_WORKER_FA.md
+- docs/PHASE21_AI_MEMORY_PERSONALIZATION_FA.md
+- docs/ROADMAP.md
+- scripts/deploy-production.ps1
+
+## Removed
+- apps/api/scripts/diagnose-ollama.ts
+- apps/api/src/modules/ai/providers/ollama.provider.ts
+- apps/api/tests/unit/ollama-provider.test.ts
+- docs/NEXORA_LOCAL_AI_FA.md

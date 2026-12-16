@@ -1,0 +1,16 @@
+apps/api/src/modules/tasks/task.service.ts
+apps/api/tests/integration/task-command.test.ts
+apps/api/tests/integration/ai.test.ts
+apps/api/package.json
+package.json
+.env.example
+apps/api/.env.example
+apps/api/src/config/version.ts
+NEXORA_AI_VERSION.txt
+NEXORA_V18_57_2_RELEASE_NOTES_FA.md
+NEXORA_V18_57_2_INSTALL_FA.md
+NEXORA_V18_57_2_TEST_REPORT_FA.md
+NEXORA_V18_57_2_CHANGED_FILES.txt
+README.md
+apps/api/README.md
+NEXORA_FULL_PROJECT_MANIFEST_FA.md

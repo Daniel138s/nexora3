@@ -1,0 +1,5 @@
+apps/web/src/app/product-refresh-v19.css
+apps/web/src/components/layout/sidebar.tsx
+apps/web/tests/app-shell-accessibility.test.tsx
+NEXORA_V18_58_1_FRONTEND_FIX_FA.md
+NEXORA_V18_58_1_CHANGED_FILES.txt
