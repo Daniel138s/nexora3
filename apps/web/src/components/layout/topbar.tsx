@@ -12,6 +12,7 @@ import { api } from "@/lib/api/client";
 import type { Project, Task } from "@/lib/api/types";
 import { Logo } from "./logo";
 import { ThemeSwitch } from "@/components/theme/theme-switch";
+import { pageLabel } from "./nav-items";
 
 type SearchDocument = { id: string; title: string; updatedAt: string };
 type SearchResult = { id: string; type: "task" | "project" | "document"; title: string; detail: string; href: string };
@@ -91,19 +92,7 @@ export function Topbar() {
 
   const displayName = user?.name ?? user?.email ?? t("حساب کاربری", "Account");
   const initials = displayName.split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "N";
-  const currentPageLabel = pathname.startsWith("/my-work") ? t("کارهای من", "My Work")
-    : pathname.startsWith("/calendar") ? t("تقویم", "Calendar")
-      : pathname.startsWith("/projects") ? t("پروژه‌ها", "Projects")
-        : pathname.startsWith("/goals") ? t("هدف‌ها", "Goals")
-          : pathname.startsWith("/team") ? t("تیم", "Team")
-            : pathname.startsWith("/assistant") ? t("دستیار هوشمند", "AI Assistant")
-              : pathname.startsWith("/agent") ? t("مرکز عامل‌ها", "Agent Center")
-                : pathname.startsWith("/tasks") ? t("وظایف", "Tasks")
-                  : pathname.startsWith("/today") ? t("امروز", "Today")
-                    : pathname.startsWith("/analytics") ? t("گزارش‌ها", "Reports")
-                      : pathname.startsWith("/documents") ? t("اسناد", "Documents")
-                        : pathname.startsWith("/automation") ? t("اتوماسیون", "Automation")
-                          : t("نمای کلی", "Overview");
+  const currentPageLabel = pageLabel(pathname, t);
 
   function navigateToResult(result: SearchResult) {
     if (result.type === "document") {
