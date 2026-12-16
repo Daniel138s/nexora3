@@ -8,6 +8,7 @@ import { buildAdaptiveProfile, applyDurationCalibration, type AdaptiveProfile } 
 import { buildBehavioralLearningProfile, type BehavioralLearningProfile } from "../adaptive/behavior-learning.js";
 import { buildAdaptiveSchedulingOptions, type AdaptiveScheduleScenarioId, type AdaptiveSchedulingResult } from "../schedule/adaptive-scheduling.js";
 import { buildAdaptiveReschedulingSummary, recoveryContextExplanation } from "../schedule/adaptive-rescheduling.js";
+import { buildNextActionBriefing } from "../ai/decision-core.js";
 import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, loadSchedulePolicyContext } from "../schedule/schedule-policy.js";
 import { sweepMissed as sweepElapsedScheduleBlocks } from "../schedule/schedule.service.js";
 import type { PlannerInput } from "../schedule/planner.js";
@@ -41,6 +42,17 @@ type WorkspaceMembership = {
 };
 
 type BusyInterval = { start: Date; end: Date };
+type PlannerCommitment = {
+  kind: "schedule_block" | "external_event";
+  id: string;
+  title: string;
+  startsAt: Date;
+  endsAt: Date;
+  status: string;
+  task: { id: string; title: string; status: string; goalTitle: string | null } | null;
+  provider: string | null;
+  isAllDay: boolean;
+};
 
 type UnifiedTask = {
   id: string;
@@ -61,6 +73,7 @@ type UnifiedTask = {
   updatedAt: Date;
   workspace: { id: string; name: string; type: "personal" | "team"; ownerId: string; role: WorkspaceMembership["role"] };
   project: { id: string; name: string } | null;
+  goal: { id: string; title: string; status: string; deadline: Date | null } | null;
   dependencies: Array<{ id: string; title: string; status: string }>;
 };
 
@@ -72,6 +85,7 @@ type UnifiedSnapshot = {
   bufferMinutes: number;
   tasks: UnifiedTask[];
   busy: BusyInterval[];
+  calendarCommitments: PlannerCommitment[];
   adaptiveProfile: AdaptiveProfile;
   behaviorProfile: BehavioralLearningProfile;
   taskMetadata: Map<string, Record<string, unknown>>;
@@ -192,6 +206,7 @@ async function loadUnifiedSnapshot(
             updatedAt: true,
             workspace: { select: { id: true, name: true, type: true, ownerId: true } },
             project: { select: { id: true, name: true } },
+            goal: { select: { id: true, title: true, status: true, deadline: true } },
             dependencies: {
               select: { dependsOn: { select: { id: true, title: true, status: true } } },
             },
@@ -207,7 +222,10 @@ async function loadUnifiedSnapshot(
           { status: "completed", endsAt: { gt: startOfToday } },
         ],
       },
-      select: { id: true, workspaceId: true, status: true, startsAt: true, endsAt: true },
+      select: {
+        id: true, workspaceId: true, status: true, title: true, taskId: true, startsAt: true, endsAt: true,
+        task: { select: { id: true, title: true, status: true, goal: { select: { title: true } } } },
+      },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     }),
     db.calendarExternalEvent.findMany({
@@ -217,7 +235,7 @@ async function loadUnifiedSnapshot(
         startAt: { lt: horizonEnd },
         endAt: { gt: referenceTime },
       },
-      select: { id: true, connectionId: true, status: true, startAt: true, endAt: true, updatedAt: true },
+      select: { id: true, connectionId: true, status: true, title: true, isAllDay: true, startAt: true, endAt: true, updatedAt: true },
       orderBy: [{ startAt: "asc" }, { id: "asc" }],
     }),
     workspaceIds.length > 0
@@ -333,6 +351,7 @@ async function loadUnifiedSnapshot(
       updatedAt: task.updatedAt,
       workspace: { id: task.workspace.id, name: task.workspace.name, type: task.workspace.type, ownerId: task.workspace.ownerId, role },
       project: task.project,
+      goal: task.goal,
       dependencies,
     };
     taskMetadata.set(task.id, {
@@ -341,6 +360,10 @@ async function loadUnifiedSnapshot(
       source,
       projectId: task.project?.id ?? null,
       projectName: task.project?.name ?? null,
+      goalId: task.goal?.id ?? null,
+      goalTitle: task.goal?.title ?? null,
+      goalStatus: task.goal?.status ?? null,
+      goalDeadline: task.goal?.deadline ?? null,
       priority: task.priority,
       startAt: task.startAt,
       dueAt: task.dueAt,
@@ -358,6 +381,32 @@ async function loadUnifiedSnapshot(
     ...busyBlocks.map((block) => ({ start: block.startsAt, end: block.endsAt })),
     ...externalEvents.map((event) => ({ start: event.startAt, end: event.endAt })),
   ];
+  const calendarCommitments: PlannerCommitment[] = [
+    ...busyBlocks
+      .filter((block) => block.status === "planned" && block.endsAt > referenceTime)
+      .map((block) => ({
+        kind: "schedule_block" as const,
+        id: block.id,
+        title: block.title,
+        startsAt: block.startsAt,
+        endsAt: block.endsAt,
+        status: block.status,
+        task: block.task ? { id: block.task.id, title: block.task.title, status: block.task.status, goalTitle: block.task.goal?.title ?? null } : null,
+        provider: null,
+        isAllDay: false,
+      })),
+    ...externalEvents.map((event) => ({
+      kind: "external_event" as const,
+      id: event.id,
+      title: event.title,
+      startsAt: event.startAt,
+      endsAt: event.endAt,
+      status: event.status,
+      task: null,
+      provider: null,
+      isAllDay: event.isAllDay,
+    })),
+  ].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.id.localeCompare(b.id)).slice(0, 40);
 
   const snapshotMaterial = {
     referenceTime: referenceTime.toISOString(),
@@ -383,10 +432,14 @@ async function loadUnifiedSnapshot(
       updatedAt: task.updatedAt.toISOString(),
       projectId: task.project?.id ?? null,
       projectName: task.project?.name ?? null,
+      goalId: task.goal?.id ?? null,
+      goalTitle: task.goal?.title ?? null,
+      goalStatus: task.goal?.status ?? null,
+      goalDeadline: toIso(task.goal?.deadline ?? null),
       dependencies: task.dependencies.map((dependency) => ({ id: dependency.dependsOn.id, title: dependency.dependsOn.title, status: dependency.dependsOn.status })).sort((a, b) => a.id.localeCompare(b.id)),
     })).sort((a, b) => a.id.localeCompare(b.id)),
-    scheduleBlocks: busyBlocks.map((block) => ({ id: block.id, workspaceId: block.workspaceId, status: block.status, startsAt: block.startsAt.toISOString(), endsAt: block.endsAt.toISOString() })),
-    externalEvents: externalEvents.map((event) => ({ id: event.id, connectionId: event.connectionId, status: event.status, startAt: event.startAt.toISOString(), endAt: event.endAt.toISOString(), updatedAt: event.updatedAt.toISOString() })),
+    scheduleBlocks: busyBlocks.map((block) => ({ id: block.id, workspaceId: block.workspaceId, taskId: block.taskId, title: block.title, status: block.status, startsAt: block.startsAt.toISOString(), endsAt: block.endsAt.toISOString() })),
+    externalEvents: externalEvents.map((event) => ({ id: event.id, connectionId: event.connectionId, title: event.title, isAllDay: event.isAllDay, status: event.status, startAt: event.startAt.toISOString(), endAt: event.endAt.toISOString(), updatedAt: event.updatedAt.toISOString() })),
     historyBlocks: historyBlocks.map((block) => ({ id: block.id, taskId: block.taskId, status: block.status, startsAt: block.startsAt.toISOString(), endsAt: block.endsAt.toISOString() })),
     adaptiveProfile,
     behaviorProfile,
@@ -404,6 +457,7 @@ async function loadUnifiedSnapshot(
     bufferMinutes,
     tasks,
     busy,
+    calendarCommitments,
     adaptiveProfile,
     behaviorProfile,
     taskMetadata,
@@ -475,10 +529,10 @@ function enrichOptions(options: AdaptiveSchedulingResult, snapshot: UnifiedSnaps
   };
 }
 
-export async function proposeMyWorkSchedule(
+async function buildMyWorkSchedulePreview(
   userId: string,
   input: ProposeMyWorkScheduleInput,
-  now = new Date(),
+  now: Date,
   plannerOptions: { reviewBufferMinutes?: number } = {},
 ) {
   const snapshot = await loadUnifiedSnapshot(prisma, userId, input, now);
@@ -487,7 +541,120 @@ export async function proposeMyWorkSchedule(
   if (options.scenarios.some((scenario) => scenario.proposal.blocks.length > MAX_PLAN_BLOCKS)) {
     throw AppError.unprocessable(`A proposed plan may contain at most ${MAX_PLAN_BLOCKS} schedule blocks. Select fewer tasks or shorten the planning horizon.`);
   }
-  const enriched = enrichOptions({ ...options, generatedAt: now.toISOString() }, snapshot);
+  return { snapshot, enriched: enrichOptions({ ...options, generatedAt: now.toISOString() }, snapshot) };
+}
+
+/** Read-only planner preview. It does not persist a proposal or create blocks. */
+export async function previewMyWorkSchedule(
+  userId: string,
+  input: ProposeMyWorkScheduleInput,
+  now = new Date(),
+) {
+  const { snapshot, enriched } = await buildMyWorkSchedulePreview(userId, input, now, { reviewBufferMinutes: 0 });
+  return {
+    snapshotHash: snapshot.snapshotHash,
+    scopeSummary: snapshot.workspaceSummary,
+    taskSummary: snapshot.taskSummary,
+    calendarCommitments: snapshot.calendarCommitments.map((item) => ({
+      ...item,
+      startsAt: item.startsAt.toISOString(),
+      endsAt: item.endsAt.toISOString(),
+    })),
+    proposal: enriched,
+    writesPerformed: false as const,
+    proposalPersisted: false as const,
+  };
+}
+
+/**
+ * Build the compact read-only decision surface shared by Chat and Today.
+ * It reuses the unified cross-workspace planner and never persists a draft.
+ */
+export async function getMyWorkNextActions(
+  userId: string,
+  input: ProposeMyWorkScheduleInput,
+  now = new Date(),
+) {
+  const { snapshot, enriched } = await buildMyWorkSchedulePreview(userId, input, now, { reviewBufferMinutes: 0 });
+  const selected = enriched.scenarios.find((scenario) => scenario.id === enriched.recommendedScenarioId);
+  if (!selected) throw AppError.conflict("The planner did not return its recommended scenario", "PLAN_SCENARIO_MISSING");
+
+  const briefing = buildNextActionBriefing({
+    plan: selected.proposal,
+    generatedAt: new Date(enriched.generatedAt),
+    horizonDays: input.horizonDays,
+    maxActions: 3,
+  });
+  const taskDetails = snapshot.taskMetadata;
+  const nextActions = briefing.nextActions.map((action) => {
+    const detail = taskDetails.get(action.taskId);
+    return {
+      ...action,
+      kind: "suggested_task" as const,
+      source: detail?.["source"] ?? null,
+      workspaceName: detail?.["workspaceName"] ?? null,
+      projectName: detail?.["projectName"] ?? null,
+      goal: detail?.["goalId"] ? {
+        id: detail["goalId"],
+        title: detail["goalTitle"],
+        status: detail["goalStatus"],
+        deadline: detail["goalDeadline"],
+      } : null,
+      priority: detail?.["priority"] ?? null,
+      dueAt: detail?.["dueAt"] ?? null,
+      originalEstimateMinutes: detail?.["estimatedMinutes"] ?? null,
+      planningEstimateMinutes: detail?.["planningEstimateMinutes"] ?? action.minutes,
+      estimateAdjusted: detail?.["estimateAdjusted"] ?? action.estimateAdjusted,
+      estimateAdjustmentFactor: detail?.["estimateAdjustmentFactor"] ?? 1,
+      estimateAdjustmentReason: detail?.["estimateAdjustmentReason"] ?? action.estimateReason,
+    };
+  });
+  const calendarCommitments = snapshot.calendarCommitments.map((item) => ({
+    ...item,
+    startsAt: item.startsAt.toISOString(),
+    endsAt: item.endsAt.toISOString(),
+  })).slice(0, 20);
+  const firstSuggested = nextActions[0] ?? null;
+  const firstCommitment = calendarCommitments
+    .filter((item) => !item.isAllDay)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0] ?? null;
+  const commitmentTime = firstCommitment ? Date.parse(firstCommitment.startsAt) : Number.POSITIVE_INFINITY;
+  const suggestionTime = firstSuggested ? Date.parse(firstSuggested.startsAt) : Number.POSITIVE_INFINITY;
+  const recommendedNextAction = firstCommitment && commitmentTime <= suggestionTime
+    ? { ...firstCommitment, kind: "existing_commitment" as const, taskId: firstCommitment.task?.id ?? null }
+    : firstSuggested;
+
+  return {
+    ...briefing,
+    nextActions,
+    recommendedNextAction,
+    selectedScenario: {
+      id: selected.id,
+      title: selected.title,
+      score: selected.score,
+      reason: enriched.recommendationReason,
+      tradeoffs: selected.tradeoffs,
+    },
+    alternatives: enriched.scenarios
+      .filter((scenario) => scenario.id !== selected.id)
+      .map((scenario) => ({ id: scenario.id, title: scenario.title, score: scenario.score, metrics: scenario.metrics, tradeoffs: scenario.tradeoffs })),
+    scopeSummary: snapshot.workspaceSummary,
+    taskSummary: snapshot.taskSummary,
+    calendarCommitments,
+    plannerWarnings: selected.proposal.warnings,
+    writesPerformed: false as const,
+    proposalPersisted: false as const,
+    snapshotHash: snapshot.snapshotHash,
+  };
+}
+
+export async function proposeMyWorkSchedule(
+  userId: string,
+  input: ProposeMyWorkScheduleInput,
+  now = new Date(),
+  plannerOptions: { reviewBufferMinutes?: number } = {},
+) {
+  const { snapshot, enriched } = await buildMyWorkSchedulePreview(userId, input, now, plannerOptions);
   const expiresAt = new Date(now.getTime() + PLAN_TTL_MINUTES * MINUTE_MS);
   const storedInput = { ...input, snapshotAt: now.toISOString() };
 

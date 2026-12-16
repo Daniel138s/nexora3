@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildDecisionBriefing } from "../../src/modules/ai/decision-core.js";
+import { buildDecisionBriefing, buildNextActionBriefing } from "../../src/modules/ai/decision-core.js";
+import { planSchedule } from "../../src/modules/schedule/planner.js";
 import { shapeWorkspaceSummary, type WorkspaceSummaryRows } from "../../src/modules/ai/workspace-context.js";
 
 const now = new Date("2026-11-05T10:00:00.000Z");
@@ -50,5 +51,44 @@ describe("buildDecisionBriefing", () => {
     const undated = result.nextBestTasks.find((task) => task.id === "later");
     expect(undated?.dueInDays).toBeNull();
     expect(result.policy.writesPerformed).toBe(false);
+  });
+});
+
+describe("buildNextActionBriefing", () => {
+  function plan(maxDailyMinutes = 240) {
+    return planSchedule({
+      now,
+      timezone: "UTC",
+      availability: [{ weekday: 4, start: "09:00", end: "17:00" }],
+      tasks: [
+        { id: "urgent", title: "Prepare launch notes", priority: "urgent", dueAt: new Date("2026-11-05T18:00:00.000Z"), estimatedMinutes: 150, splitAllowed: true },
+        { id: "dependent", title: "Publish launch", priority: "high", dueAt: new Date("2026-11-05T20:00:00.000Z"), estimatedMinutes: 30, dependencies: [{ id: "urgent", title: "Prepare launch notes", status: "todo" }] },
+        { id: "later", title: "Read article", priority: "low", dueAt: null, estimatedMinutes: 30 },
+      ],
+      busy: [],
+      horizonDays: 1,
+      maxDailyMinutes,
+      bufferMinutes: 10,
+    });
+  }
+
+  it("returns unique next actions in feasible planner order with estimate evidence", () => {
+    const result = buildNextActionBriefing({ plan: plan(), generatedAt: now, horizonDays: 1, maxActions: 2 });
+    expect(result.nextActions.map((item) => item.taskId)).toEqual(["urgent", "dependent"]);
+    expect(result.nextActions[0]?.estimateEvidence?.source).toBe("user_estimate");
+    expect(result.nextActions[0]?.minutes).toBeGreaterThan(0);
+    expect(result.policy).toEqual({
+      writesPerformed: false,
+      proposalPersisted: false,
+      ranking: "planner-first-feasible-block-v1",
+    });
+  });
+
+  it("shows unscheduled work and capacity rather than claiming everything fits", () => {
+    const result = buildNextActionBriefing({ plan: plan(180), generatedAt: now, horizonDays: 1 });
+    expect(result.summary.unscheduledTasks).toBeGreaterThan(0);
+    expect(result.unscheduled.length).toBeGreaterThan(0);
+    expect(result.dailyCapacity).toHaveLength(1);
+    expect(result.limitations.some((item) => item.includes("did not fit safely"))).toBe(true);
   });
 });

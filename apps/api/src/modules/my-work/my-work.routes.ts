@@ -7,6 +7,7 @@ const router = Router();
 // and aggregates every Workspace the authenticated user can access.
 router.get("/overview", controller.overview);
 router.get("/items", controller.listItems);
+router.get("/next-actions", controller.nextActions);
 router.post("/plans/propose", controller.proposeSchedule);
 router.post("/reschedule/propose", controller.proposeReschedule);
 router.get("/plans/:id", controller.getSchedulePlan);

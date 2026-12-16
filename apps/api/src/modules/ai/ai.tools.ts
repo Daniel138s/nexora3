@@ -6,7 +6,7 @@ import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import { createProjectSchema, projectPrioritySchema, projectStatusSchema } from "../projects/project.schema.js";
 import { createProject, updateProject } from "../projects/project.service.js";
 import { createBlocks, deleteBlock, getBlock, updateBlock } from "../schedule/schedule.service.js";
-import { commitMyWorkSchedulePlan, createMyWorkScheduleBlocks, proposeMyWorkReschedule, proposeMyWorkSchedule } from "../my-work/scheduling.service.js";
+import { commitMyWorkSchedulePlan, createMyWorkScheduleBlocks, getMyWorkNextActions, proposeMyWorkReschedule, proposeMyWorkSchedule } from "../my-work/scheduling.service.js";
 import { listMyWorkCalendar, listMyWorkItems } from "../my-work/my-work.service.js";
 import { blockInputSchema } from "../schedule/schedule.schema.js";
 import { createTask, createTaskWithSchedule, deleteTask, listTasks, updateTask } from "../tasks/task.service.js";
@@ -83,6 +83,9 @@ const proposeGoalPlanArgs = z.object({
   answers: z.array(z.object({ question: z.string().trim().max(500), answer: z.string().trim().max(1000) })).max(5).optional(),
 }).strict();
 
+const nextActionsArgs = z.object({
+  horizonDays: z.number().int().min(1).max(14).optional(),
+}).strict();
 const proposeScheduleArgs = z.object({
   horizonDays: z.number().int().min(1).max(30).optional(),
   taskIds: z.array(z.uuid()).min(1).max(100).optional(),
@@ -400,6 +403,14 @@ const TOOLS: Tool[] = [
       return { items, total: members.length, sampleMayBeTruncated: members.length > items.length };
     },
     summarize: () => "List workspace members",
+  }),
+  defineTool({
+    name: "get_my_work_next_actions",
+    description: "Read-only personal-work recommendation backed by the unified My Work deterministic planner. Use this for advice such as what the user should focus on, what to do first, or what work fits today. It considers unscheduled personal tasks plus tasks assigned to the user across accessible teams, deadlines, priorities, dependencies, the user's timezone and availability, existing internal and external calendar commitments, daily capacity, conservative duration calibration and linked-goal context. Returns current/upcoming calendar commitments separately from newly proposed feasible action blocks, including linked-goal context, remaining-capacity metrics and explicit reasons for tasks that do not fit. Treat existing commitments as already scheduled; do not describe proposed blocks as applied. This tool does not persist a proposal, create calendar blocks or change tasks. For a today-specific request use horizonDays=1; otherwise default to 7.",
+    mode: "read",
+    schema: nextActionsArgs,
+    execute: async (userId, args) => getMyWorkNextActions(userId, { horizonDays: args.horizonDays ?? 7 }),
+    summarize: (args) => `Recommend feasible next actions over ${args.horizonDays ?? 7} day(s)`,
   }),
   defineTool({
     name: "list_my_work_tasks",

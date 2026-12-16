@@ -4,7 +4,7 @@ import { parse } from "../../common/http/parse.js";
 import { idParamSchema } from "../../common/http/schemas.js";
 import { requireUserId } from "../../common/http/auth-user.js";
 import { listMyWorkQuerySchema } from "./my-work.schema.js";
-import { commitMyWorkScheduleSchema, proposeMyWorkRescheduleSchema, proposeMyWorkScheduleSchema } from "./scheduling.schema.js";
+import { commitMyWorkScheduleSchema, myWorkNextActionsQuerySchema, proposeMyWorkRescheduleSchema, proposeMyWorkScheduleSchema } from "./scheduling.schema.js";
 import * as myWorkService from "./my-work.service.js";
 import * as schedulingService from "./scheduling.service.js";
 
@@ -16,6 +16,11 @@ export const listItems: RequestHandler = async (req, res) => {
   const query = parse(listMyWorkQuerySchema, req.query);
   const result = await myWorkService.listMyWorkItems(requireUserId(req), query);
   ok(res, result.items, result.meta);
+};
+
+export const nextActions: RequestHandler = async (req, res) => {
+  const query = parse(myWorkNextActionsQuerySchema, req.query);
+  ok(res, await schedulingService.getMyWorkNextActions(requireUserId(req), query));
 };
 
 export const proposeSchedule: RequestHandler = async (req, res) => {

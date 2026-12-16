@@ -10,6 +10,10 @@ const scheduleInputShape = {
   taskIds: z.array(z.uuid()).min(1).max(100).optional(),
 };
 
+export const myWorkNextActionsQuerySchema = z.object({
+  horizonDays: z.coerce.number().int().min(1).max(14).default(1),
+}).strict();
+
 export const proposeMyWorkScheduleSchema = z.object(scheduleInputShape).strict().superRefine((value, ctx) => {
   if (value.taskIds && new Set(value.taskIds).size !== value.taskIds.length) {
     ctx.addIssue({ code: "custom", path: ["taskIds"], message: "Task IDs must be unique" });
