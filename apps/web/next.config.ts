@@ -8,6 +8,8 @@ import type { NextConfig } from "next";
 const API_ORIGIN = process.env.API_ORIGIN ?? "http://localhost:4000";
 
 const nextConfig: NextConfig = {
+  // Allow Next's development HMR endpoint through Arena's proxied live-preview origin.
+  allowedDevOrigins: ["*.e2b.app"],
   // Enables a minimal production container with only the standalone server output.
   output: "standalone",
 

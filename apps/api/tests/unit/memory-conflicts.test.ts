@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import { findContradictoryMemories } from "../../src/modules/ai/memory-conflicts.js";
 
 describe("explicit memory contradiction handling", () => {
+  it("does not treat a negated name as a positive correction, but accepts an explicit replacement", () => {
+    const existing = [{ id: "sara", content: "My name is Sara" }];
+    expect(findContradictoryMemories("یادت باشه اسمم سارا نیست", existing)).toEqual([]);
+    expect(findContradictoryMemories("My name isn't Sara", existing)).toEqual([]);
+    expect(findContradictoryMemories("اسمم سارا نیست، اسمم مریم است", existing).map((item) => item.id)).toEqual(["sara"]);
+    expect(findContradictoryMemories("My name isn't Sara, it's Mary", existing).map((item) => item.id)).toEqual(["sara"]);
+  });
+
   it("detects opposite response-style preferences in English and Persian", () => {
     expect(findContradictoryMemories("I prefer detailed answers", [
       { id: "old", content: "I prefer concise answers" },

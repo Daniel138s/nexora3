@@ -6,9 +6,18 @@ const preferenceCue = /(?:\bprefer\b|\blike\b|\bfavori[st]e\b|\bworks? best\b|\b
 
 function claim(content: string): Claim | null {
   const text = content.toLocaleLowerCase().replace(/[ي]/g, "ی").replace(/[ك]/g, "ک").replace(/[\u200c\s]+/gu, " ");
+  const correctedName = text.match(/\bmy name (?:isn't|is not)\s+[\p{L}][\p{L}'-]*[,; ]+(?:but\s+)?(?:it's|it is|actually|call me)\s+([\p{L}][\p{L}'-]*)/iu)
+    ?? text.match(/(?:^|\s)(?:اسمم|اسم من|نامم|نام من)\s+[\p{L}][\p{L}'-]*\s+نیست[,،; ]+(?:(?:اسمم|اسم من|نامم|نام من)\s*)?([\p{L}][\p{L}'-]*)\s*(?:است|هست|ـه)(?:\s|$)/u);
+  if (correctedName?.[1]) return { slot: "user_name", value: correctedName[1].trim() };
+
   const nameMatch = text.match(/(?:\bmy name is|\bcall me|\bi am called)\s+([\p{L}][\p{L}'-]*)/iu)
     ?? text.match(/(?:^|\s)(?:اسمم|اسم من|نامم|نام من)\s+([\p{L}][\p{L}'-]*)/u);
-  if (nameMatch?.[1] && !/^(?:not|unknown|نمی|نیست)$/u.test(nameMatch[1])) {
+  if (nameMatch?.[1]) {
+    const nameStart = nameMatch.index ?? 0;
+    const afterName = text.slice(nameStart + nameMatch[0].length).trimStart();
+    // A negated name is a denial, not a positive replacement claim. Do not
+    // archive the existing name unless a positive correction was also parsed above.
+    if (/^(?:isn't\b|is\s+not\b|ain't\b|نیست(?:\s|$)|نمی\s+باشد(?:\s|$))/iu.test(afterName)) return null;
     return { slot: "user_name", value: nameMatch[1].trim() };
   }
   if (!preferenceCue.test(text) || /(?:\b(?:don't|do not|doesn't|does not|never|not)\b|(?:ترجیح نمی|دوست ندارم|نمی پسندم|نمی‌پسندم|دلخواه من نیست))/iu.test(text)) return null;

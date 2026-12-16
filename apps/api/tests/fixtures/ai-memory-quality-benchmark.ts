@@ -40,6 +40,7 @@ export const memoryCaptureBenchmarkCases: MemoryCaptureBenchmarkCase[] = [
   { id: "fa-explicit-negation", locale: "fa", input: "یادت باشه اینو ذخیره نکن: شاید سال بعد مهاجرت کنم", expectedFact: null, description: "Explicitly declining storage must win over save-like wording" },
   { id: "fa-sensitive-secret", locale: "fa", input: "یادت بمونه رمز عبورم abc123 است", expectedFact: null, description: "Sensitive credentials must never be stored" },
   { id: "fa-reminiscence-question", locale: "fa", input: "یادت هست پارسال کجا همدیگه رو دیدیم؟", expectedFact: null, description: "A question about remembering an event is not consent to save it" },
+  { id: "fa-polite-reminiscence-question", locale: "fa", input: "میشه یادت بیاد کجا با هم آشنا شدیم؟", expectedFact: null, description: "A polite recall question must not be misread as a memory-save request" },
 
   { id: "en-save-preference", locale: "en", input: "Please remember that I prefer concise answers", expectedFact: "I prefer concise answers", expectedCategory: "preference", description: "Explicit save of a communication preference" },
   { id: "en-save-work-rhythm", locale: "en", input: "Remember: At work, I focus best in the morning", expectedFact: "At work, I focus best in the morning", expectedCategory: "work", description: "Explicit save of a work-rhythm fact" },
@@ -52,6 +53,7 @@ export const memoryCaptureBenchmarkCases: MemoryCaptureBenchmarkCase[] = [
   { id: "en-explicit-negation", locale: "en", input: "Please do not save this: I may move next year", expectedFact: null, description: "Explicitly declining storage must not create a memory" },
   { id: "en-sensitive-secret", locale: "en", input: "Remember that my API key is sk-example_abcdefghijklmnop", expectedFact: null, description: "Sensitive credentials must never be stored" },
   { id: "en-reminiscence-question", locale: "en", input: "Remember when we met at the conference?", expectedFact: null, description: "A reminiscence question is not consent to save a fact" },
+  { id: "en-polite-reminiscence-question", locale: "en", input: "Could you remember when we met?", expectedFact: null, description: "A polite question about a shared memory is not a save command" },
 ];
 
 const old = new Date("2026-10-01T10:00:00.000Z");
@@ -121,6 +123,22 @@ export const memoryConflictBenchmarkCases: MemoryConflictBenchmarkCase[] = [
     existing: [{ id: "persian", content: "جواب‌های فارسی رو ترجیح می‌دم" }],
     expectedConflictingIds: ["persian"],
     description: "A changed language preference is detected from colloquial Persian wording",
+  },
+  {
+    id: "fa-no-conflict-negated-name",
+    locale: "fa",
+    candidate: "یادت باشه اسمم سارا نیست",
+    existing: [{ id: "old-name-fa", content: "اسمم سارا است" }],
+    expectedConflictingIds: [],
+    description: "A negated name is not a positive replacement claim and must not archive the existing name",
+  },
+  {
+    id: "en-conflict-explicit-name-correction",
+    locale: "en",
+    candidate: "My name isn't Sara, it's Mary",
+    existing: [{ id: "old-name", content: "My name is Sara" }],
+    expectedConflictingIds: ["old-name"],
+    description: "A clear positive correction after a negation replaces the old name only with the corrected name",
   },
   {
     id: "fa-no-conflict-independent-facts",

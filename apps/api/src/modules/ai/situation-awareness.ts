@@ -15,7 +15,9 @@ export async function buildPersonalSituation(
   timezone: string,
   dailyCapacityMinutes: number,
   now = new Date(),
+  options: { includeRecentEpisodes?: boolean } = {},
 ) {
+  const includeRecentEpisodes = options.includeRecentEpisodes ?? true;
   const today = localDate(now, timezone);
   const tomorrow = addDays(today, 1);
   const dayStart = zonedTimeToUtc(today, timezone);
@@ -59,13 +61,13 @@ export async function buildPersonalSituation(
     prisma.routineOccurrence.findMany({
       where: { userId, occurrenceDate: { gte: routineStartDate, lt: routineEndDate } },
       orderBy: { occurrenceDate: "desc" },
-      take: 120,
+      take: 40,
       select: { status: true, occurrenceDate: true, routine: { select: { title: true } } },
     }),
     workspaceIds.length > 0 ? prisma.focusSession.findMany({
       where: { userId, workspaceId: { in: workspaceIds }, mode: "focus", status: "completed", startedAt: { gte: since30Days, lte: now } },
       orderBy: { startedAt: "desc" },
-      take: 100,
+      take: 30,
       select: { title: true, startedAt: true, elapsedSeconds: true, qualityRating: true },
     }) : Promise.resolve([]),
     workspaceIds.length > 0 ? prisma.scheduleBlock.findMany({
@@ -83,7 +85,7 @@ export async function buildPersonalSituation(
       take: 80,
       select: { startAt: true, endAt: true },
     }),
-    taskScope ? prisma.task.findMany({
+    taskScope && includeRecentEpisodes ? prisma.task.findMany({
       where: { AND: [taskScope, { status: "done", completedAt: { gte: since7Days, lte: now } }] },
       orderBy: [{ completedAt: "desc" }, { id: "desc" }],
       take: 12,
@@ -127,7 +129,7 @@ export async function buildPersonalSituation(
   });
   return {
     ...signals,
-    recentEpisodes: {
+    ...(includeRecentEpisodes ? { recentEpisodes: {
       taskCompletions: recentCompletedTasks.map((task) => ({ id: task.id, title: task.title, completedAt: task.completedAt?.toISOString() ?? null })),
       routineOccurrences: routines
         .filter((item) => item.status !== "planned")
@@ -139,6 +141,6 @@ export async function buildPersonalSituation(
         elapsedSeconds: session.elapsedSeconds,
         qualityRating: session.qualityRating,
       })),
-    },
+    } } : {}),
   };
 }

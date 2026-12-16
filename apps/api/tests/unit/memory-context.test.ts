@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildMemoryContext, groupMemoryContext, MEMORY_CONTEXT_TYPES } from "../../src/modules/ai/memory-context.js";
+import { boundMemoryContext, buildMemoryContext, groupMemoryContext, MEMORY_CONTEXT_TYPES } from "../../src/modules/ai/memory-context.js";
 
 describe("unified typed memory context", () => {
   it("normalizes six source kinds without hiding provenance", () => {
@@ -41,6 +41,31 @@ describe("unified typed memory context", () => {
     expect(grouped.decision.map((item) => item.source)).toEqual(["user_saved_decision_memory", "explainable_decision_briefing"]);
     expect(grouped.behavioral).toHaveLength(2);
     expect(grouped.behavioral[1]?.confidence).toBe("medium");
+  });
+
+  it("omits optional timestamps when the situation snapshot has no generatedAt value", () => {
+    const records = buildMemoryContext({
+      situation: {
+        metrics: {},
+        signals: [{ id: "signal-1", kind: "pattern", evidence: { window: "morning" } }],
+      },
+    });
+    expect(records).toHaveLength(2);
+    expect(records[0]).not.toHaveProperty("observedAt");
+    expect(records[1]).not.toHaveProperty("observedAt");
+  });
+
+  it("bounds the number and serialized size of context records", () => {
+    const records = Array.from({ length: 10 }, (_, index) => ({
+      type: "personal" as const,
+      source: "user_saved_memory",
+      id: String(index),
+      content: { text: `fact ${index} ${"x".repeat(1_000)}` },
+    }));
+    const bounded = boundMemoryContext(records, { maxRecords: 3, maxTotalChars: 1_500, maxContentChars: 240 });
+    expect(bounded.length).toBeLessThanOrEqual(3);
+    expect(JSON.stringify(bounded).length).toBeLessThanOrEqual(1_500);
+    expect(JSON.stringify(bounded)).not.toContain("x".repeat(500));
   });
 
   it("leaves absent sources empty instead of inventing records", () => {

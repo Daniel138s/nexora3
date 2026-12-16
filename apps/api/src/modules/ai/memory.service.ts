@@ -108,9 +108,9 @@ export async function captureExplicitMemory(userId: string, message: string) {
 }
 
 /** Bounded bilingual lexical/synonym retrieval; no external embedding service is required. */
-export async function retrieveRelevantMemories(userId: string, query: string, limit = 12) {
+export async function retrieveRelevantMemories(userId: string, query: string, limit = 12, categories?: readonly string[]) {
   const rows = await prisma.aiMemory.findMany({
-    where: { userId, archivedAt: null },
+    where: { userId, archivedAt: null, ...(categories?.length ? { category: { in: [...categories] } } : {}) },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
     take: MAX_MEMORIES,
     select: { id: true, content: true, category: true, updatedAt: true },

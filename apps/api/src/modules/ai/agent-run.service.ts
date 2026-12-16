@@ -10,7 +10,8 @@ import { getPreferences } from "../users/user.service.js";
 import { captureTaskVersionForAction, getTool, toolDefinitions } from "./ai.tools.js";
 import { AGENT_SYSTEM, userData } from "./prompts.js";
 import { retrieveRelevantMemories } from "./memory.service.js";
-import { buildMemoryContext, groupMemoryContext, MEMORY_CONTEXT_TYPES } from "./memory-context.js";
+import { boundMemoryContext, buildMemoryContext, groupMemoryContext } from "./memory-context.js";
+import { agentMemoryPolicy } from "./agent-memory-policy.js";
 import { recallAcrossConversations } from "./continuity-context.js";
 import { buildPersonalSituation } from "./situation-awareness.js";
 import { aiGateway } from "./gateway.js";
@@ -504,21 +505,31 @@ async function processAgentRun(runId: string, userId: string, expectedStatus: "q
       }
     }
 
-    // Agent Center retrieves only the facts it needs through read tools.
-    // Embedding the complete workspace snapshot here duplicated tool data and
-    // increased prompt size even for otherwise small missions.
-    const [memories, situation, priorConversationMemories] = await Promise.all([
-      retrieveRelevantMemories(userId, run.objective),
-      buildPersonalSituation(userId, user.timezone, preferences.maxDailyWorkMinutes, runtimeNow),
-      recallAcrossConversations(userId, run.workspaceId, null, run.objective),
-    ]);
+    // Load only memory sources requested by this mission. Historical conversation
+    // scans and recent activity are expensive, so ordinary workspace missions do
+    // not pay for them or send unrelated history to the model.
     const semanticIntent = classifySemanticIntent(run.objective);
+    const memoryPolicy = agentMemoryPolicy(run.objective, semanticIntent);
+    const [memories, situation, priorConversationMemories] = await Promise.all([
+      memoryPolicy.loadSavedMemories
+        ? retrieveRelevantMemories(userId, run.objective, memoryPolicy.loadPriorConversations ? 4 : 6, memoryPolicy.memoryCategories)
+        : Promise.resolve([]),
+      memoryPolicy.loadSituation
+        ? buildPersonalSituation(userId, user.timezone, preferences.maxDailyWorkMinutes, runtimeNow, { includeRecentEpisodes: memoryPolicy.includeRecentEpisodes })
+        : Promise.resolve(null),
+      memoryPolicy.loadPriorConversations
+        ? recallAcrossConversations(userId, run.workspaceId, null, run.objective, 2, 300, 450)
+        : Promise.resolve([]),
+    ]);
     const memoryContext = groupMemoryContext(buildMemoryContext({
       personal: memories,
       conversations: priorConversationMemories,
       situation,
     }));
-    const memoryContextRecords = MEMORY_CONTEXT_TYPES.flatMap((type) => memoryContext[type]);
+    const memoryContextRecords = boundMemoryContext(
+      Object.values(memoryContext).flat(),
+      { maxRecords: 8, maxTotalChars: 3_000, maxContentChars: 600 },
+    );
     const system = `${AGENT_SYSTEM({
       locale: preferences.locale,
       timezone: user.timezone,

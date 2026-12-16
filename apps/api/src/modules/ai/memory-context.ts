@@ -83,7 +83,7 @@ export function buildMemoryContext(input: MemoryContextInput): MemoryContextReco
     records.push({
       type: "episodic",
       source: "recent_activity_aggregate",
-      observedAt: input.situation.generatedAt,
+      ...(input.situation.generatedAt !== undefined ? { observedAt: input.situation.generatedAt } : {}),
       confidence: "medium",
       content: {
         metrics: input.situation.metrics ?? {},
@@ -96,7 +96,7 @@ export function buildMemoryContext(input: MemoryContextInput): MemoryContextReco
         type: "behavioral",
         source: "verified_activity_pattern",
         id: signal.id,
-        observedAt: input.situation.generatedAt,
+        ...(input.situation.generatedAt !== undefined ? { observedAt: input.situation.generatedAt } : {}),
         confidence: signal.confidence ?? "low",
         content: { kind: signal.kind, evidence: signal.evidence },
       });
@@ -112,6 +112,29 @@ export function buildMemoryContext(input: MemoryContextInput): MemoryContextReco
     records.push({ type: "decision", source: "explainable_decision_briefing", confidence: "medium", content: input.decision });
   }
   return records;
+}
+
+export function boundMemoryContext(
+  records: readonly MemoryContextRecord[],
+  limits: { maxRecords?: number; maxTotalChars?: number; maxContentChars?: number } = {},
+): MemoryContextRecord[] {
+  const maxRecords = Math.max(0, Math.min(limits.maxRecords ?? 8, 12));
+  const maxTotalChars = Math.max(0, Math.min(limits.maxTotalChars ?? 3_000, 6_000));
+  const maxContentChars = Math.max(100, Math.min(limits.maxContentChars ?? 600, 1_200));
+  const selected: MemoryContextRecord[] = [];
+  let totalChars = 0;
+  for (const record of records) {
+    if (selected.length >= maxRecords) break;
+    const serializedContent = JSON.stringify(record.content ?? null);
+    const bounded: MemoryContextRecord = serializedContent.length <= maxContentChars
+      ? record
+      : { ...record, content: { summary: serializedContent.slice(0, maxContentChars) } };
+    const recordChars = JSON.stringify(bounded).length;
+    if (totalChars + recordChars > maxTotalChars) continue;
+    selected.push(bounded);
+    totalChars += recordChars;
+  }
+  return selected;
 }
 
 export function groupMemoryContext(records: readonly MemoryContextRecord[]) {

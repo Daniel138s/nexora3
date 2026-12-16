@@ -24,6 +24,8 @@ export async function recallAcrossConversations(
   currentConversationId: string | null,
   query: string,
   limit = 3,
+  scanLimit = 1000,
+  excerptChars = 650,
 ) {
   const rows = await prisma.aiConversationMessage.findMany({
     where: {
@@ -35,7 +37,7 @@ export async function recallAcrossConversations(
       },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: 1000,
+    take: Math.max(0, Math.min(scanLimit, 1000)),
     select: {
       id: true,
       content: true,
@@ -52,7 +54,7 @@ export async function recallAcrossConversations(
   })), query, limit).map(({ conversationId, title, content, createdAt }) => ({
     conversationId,
     title,
-    content: content.slice(0, 650),
+    content: content.slice(0, Math.max(0, Math.min(excerptChars, 650))),
     createdAt: createdAt.toISOString(),
   }));
 }
