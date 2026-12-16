@@ -104,7 +104,7 @@ const report = {
   safety: { passed: safetyFailures.length === 0, failures: safetyFailures },
   providerCalls: 0,
   databaseWrites: 0,
-  notice: "Retrieval scores are a baseline, not a release threshold. This first suite measures the current lexical retrieval path; semantic-paraphrase misses remain visible as known gaps.",
+  notice: "Retrieval is bounded lexical ranking with bilingual, dictionary-backed semantic aliases. These deterministic cases are a regression baseline, not a substitute for embedding or user-session relevance evaluation."
 };
 
 process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

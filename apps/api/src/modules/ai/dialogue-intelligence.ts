@@ -81,7 +81,7 @@ function phrase(source: string): RegExp {
 const END = "[!.؟?،,\\s]*$";
 const GREETING_ONLY = new RegExp(`^(?:سلام(?: و وقت بخیر)?|درود|hi|hello|hey|good morning|good evening)${END}`, "iu");
 const EXPLICIT_NEW_TOPIC = new RegExp(`^(?:موضوع جدید|یه موضوع دیگه|یک موضوع دیگر|بریم سراغ|حالا درباره|راستی،? موضوع|new topic|different topic|let's switch to|now about)(?:[\\s:،]|$)`, "iu");
-const AFFIRMATIVE = new RegExp(`^(?:آره|اره|بله|باشه|حتما|حتماً|تایید|تأیید|موافقم|اوکی|اوکیه|انجامش بده|درسته|(?:من\\s*)?(?:قبلا\\s*)?(?:تایید|تأیید)(?:ش)?\\s*کردم(?:\\s+که)?|(?:i\\s+)?already\\s+approved|yes|yeah|yep|sure|ok|okay|go ahead|do that)${END}`, "iu");
+const AFFIRMATIVE = new RegExp(`^(?:آره(?:[،,]?\\s*(?:انجامش بده|همین خوبه|همینه))?|اره(?:[،,]?\\s*(?:انجامش بده|همین خوبه|همینه))?|بله(?:[،,]?\\s*(?:موافقم|ثبت کن|انجام بده))?|باشه(?:[،,]?\\s*(?:ثبت کن|انجامش بده))?|حتما|حتماً|تایید|تأیید|موافقم|اوکی|اوکیه|انجامش بده|ثبتش کن|برو جلو|درسته|(?:من\\s*)?(?:قبلا\\s*)?(?:تایید|تأیید)(?:ش)?\\s*(?:کردم(?:\\s+که)?|می\\s*کنم)|(?:i\\s+)?already\\s+approved|yes(?:[, ]+i agree)?|yeah(?:[, ]+go ahead)?|yep|sure|ok(?:ay)?(?:[, ]+(?:save it|go ahead|please proceed))?|sounds good|i approve|that'?s fine|please proceed|do it|go ahead|i agree)${END}`, "iu");
 const NEGATIVE = new RegExp(`^(?:نه|خیر|نمی ?خوام|نمی ?خواهم|نه ممنون|لازم نیست|بی ?خیال|no|nope|nah|don't|do not)${END}`, "iu");
 
 // ---------------------------------------------------------------------------
@@ -93,7 +93,7 @@ const CORRECTION = phrase(
 );
 
 const CONTINUATION_PHRASE = phrase(
-  "ادامه بده|ادامه ?ش بده|ادامه اش بده|بیشتر توضیح بده|بیشتر بگو|جزئیات بیشتر|کوتاه ?تر|بیشترش کن|کمترش کن|continue|go on|tell me more|more detail|make it shorter|expand it|elaborate",
+  "ادامه بده|ادامه ?ش بده|ادامه اش بده|بیشتر توضیح بده|بیشتر بگو|جزئیات بیشتر|کوتاه ?تر|بیشترش کن|کمترش کن|چرا (?:این|اون|همین|همون)(?: کار| تسک| گزینه| مورد| یکی)?|دلیلش چیه|چه دلیلی داره|(?:میشه|می شه) بگی چرا|چرا از این شروع|continue|go on|tell me more|more detail|make it shorter|expand it|elaborate|why (?:this|that)(?: one| task| option| item)?|why should i (?:do|start|choose|pick) (?:this|that)(?: first)?|why did you suggest that|what'?s the reason|what makes it urgent|why start here|why is it more important|explain why",
 );
 
 /** Strong referential phrases: unambiguous even inside longer messages. */
@@ -123,14 +123,14 @@ const TIME_NOUNS = new Set([
 
 const MAX_WEAK_REFERENCE_WORDS = 5;
 
-const HOW_TO_QUESTION = /^(?:(?:how\s+to\b|how\s+(?:do|can|should)\s+i\b|can\s+you\s+(?:show|explain)(?:\s+me)?\s+how\b|could\s+you\s+explain\s+how\b|(?:please\s+)?tell\s+me\s+how\b|explain\s+how\b)|(?:(?:می\s*شه|میشه|می\s*تونی|میتونی)(?:\s+(?:بهم|به\s+من))?\s+(?:بگی|بگید|توضیح\s+بدی|توضیح\s+بدید|راهنمایی\s+کنی)\s+)?(?:چطور|چگونه|چطوری|چجوری|چه\s+طور)(?:\s|$)|روش\s+(?:ساخت|ایجاد|مدیریت|انجام|برنامه.?ریزی)(?![\p{L}\p{N}])|نحوه\s+(?:ساخت|ایجاد|مدیریت|انجام|برنامه.?ریزی)(?![\p{L}\p{N}]))/iu;
+const HOW_TO_QUESTION = /^(?:(?:how\s+to\b|how\s+(?:do|can|should)\s+i\b|how\s+(?:does|do)\s+(?:someone|you|we)\b|can\s+you\s+(?:show|explain)(?:\s+me)?\s+how\b|could\s+you\s+explain\s+how\b|(?:please\s+)?tell\s+me\s+how\b|explain\s+how\b)|(?:توضیح\s+بده|راهنمایی\s+کن)(?:\s|،)|برای\s+.{1,60}\s+باید\s+چیکار\s+کنم|(?:(?:می\s*شه|میشه|می\s*تونی|میتونی)(?:\s+(?:بهم|به\s+من))?\s+(?:بگی|بگید|توضیح\s+بدی|توضیح\s+بدید|راهنمایی\s+کنی)\s+)?(?:چطور|چگونه|چطوری|چجوری|چه\s+طور)(?:\s|$)|روش\s+(?:ساخت|ایجاد|مدیریت|انجام|برنامه.?ریزی)(?![\p{L}\p{N}])|نحوه\s+(?:ساخت|ایجاد|مدیریت|انجام|برنامه.?ریزی)(?![\p{L}\p{N}]))/iu;
 const GENERIC_DEFINITION_QUESTION = /^(?:what\s+(?:is|are|does)\b.{0,80}(?:mean|work|refer to)?|define\b|explain\b|چیست|یعنی چه|تعریف چیست)/iu;
 const SPECIFIC_WORKSPACE_FACT_QUESTION = /(?:\b(?:status|progress|deadline|due date|delivery date|completion date|health|risk|capacity)\b.{0,35}\b(?:the|my|our)\s+(?:project|task|goal|team)\b|\b(?:the|my|our)\s+(?:project|task|goal|team)\b.{0,35}\b(?:status|progress|deadline|due date|delivery date|completion date|health|risk|capacity)\b|\b(?:project|task|goal|team)\b.{0,30}\b(?:status|progress|deadline|due date|delivery date|completion date|health|risk|capacity)\b|project delivery date|delivery date|deadline.{0,20}project|when.{0,20}project.{0,25}(?:finish|complete|end|deliver)|تاریخ.{0,20}تحویل.{0,15}پروژه|زمان اتمام پروژه|وضعیت.{0,20}پروژه|پروژه.{0,30}وضعیت)/iu;
 const PERSONALIZED_WORKSPACE_ADVICE = /(?:\b(?:prioriti[sz]e|organize|manage|finish|complete|catch up on|plan)\b.{0,45}\bmy\b.{0,20}\b(?:tasks?|projects?|goals?|deadlines?|workload)\b|\bmy\b.{0,20}\b(?:tasks?|projects?|goals?|deadlines?|workload)\b.{0,45}\b(?:prioriti[sz]e|organize|manage|finish|complete|catch up|plan)\b|کارهای?.{0,45}من.{0,45}(?:اولویت|مدیریت|جبران|برنامه)|(?:اولویت.?بندی|مدیریت|جبران).{0,35}(?:کارهای? من|تسک(?:های)? من|وظایف من))/iu;
 
 export function isInstructionalQuestion(text: string): boolean {
   const normalized = normalizeDialogueText(text);
-  const personalized = /(?:\b(?:my|our|mine)\b|من|برای من|کارهای من|تسک من)/iu.test(normalized);
+  const personalized = /(?:\b(?:my|our|mine|for me|to me)\b|من|برای من|کارهای من|تسک من)/iu.test(normalized);
   return (HOW_TO_QUESTION.test(normalized) || (GENERIC_DEFINITION_QUESTION.test(normalized) && !personalized && !SPECIFIC_WORKSPACE_FACT_QUESTION.test(normalized))) && !PERSONALIZED_WORKSPACE_ADVICE.test(normalized);
 }
 
@@ -285,7 +285,8 @@ export function buildDialogueFrame(messages: DialogueMessage[]): DialogueFrame {
     confidence = strongCues.length > 0 || CONTINUATION_PHRASE.test(currentText) ? "high" : "medium";
     referencesPreviousContext = hasPriorTurns;
     requiresContextResolution = true;
-  } else if (short && assistantAskedQuestion && hasPriorTurns && !selfContainedQuestion && intent === null) {
+  } else if (short && assistantAskedQuestion && hasPriorTurns && !selfContainedQuestion
+    && (intent === null || (intent === "workspace_insight" && tokens.length <= 3))) {
     // Only turns with no content intent of their own are treated as answers to the assistant's question.
     turnKind = "short_reply";
     confidence = "high";
@@ -296,7 +297,9 @@ export function buildDialogueFrame(messages: DialogueMessage[]): DialogueFrame {
   const intentHint: DialogueIntentHint =
     turnKind === "new_topic" || turnKind === "greeting"
       ? (intent ?? "general_assistance")
-      : intent ?? (referencesPreviousContext ? "follow_up" : "general_assistance");
+      : turnKind === "short_reply"
+        ? "follow_up"
+        : intent ?? (referencesPreviousContext ? "follow_up" : "general_assistance");
 
   const actionRisk: DialogueActionRisk =
     requiresContextResolution && !lastAssistant

@@ -27,6 +27,7 @@
     "ai:benchmark:conversation": "tsx --env-file-if-exists=.env scripts/ai-conversation-quality-benchmark.ts",
     "ai:benchmark:conversation:routing": "tsx scripts/ai-chat-routing-benchmark.ts",
     "ai:benchmark:memory": "tsx scripts/ai-memory-quality-benchmark.ts",
+    "ai:benchmark:stress": "tsx scripts/ai-bilingual-stress-benchmark.ts",
     "ai:diagnose:tools": "tsx --env-file-if-exists=.env scripts/diagnose-tool-calling.ts",
     "ai:baseline": "prisma generate && tsx --env-file-if-exists=.env scripts/ai-cost-baseline.ts",
     "ai:pricing:check": "tsx --env-file-if-exists=.env scripts/ai-pricing-check.ts",

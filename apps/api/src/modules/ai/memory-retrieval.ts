@@ -11,8 +11,9 @@ export type RankedMemory = MemoryRetrievalCandidate & { score: number };
 
 /**
  * Pure ranking core shared by production retrieval and the offline benchmark.
- * This is the current lexical baseline; semantic ranking can be added here
- * without letting the benchmark drift away from the production path.
+ * This is the current lexical baseline with small bilingual synonym/alias
+ * groups; richer semantic ranking can be added here without letting the
+ * benchmark drift away from the production path.
  */
 export function rankRelevantMemories(
   rows: readonly MemoryRetrievalCandidate[],

@@ -62,7 +62,7 @@ export async function captureExplicitMemory(userId: string, message: string) {
   return createMemory(userId, { content: fact, category: inferMemoryCategory(fact) });
 }
 
-/** Lexical retrieval is deliberately bounded and transparent; no external embedding service is required. */
+/** Bounded bilingual lexical/synonym retrieval; no external embedding service is required. */
 export async function retrieveRelevantMemories(userId: string, query: string, limit = 12) {
   const rows = await prisma.aiMemory.findMany({
     where: { userId, archivedAt: null },

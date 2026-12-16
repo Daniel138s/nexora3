@@ -76,6 +76,10 @@ describe("deterministic chat action parsing", () => {
     expect(extractTaskTitle("Create a task for me.")).toBeUndefined();
     expect(extractTaskTitle("Create a task for myself.")).toBeUndefined();
     expect(extractTaskTitle("Create a task for me to review the contract.")).toBe("review the contract");
+    expect(extractTaskTitle("Just tell me which task to tackle first.")).toBeUndefined();
+    expect(extractTaskTitle("How do I create a task called Review the contract?")).toBeUndefined();
+    expect(isTaskCreationCommand("Just tell me which task to tackle first.")).toBe(false);
+    expect(isTaskCreationCommand("How do I create a task called Review the contract?")).toBe(false);
   });
 
   it("extracts standalone calendar block titles", () => {
