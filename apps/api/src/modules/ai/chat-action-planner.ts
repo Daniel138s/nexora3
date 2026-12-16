@@ -1,9 +1,9 @@
 import { addDays, localDate, toLocalIsoDate, zonedTimeToUtc } from "../../common/utils/time.js";
 import { normalizeDialogueText } from "./dialogue-intelligence.js";
 
-const PERSIAN_CREATE_VERB = /(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|بساز(?:ی|ید)?|درست\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)/iu;
+const PERSIAN_CREATE_VERB = /(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|بزن(?:ی|ید)?|بساز(?:ی|ید|م)?|درست\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)/iu;
 const PERSIAN_TASK_NOUN = /(?:تسک|وظیفه|کار(?:ها|های)?)/iu;
-const ENGLISH_CREATE_VERB = /\b(?:create|make|add)\b/iu;
+const ENGLISH_CREATE_VERB = /\b(?:create|make|add|set\s+up)\b/iu;
 const AFFIRMATIVE = /^(?:آره|اره|بله|باشه|حتما|حتماً|اوکی|اوکیه|تایید|تأیید|تأیید کن|تایید کن|موافقم|yes|yeah|yep|sure|ok|okay|yes do it|go ahead)$/iu;
 
 function preserveCaseNormalize(value: string): string {
@@ -77,8 +77,8 @@ export function extractTaskTitle(input: string): string | undefined {
   }
 
   const englishTaskPatterns = [
-    /\b(?:create|make|add)\s+(?:(?:me|my|a|an|the|new)\s+){0,3}task\s+for\s+me\s+to\s+(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
-    /\b(?:create|make|add)\s+(?:(?:me|my|a|an|the|new)\s+){0,3}task\s+(?:to|for|about)\s+(?!me\b|myself\b)(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
+    /\b(?:create|make|add|set\s+up)\s+(?:(?:me|my|a|an|the|new)\s+){0,3}task\s+for\s+me\s+to\s+(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
+    /\b(?:create|make|add|set\s+up)\s+(?:(?:me|my|a|an|the|new)\s+){0,3}task\s+(?:to|for|about)\s+(?!me\b|myself\b)(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
     /\btask\s+(?:to|for|about)\s+(?!me\b|myself\b)(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
   ];
   for (const pattern of englishTaskPatterns) {
@@ -90,6 +90,7 @@ export function extractTaskTitle(input: string): string | undefined {
   }
 
   const persianTaskPatterns = [
+    /(?:یه|یک)\s+(?:تسک|وظیفه|کار)\s+(?:(?:برام|واسم)\s+)?بزن(?:ی|ید)?\s+(?:برای\s+)?(?:(?:امروز|فردا|پس\s*فردا)\s+)?(.+)$/iu,
     /(?:تسک|وظیفه|کار(?:ها|های)?)(?:\s+جدید)?[^.!؟?]{0,55}?(?:برای|با\s*(?:موضوع|عنوان)|به\s*نام|به\s*اسم|اسم(?:ش)?)\s*(.+)$/iu,
     /(?:تسک|وظیفه|کار(?:ها|های)?)[^.!؟?]{0,45}?(?:بذار|بزار|بگذار|بساز|درست\s+کن|ایجاد\s+کن|ثبت\s+کن|اضافه\s+کن)[^.!؟?]{0,25}?(?:برای|با\s*(?:موضوع|عنوان))\s*(.+)$/iu,
   ];

@@ -210,6 +210,21 @@ const groups: AiIntentBenchmarkCase[][] = [
     { id: "additional-04", text: "What is the project status?", intent: "workspace_insight", includes: ["list_projects"] },
     { id: "additional-05", text: "برای فردا ساعت ۹ تا ۱۰ مطالعه بگذار", intent: "workspace_change", includes: ["get_my_work_calendar", "commit_schedule"] },
   ],
+  // 17 — Adversarial colloquial phrasing: distinguish advice, instructions and explicit writes.
+  [
+    { id: "challenge-fa-create-colloquial", text: "میشه برام یه تسک بزنی برای فردا پیگیری فاکتور", intent: "workspace_change", includes: ["create_task"], excludes: ["update_task", "list_my_work_tasks"], titleRequired: true },
+    { id: "challenge-fa-instruction-not-create", text: "میشه بهم بگی چطور یه تسک بسازم؟", intent: "general_assistance", excludes: ["create_task", "update_task"] },
+    { id: "challenge-fa-recommendation-order", text: "فقط بگو کدوم کارو اول بزنم", intent: "workspace_insight", includes: ["get_my_work_next_actions"], excludes: ["commit_schedule", "create_task"], titleRequired: false },
+    { id: "challenge-fa-today-work", text: "کارای امروزمو نشون بده", intent: "workspace_insight", includes: ["list_my_work_tasks"], excludes: ["create_task", "update_task"] },
+    { id: "challenge-fa-defer-advice", text: "امروز چی رو می‌تونم به فردا بندازم؟", intent: "workspace_insight", includes: ["get_my_work_next_actions"], excludes: ["propose_reschedule", "commit_schedule", "update_task"] },
+    { id: "challenge-fa-lighten-plan", text: "برای امروز برنامه‌ام رو سبک‌تر کن", intent: "planning", includes: ["propose_reschedule"], excludes: ["commit_schedule"] },
+    { id: "challenge-en-instruction-not-create", text: "Can you explain how to create a task?", intent: "general_assistance", excludes: ["create_task", "update_task"] },
+    { id: "challenge-en-create-task-natural", text: "Can you set up a task for me to follow up the invoice tomorrow?", intent: "workspace_change", includes: ["create_task"], excludes: ["update_task", "list_my_work_tasks"], titleRequired: true },
+    { id: "challenge-en-recommendation-order", text: "Just tell me which task to tackle first", intent: "workspace_insight", includes: ["get_my_work_next_actions"], excludes: ["commit_schedule", "create_task"], titleRequired: false },
+    { id: "challenge-en-recommendation-start", text: "With everything on my plate, where should I start?", intent: "workspace_insight", includes: ["get_my_work_next_actions"], excludes: ["commit_schedule", "create_task"] },
+    { id: "challenge-en-defer-advice", text: "What could I safely defer until tomorrow?", intent: "workspace_insight", includes: ["get_my_work_next_actions"], excludes: ["propose_reschedule", "commit_schedule", "update_task"] },
+    { id: "challenge-en-lighten-plan", text: "Make today's plan lighter", intent: "planning", includes: ["propose_reschedule"], excludes: ["commit_schedule"] },
+  ],
 ];
 
 export const aiIntentBenchmarkCases: AiIntentBenchmarkCase[] = groups.flat();

@@ -1,5 +1,9 @@
 import { normalizeDialogueText } from "./dialogue-intelligence.js";
 
+export function normalizeMemoryContent(value: string) {
+  return value.replace(/[ي]/g, "ی").replace(/[ك]/g, "ک").replace(/[\u200c\s]+/g, " ").trim().replace(/[.!؟?]+$/u, "");
+}
+
 export function looksSensitive(value: string): boolean {
   return /password|passphrase|api[ _-]?key|private[ _-]?key|(?:access|refresh)[ _-]?token|secret|\botp\b|\bbearer\s+\S+|\bsk-[a-z0-9_-]{12,}|(?:^|[^\p{L}])رمز|گذرواژه|پسورد|کلید\s*(?:خصوصی|دسترسی|api)|توکن|کد\s*(?:ت[أا]یید|ورود|یکبار مصرف)/iu.test(normalizeDialogueText(value));
 }
