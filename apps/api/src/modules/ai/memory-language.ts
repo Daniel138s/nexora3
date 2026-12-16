@@ -17,6 +17,10 @@ export function explicitFact(message: string): string | null {
   const request = requestPrefix.test(text);
   if ((/[؟?]/u.test(text) && !request) || /^(?:please\s+)?remember\s+(?:when|what|where|whether|how|why|who)\b/iu.test(text)) return null;
   const commandText = text.replace(requestPrefix, "");
+  // "Could you remember when we met?" is a recall question, not consent to
+  // persist the words after "remember" as a fact. Keep explicit save commands
+  // separate from interrogative complements in both languages.
+  if (/^(?:remember|یادت\s*(?:ه|هست|میاد|میاد که|هست که))\s+(?:when|what|where|whether|how|why|who)(?:\b|\s|$)|^(?:remember|یادت\s*(?:ه|هست|میاد|میاد که|هست که))\s+(?:کی|چه|کجا|چطور|چرا)(?:\s|$)/iu.test(commandText)) return null;
   const match = commandText.match(/^(?:(?:لطفاً?|لطفا|please)[،,]?\s+)?(?:(?:اینو\s+)?(?:یادت\s*(?:بماند|باشه|بمونه)|به\s*خاطر\s*(?:بسپار|بسپر)|ذخیره\s*کن|یادداشت\s*کن)(?:\s+که)?|remember(?:\s+that)?|save\s+this)(?:\s*[:،,\-]\s*|\s+)(.+)$/iu);
   const fact = match?.[1]?.trim()?.replace(/[؟?]+$/u, "");
   return fact && fact.length >= 3 && !/(?:ذخیره نکن|یادت نمونه|not to save|do not save|don't save|don't remember)/iu.test(fact) ? fact : null;

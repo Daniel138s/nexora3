@@ -7,8 +7,8 @@ import { findContradictoryMemories } from "../../src/modules/ai/memory-conflicts
 describe("bilingual memory-quality benchmark v1", () => {
   it("has balanced Persian and English consent/safety coverage", () => {
     for (const locale of ["fa", "en"] as const) {
-      expect(memoryCaptureBenchmarkCases.filter((item) => item.locale === locale)).toHaveLength(11);
-      expect(memoryConflictBenchmarkCases.filter((item) => item.locale === locale)).toHaveLength(4);
+      expect(memoryCaptureBenchmarkCases.filter((item) => item.locale === locale)).toHaveLength(12);
+      expect(memoryConflictBenchmarkCases.filter((item) => item.locale === locale)).toHaveLength(5);
       expect(memoryRecallBenchmarkCases.filter((item) => item.locale === locale)).toHaveLength(5);
     }
   });

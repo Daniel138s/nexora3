@@ -6,6 +6,8 @@ describe("bilingual context cues", () => {
   it("captures only explicit facts", () => {
     expect(explicitFact("لطفاً، یادت بمونه که رنگ قرمز رو دوست دارم")).toBe("رنگ قرمز رو دوست دارم");
     expect(explicitFact("Please remember that I study at night")).toBe("I study at night");
+    expect(explicitFact("Could you remember when we met?")).toBeNull();
+    expect(explicitFact("Would you please remember what we decided last week?")).toBeNull();
     for (const phrase of ["یادته چی گفتم؟", "یادت باشه اینو ذخیره نکن", "remember when we met", "Please don't remember this", "اسمم سارا است"]) {
       expect(explicitFact(phrase)).toBeNull();
     }
