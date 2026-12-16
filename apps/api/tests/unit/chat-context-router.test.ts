@@ -204,6 +204,17 @@ describe("chat context routing", () => {
   });
 
 
+  it("keeps weekly planning grounded in cross-workspace tasks, capacity and existing calendar commitments", () => {
+    const text = "Plan my upcoming week from my tasks and actual calendar availability, without duplicating already scheduled work";
+    const messages: ChatMessage[] = [{ role: "user", content: text }];
+    const intent = route(messages);
+    const tools = selectChatToolNames(intent, text);
+    expect(intent).toBe("planning");
+    expect(tools).toEqual(expect.arrayContaining(["list_my_work_tasks", "get_my_work_calendar", "propose_schedule"]));
+    expect(tools).not.toContain("commit_schedule");
+    expect(tools).not.toContain("create_task");
+  });
+
   it("routes requests to recover missed or overdue work to the dedicated rescheduler", () => {
     const persianRecovery = selectChatToolNames("planning", "کارهای انجام‌نشده رو دوباره برنامه‌ریزی کن");
     expect(persianRecovery).toContain("propose_reschedule");
@@ -718,6 +729,41 @@ describe("chat context routing", () => {
     expect(taskNames).not.toContain("create_task");
     expect(taskNames).not.toContain("propose_reschedule");
     expect(taskNames).not.toContain("commit_schedule");
+  });
+
+  it("uses My Work calendar data for personal class and lesson availability questions", () => {
+    for (const text of ["What classes do I have next week?", "Which lessons do I have this week?", "کلاس هفته بعدم چه روزیه؟"]) {
+      const messages: ChatMessage[] = [{ role: "user", content: text }];
+      const intent = route(messages);
+      const tools = selectChatToolNames(intent, text);
+      expect(intent, text).toBe("workspace_insight");
+      expect(tools, text).toContain("get_my_work_calendar");
+      expect(tools, text).not.toContain("update_calendar_block");
+    }
+  });
+
+  it("routes calendar title corrections, including contextual rename follow-ups, through verified reads and approval-gated updates", () => {
+    const firstTurn: ChatMessage[] = [{ role: "user", content: "Change the title of my class next week to Music" }];
+    const firstIntent = route(firstTurn);
+    const firstTools = selectChatToolNames(firstIntent, buildIntentContextText(firstTurn, buildDialogueFrame(firstTurn)));
+    expect(firstIntent).toBe("workspace_change");
+    expect(firstTools).toContain("get_my_work_calendar");
+    expect(firstTools).toContain("update_calendar_block");
+    expect(firstTools).not.toContain("commit_schedule");
+    expect(requiredToolForChatTurn(firstIntent, "Change the title of my class next week to Music", firstTools, [])).toBe("get_my_work_calendar");
+
+    const followUp: ChatMessage[] = [
+      { role: "user", content: "What classes do I have next week?" },
+      { role: "assistant", content: "You have Chemistry next Tuesday." },
+      { role: "user", content: "Rename it to Music" },
+    ];
+    const followUpIntent = route(followUp);
+    const followUpText = buildIntentContextText(followUp, buildDialogueFrame(followUp));
+    const followUpTools = selectChatToolNames(followUpIntent, followUpText);
+    expect(followUpIntent).toBe("workspace_change");
+    expect(followUpTools).toContain("get_my_work_calendar");
+    expect(followUpTools).toContain("update_calendar_block");
+    expect(followUpTools).not.toContain("commit_schedule");
   });
 
   it("routes calendar deletion to a dedicated delete action only when no move is requested", () => {

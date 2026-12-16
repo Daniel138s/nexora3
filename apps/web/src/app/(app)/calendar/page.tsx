@@ -278,9 +278,10 @@ export default function CalendarPage() {
             <button type="button" className="calendar-v20-timeline-toggle" aria-pressed={mode === "timeline"} onClick={() => setMode("timeline")} title={t("خط زمانی", "Timeline")}><Clock3 size={14} /><span>{t("خط زمانی", "Timeline")}</span></button>
           </div>
           <div className="calendar-v20-date-control" aria-label={t("تغییر تاریخ", "Change date")}>
+            <button type="button" className="calendar-v20-today-button" onClick={() => setAnchor(today)}>{t("امروز", "Today")}</button>
             <button type="button" aria-label={t("بازه قبلی", `Previous ${mode}`)} onClick={() => movePeriod(-1)}><ChevronLeft size={17} /></button>
-            <span aria-live="polite">{rangeLabel}</span>
             <button type="button" aria-label={t("بازه بعدی", `Next ${mode}`)} onClick={() => movePeriod(1)}><ChevronRight size={17} /></button>
+            <span aria-live="polite">{rangeLabel}</span>
           </div>
           <Button className="calendar-v20-add-button" onClick={() => setBlockDialog({ open: true, block: null, date: anchor })}><Plus size={15} />{t("افزودن رویداد", "Add Event")}</Button>
         </div>
