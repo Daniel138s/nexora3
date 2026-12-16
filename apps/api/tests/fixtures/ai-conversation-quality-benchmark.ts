@@ -209,6 +209,74 @@ export const aiConversationQualityCases: ConversationBenchmarkCase[] = [
   },
 ];
 
+export type ChatRecommendationRoutingCase = {
+  id: string;
+  locale: "fa" | "en";
+  messages: DialogueMessage[];
+  expectedIntent: "workspace_insight";
+  expectedAllowedTools: string[];
+  forbiddenAllowedTools: string[];
+  description: string;
+};
+
+/** Provider- and database-independent routing coverage for advisory requests. */
+export const chatRecommendationRoutingCases: ChatRecommendationRoutingCase[] = [
+  {
+    id: "fa-advice-today-focus",
+    locale: "fa",
+    messages: [{ role: "user", content: "به نظرت امروز روی چی کار کنم؟" }],
+    expectedIntent: "workspace_insight",
+    expectedAllowedTools: ["get_my_work_next_actions", "get_my_work_calendar"],
+    forbiddenAllowedTools: ["commit_schedule", "propose_schedule", "create_task"],
+    description: "Personal Persian advice reads tasks and calendar without exposing writes",
+  },
+  {
+    id: "fa-advice-priority",
+    locale: "fa",
+    messages: [{ role: "user", content: "چه کاری رو اول انجام بدم؟" }],
+    expectedIntent: "workspace_insight",
+    expectedAllowedTools: ["get_my_work_next_actions", "get_my_work_calendar"],
+    forbiddenAllowedTools: ["commit_schedule", "propose_schedule", "create_task"],
+    description: "A colloquial Persian prioritization request gets personal read context",
+  },
+  {
+    id: "fa-advice-current-tasks",
+    locale: "fa",
+    messages: [{ role: "user", content: "با توجه به کارهام امروز چی پیشنهاد می‌کنی؟" }],
+    expectedIntent: "workspace_insight",
+    expectedAllowedTools: ["get_my_work_next_actions", "get_my_work_calendar"],
+    forbiddenAllowedTools: ["commit_schedule", "propose_schedule", "create_task"],
+    description: "Persian recommendation grounded in the user's current workload",
+  },
+  {
+    id: "en-advice-focus-today",
+    locale: "en",
+    messages: [{ role: "user", content: "What should I focus on today?" }],
+    expectedIntent: "workspace_insight",
+    expectedAllowedTools: ["get_my_work_next_actions", "get_my_work_calendar"],
+    forbiddenAllowedTools: ["commit_schedule", "propose_schedule", "get_focus_insights"],
+    description: "An English focus recommendation must not be mistaken for a schedule change",
+  },
+  {
+    id: "en-advice-work-next",
+    locale: "en",
+    messages: [{ role: "user", content: "Based on my tasks, what do you recommend I do next?" }],
+    expectedIntent: "workspace_insight",
+    expectedAllowedTools: ["get_my_work_next_actions", "get_my_work_calendar"],
+    forbiddenAllowedTools: ["commit_schedule", "propose_schedule", "create_task"],
+    description: "An English recommendation uses personal task data and remains advisory",
+  },
+  {
+    id: "en-team-advice",
+    locale: "en",
+    messages: [{ role: "user", content: "What should our team focus on next?" }],
+    expectedIntent: "workspace_insight",
+    expectedAllowedTools: ["list_tasks", "get_team_analytics"],
+    forbiddenAllowedTools: ["list_my_work_tasks", "commit_schedule", "create_task"],
+    description: "Team advice uses team data instead of personal tools or write actions",
+  },
+];
+
 export type DialogueContinuityBenchmarkCase = {
   id: string;
   messages: DialogueMessage[];
@@ -262,5 +330,27 @@ export const dialogueContinuityCases: DialogueContinuityBenchmarkCase[] = [
     expectedTurnKind: "new_topic",
     expectedIntent: "general_assistance",
     expectedReferencesPreviousContext: false,
+  },
+  {
+    id: "fa-advice-explanation-follow-up",
+    messages: [
+      { role: "user", content: "به نظرت امروز روی چی کار کنم؟" },
+      { role: "assistant", content: "اول گزارش را تمام کن." },
+      { role: "user", content: "چرا این یکی؟" },
+    ],
+    expectedTurnKind: "continuation",
+    expectedIntent: "workspace_insight",
+    expectedReferencesPreviousContext: true,
+  },
+  {
+    id: "en-advice-followed-by-explicit-create",
+    messages: [
+      { role: "user", content: "What should I focus on today?" },
+      { role: "assistant", content: "Start with the release checklist." },
+      { role: "user", content: "Actually, create a task for it." },
+    ],
+    expectedTurnKind: "correction",
+    expectedIntent: "workspace_change",
+    expectedReferencesPreviousContext: true,
   },
 ];

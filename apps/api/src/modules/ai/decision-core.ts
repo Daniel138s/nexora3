@@ -3,6 +3,7 @@
  * This module is intentionally read-only: it ranks a bounded workspace sample
  * and explains the rules used, but never schedules or mutates user data.
  */
+import type { PlannerResult } from "../schedule/planner.js";
 import type { WorkspaceSummary } from "./workspace-context.js";
 
 export type DecisionReason =
@@ -151,5 +152,81 @@ export function buildDecisionBriefing(
     nextBestTasks: ranked.slice(0, 3),
     limitations,
     policy: { writesPerformed: false, ranking: "due-date-priority-v1" },
+  };
+}
+
+export type NextActionBriefing = {
+  version: 1;
+  generatedAt: string;
+  horizonDays: number;
+  summary: PlannerResult["summary"];
+  nextActions: Array<{
+    taskId: string;
+    title: string;
+    startsAt: string;
+    endsAt: string;
+    minutes: number;
+    estimateEvidence: PlannerResult["taskDecisions"][number]["estimateEvidence"] | null;
+    estimateAdjusted: boolean;
+    estimateReason: string | null;
+    blockedBy: string[];
+  }>;
+  unscheduled: PlannerResult["unscheduled"];
+  dailyCapacity: PlannerResult["days"];
+  limitations: string[];
+  policy: { writesPerformed: false; proposalPersisted: false; ranking: "planner-first-feasible-block-v1" };
+};
+
+/**
+ * Shape the deterministic planner result into a concise, explainable read-only
+ * recommendation. Repeated chunks for one task are collapsed to its next block.
+ */
+export function buildNextActionBriefing(input: {
+  plan: PlannerResult;
+  generatedAt?: Date;
+  horizonDays: number;
+  maxActions?: number;
+}): NextActionBriefing {
+  const generatedAt = input.generatedAt ?? new Date();
+  const maxActions = Number.isInteger(input.maxActions) ? Math.max(1, Math.min(10, input.maxActions!)) : 3;
+  const decisions = new Map(input.plan.taskDecisions.map((decision) => [decision.taskId, decision]));
+  const actionByTask = new Map<string, NextActionBriefing["nextActions"][number]>();
+
+  for (const block of [...input.plan.blocks].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.taskId.localeCompare(b.taskId))) {
+    if (actionByTask.has(block.taskId)) continue;
+    const decision = decisions.get(block.taskId);
+    actionByTask.set(block.taskId, {
+      taskId: block.taskId,
+      title: block.title,
+      startsAt: block.startsAt.toISOString(),
+      endsAt: block.endsAt.toISOString(),
+      minutes: Math.max(0, Math.round((block.endsAt.getTime() - block.startsAt.getTime()) / 60_000)),
+      estimateEvidence: decision?.estimateEvidence ?? null,
+      estimateAdjusted: decision?.estimateAdjusted ?? false,
+      estimateReason: decision?.estimateReason ?? null,
+      blockedBy: decision?.blockedBy ?? [],
+    });
+    if (actionByTask.size >= maxActions) break;
+  }
+
+  const limitations = [
+    "The planner ranks and places currently schedulable work using deadlines, priority, dependencies, availability, calendar commitments and the configured daily capacity.",
+    "This is a read-only suggestion, not an applied schedule or a promise that work will be completed.",
+    "Tasks without a reliable duration estimate may use a conservative system default; review estimate evidence before relying on exact timing.",
+  ];
+  if (input.plan.summary.unscheduledTasks > 0) {
+    limitations.push("Some tasks did not fit safely in the planning horizon; their reasons are listed instead of assuming the workload will fit.");
+  }
+
+  return {
+    version: 1,
+    generatedAt: generatedAt.toISOString(),
+    horizonDays: input.horizonDays,
+    summary: input.plan.summary,
+    nextActions: [...actionByTask.values()],
+    unscheduled: input.plan.unscheduled.slice(0, 8),
+    dailyCapacity: input.plan.days.slice(0, Math.min(input.horizonDays, 7)),
+    limitations,
+    policy: { writesPerformed: false, proposalPersisted: false, ranking: "planner-first-feasible-block-v1" },
   };
 }

@@ -24,6 +24,8 @@ const FOCUS_CUE = /(?:\bfocus\b|\bdeep work\b|\bconcentration\b|تمرکز|جل�
 const MEMORY_CUE = /(?:remember|memory|memories|what do you know about me|what do you remember|یادت هست|یادت میاد|یادت باشه|یادت بماند|به خاطر بسپار|ذخیره کن|یادداشت کن|چی از من می‌دونی|چه چیزی از من می‌دانی|حافظه|ترجیحم|ترجیحات من)/iu;
 const CAPACITY_CUE = /(?:available time|time available|how much time (?:do i have|is available)|available hours|hours per week|capacity|workload|weekly hours|ساعت آزاد|زمان آزاد|ظرفیت|حجم کار|وقت دارم|چقدر وقت دارم|چقدر زمان دارم)/iu;
 const PRIORITY_CUE = /(?:prioriti[sz]e|what should i do next|next best|اولویت|اولویت‌بندی|اولویت بندی|از کجا شروع کنم|چه کاری را اول)/iu;
+const RECOMMENDATION_CUE = /(\bwhat should i (?:do|work on|focus on|prioriti[sz]e)\b|\bwhat do you recommend\b|\bwhat(?:'s| is) (?:the )?(?:best|next) thing to do\b|\bcan you suggest what to (?:do|work on)\b|\bsuggest (?:what|something) i should (?:do|work on)\b|\brecommend.{0,30}(?:i do|work on|focus on|next)\b|\bwhat should (?:our|the) team focus on\b|چه کاری.{0,24}(?:اول|انجام بدم|بهتره)|چی کار کنم|چیکار کنم|پیشنهاد(?:ت|ات)?(?: چیه| چیست)?|چی پیشنهاد می.?کنی|پیشنهاد بده|به نظرت.{0,45}(?:چیکار|چه کار|کدام کار|روی چی|از کجا)|از کجا شروع کنم|اول چی کار کنم|اولویت(?:م|بندی)?(?: چیه| چیست)?|برای امروز.{0,24}(?:چی|چه).{0,20}(?:کنم|پیشنهاد)|برای رسیدن به هدف.{0,40}(?:چه|چی).{0,30}(?:کنم|انجام بدم)|چه پیشنهادی.{0,40}(?:کار|عادت|برنامه|هدف|پروژه))/iu;
+const TEAM_SCOPE_CUE = /(?:\b(?:our team|the team|team workspace|workspace)\b|تیم|گروه)/iu;
 const PROGRESS_CUE = /(?:progress|پیشرفت|درصد انجام|چقدر جلو|چقدر پیشرفت)/iu;
 const COUNT_CUE = /(?:\bhow many\b|\bcount\b|\bnumber of\b|چند(?:\s+تا)?\s*(?:تسک|وظیفه|کار|عضو|همکار|پروژه|هدف)|تعداد)/iu;
 const TASK_PRIORITY_CUE = /(?:\b(?:high|urgent|critical)[- ]priority\b|\bpriority tasks?\b|\burgent tasks?\b|کارهای? مهم|تسک(?:[\s\u200c]*های)?[\s\u200c]*مهم|تسک(?:[\s\u200c]*های)?[\s\u200c]*فوری|کارهای? فوری)/iu;
@@ -95,6 +97,15 @@ const TASK_COMPLETE_CUE = /(?:\b(?:complete|finish)\s+(?:(?:the|my|this|that)\s+
 const TASK_UPDATE_CUE = /(?:\b(?:move|reschedule|change|update|edit|rename|assign|set)\b.{0,55}\b(?:task|tasks|it|this|that|first|second|third|last|one|due date|deadline|owner|assignee)\b|\b(?:move|change|update|edit|reschedule)\s+(?:it|this|that|the\s+(?:first|second|third|last)\s+one)\b|(?:تسک|وظیفه|کار)[^.!؟?]{0,45}(?:منتقل کن|تغییر بده|ویرایش کن|جابه.?جا کن|واگذار کن|مسئول کن)|(?:منتقل کن|تغییر بده|ویرایش کن|جابه.?جا کن|واگذار کن|مسئول کن)[^.!؟?]{0,45}(?:تسک|وظیفه|کار|اولی|دومی|سومی|همونو|اینو|اونو))/iu;
 const DETAIL_CUE = /(?:\b(?:in detail|detailed|thoroughly|step by step|with examples|comprehensive)\b|با جزئیات|مفصل|کامل توضیح بده|مرحله به مرحله|قدم به قدم|با مثال)/iu;
 const SHORT_CUE = /(?:\b(?:briefly|brief|short answer|quick answer|tl;?dr)\b|خلاصه|کوتاه|مختصر|سریع بگو)/iu;
+
+/** Advisory work recommendations should read the user's plans, never expose write tools. */
+function isRecommendationRequest(text: string): boolean {
+  const normalized = normalizeDialogueText(text);
+  return RECOMMENDATION_CUE.test(normalized)
+    && !EXPLICIT_CHANGE_COMMAND.test(normalized)
+    && !PERSIAN_CHANGE_COMMAND.test(normalized)
+    && !CREATE_TASK_CUE.test(normalized);
+}
 
 const CORE_PLANNING_TOOLS = ["list_my_work_tasks", "list_goals"] as const;
 
@@ -231,6 +242,7 @@ function mergeSemanticTools(names: string[], intent: ChatContextIntent, text: st
 
 function classifyStandalone(message: ChatMessage): ChatContextIntent {
   if (isInstructionalQuestion(message.content)) return "general_assistance";
+  if (isRecommendationRequest(message.content)) return "workspace_insight";
   const frame = buildDialogueFrame([{ role: message.role, content: message.content }]);
   if (frame.turnKind === "new_topic") return "general_assistance";
   if (frame.intentHint !== "follow_up" && frame.intentHint !== "general_assistance") return frame.intentHint;
@@ -261,13 +273,14 @@ function classifyStandalone(message: ChatMessage): ChatContextIntent {
  * workspace data for unrelated follow-up questions such as "why?".
  */
 export function resolveChatContextIntent(messages: ChatMessage[], frame: DialogueFrame): ChatContextIntent {
-  if (frame.intentHint !== "follow_up" && frame.intentHint !== "general_assistance") {
-    return frame.intentHint;
-  }
   if (frame.turnKind === "new_topic") return "general_assistance";
 
   const latest = messages.at(-1)?.content ?? "";
   if (isInstructionalQuestion(latest)) return "general_assistance";
+  if (isRecommendationRequest(latest)) return "workspace_insight";
+  if (frame.intentHint !== "follow_up" && frame.intentHint !== "general_assistance") {
+    return frame.intentHint;
+  }
   const normalized = normalizeDialogueText(latest);
   const latestSemanticRoute = semanticRouteToChatIntent(classifySemanticIntent(latest));
   if (latestSemanticRoute) return latestSemanticRoute;
@@ -313,26 +326,38 @@ export function resolveChatContextIntent(messages: ChatMessage[], frame: Dialogu
 }
 
 export function shouldLoadSituation(intent: ChatContextIntent, text: string): boolean {
-  // Focus questions have a dedicated, narrower read tool. Avoid querying the
-  // same behavioral data twice; reserve the situation snapshot for planning
-  // and capacity questions that have no equivalent tool.
-  return intent === "planning" || (intent !== "general_assistance" && CAPACITY_CUE.test(text) && !FOCUS_CUE.test(text));
+  // A personal recommendation needs today's workload and capacity, even when
+  // the user does not explicitly mention the calendar or available hours.
+  return intent === "planning"
+    || (intent !== "general_assistance" && isRecommendationRequest(text))
+    || (intent !== "general_assistance" && CAPACITY_CUE.test(text) && !FOCUS_CUE.test(text));
 }
 
 export function shouldLoadMemories(intent: ChatContextIntent, text: string): boolean {
-  return intent === "planning" || MEMORY_CUE.test(text);
+  return intent === "planning" || isRecommendationRequest(text) || MEMORY_CUE.test(text);
 }
 
 export function shouldLoadDecisionBriefing(_intent: ChatContextIntent, text: string): boolean {
-  // Cross-domain decision snapshots are expensive; load them only when the user
-  // explicitly asks for prioritization, not for every planning conversation.
-  return PRIORITY_CUE.test(text);
+  // Advisory recommendations use the unified planner tool instead of a smaller
+  // selected-workspace ranking snapshot. Keep this briefing for other explicit priorities.
+  return PRIORITY_CUE.test(text) && !isRecommendationRequest(text);
 }
 
 /** Select only the schemas that match the current request; write tools are opt-in per intent. */
 export function selectChatToolNames(intent: ChatContextIntent, text: string): string[] {
   if (intent === "general_assistance") return [];
   text = normalizeDialogueText(text);
+  if (intent === "workspace_insight" && isRecommendationRequest(text)) {
+    const teamScope = TEAM_SCOPE_CUE.test(text);
+    const names = new Set<string>(teamScope
+      ? ["list_tasks", "get_team_analytics"]
+      : ["get_my_work_next_actions", "get_my_work_calendar"]);
+    if (GOAL_CUE.test(text)) names.add("list_goals");
+    if (GOAL_INTELLIGENCE_CUE.test(text)) names.add("goal_intelligence");
+    if (PROJECT_CUE.test(text)) names.add("list_projects");
+    if (ROUTINE_CUE.test(text)) names.add("list_routines");
+    return [...names];
+  }
   if (intent === "planning") {
     const names = new Set<string>(CORE_PLANNING_TOOLS);
     if (GOAL_PLAN_CUE.test(text)) names.add("propose_goal_plan");
@@ -610,6 +635,12 @@ export function requiredToolForChatTurn(
 ): string | undefined {
   const normalizedText = normalizeDialogueText(text);
   const allowed = new Set(allowedToolNames);
+
+  if (intent === "workspace_insight" && isRecommendationRequest(normalizedText) && allowed.has("get_my_work_next_actions")) {
+    const priorRecommendation = toolResult(conversation, "get_my_work_next_actions");
+    if (!priorRecommendation || priorRecommendation.isError) return "get_my_work_next_actions";
+    return undefined;
+  }
 
   // Explicit recovery requests must run the deterministic rescheduler even
   // when the dialogue classifier otherwise labels them as a workspace insight.

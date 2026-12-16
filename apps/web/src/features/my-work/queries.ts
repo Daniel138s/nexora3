@@ -102,6 +102,57 @@ export type MyWorkScenario = Omit<MyWorkScenarioBase, "proposal"> & {
   };
 };
 
+export type MyWorkNextAction = {
+  kind: "suggested_task" | "existing_commitment";
+  taskId: string | null;
+  title: string;
+  startsAt: string;
+  endsAt: string;
+  minutes?: number;
+  source?: "personal" | "team" | null;
+  workspaceName?: string | null;
+  priority?: "low" | "medium" | "high" | "urgent" | null;
+  dueAt?: string | null;
+  goal?: { id: string; title: string; status: string; deadline: string | null } | null;
+  task?: { id: string; title: string; status: string; goalTitle: string | null } | null;
+  estimateEvidence?: { source: string; confidence: string; sampleTasks: number } | null;
+  estimateAdjusted?: boolean;
+  estimateReason?: string | null;
+};
+
+export type MyWorkNextActions = {
+  generatedAt: string;
+  horizonDays: number;
+  summary: {
+    tasksConsidered: number;
+    tasksScheduled: number;
+    blocksCreated: number;
+    unscheduledTasks: number;
+    availableMinutes: number;
+    committedMinutes: number;
+    scheduledMinutes: number;
+    remainingCapacityMinutes: number;
+    utilizationPercent: number;
+  };
+  nextActions: MyWorkNextAction[];
+  recommendedNextAction: MyWorkNextAction | null;
+  unscheduled: Array<{ taskId: string; title: string; reason: string }>;
+  calendarCommitments: Array<{
+    kind: "schedule_block" | "external_event";
+    id: string;
+    title: string;
+    startsAt: string;
+    endsAt: string;
+    status: string;
+    task: { id: string; title: string; status: string; goalTitle: string | null } | null;
+    isAllDay: boolean;
+  }>;
+  selectedScenario: { id: string; title: string; score: number; reason: string; tradeoffs: string[] };
+  writesPerformed: false;
+  proposalPersisted: false;
+  limitations: string[];
+};
+
 export type MyWorkPlan = {
   id: string;
   status: "draft" | "applied" | "rejected" | "expired";
@@ -115,6 +166,14 @@ export type MyWorkPlan = {
     rescheduling?: MyWorkReschedulingSummary;
   };
 };
+
+export function useMyWorkNextActions(horizonDays = 1) {
+  return useQuery({
+    queryKey: ["my-work", "next-actions", horizonDays],
+    queryFn: () => api.get<MyWorkNextActions>(`/my-work/next-actions${toQuery({ horizonDays })}`),
+    staleTime: 60_000,
+  });
+}
 
 export function useMyWorkOverview() {
   return useQuery({

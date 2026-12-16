@@ -23,7 +23,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useDashboard } from "@/features/dashboard/queries";
-import { useMyWorkItems, useMyWorkOverview, type MyWorkItem } from "@/features/my-work/queries";
+import { useMyWorkItems, useMyWorkNextActions, useMyWorkOverview, type MyWorkItem, type MyWorkNextAction } from "@/features/my-work/queries";
 import { useUpdateTask } from "@/features/tasks/queries";
 import type { DashboardCalendarEntry } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -157,6 +157,7 @@ export function TodayProductPage() {
   const now = Date.now();
   const dashboard = useDashboard(activeWorkspace?.id);
   const overview = useMyWorkOverview();
+  const nextActions = useMyWorkNextActions(1);
   const work = useMyWorkItems({ status: "all", pageSize: 100 });
   const updateTask = useUpdateTask();
   const items = work.data?.items ?? [];
@@ -268,6 +269,63 @@ export function TodayProductPage() {
         <TodayMetric icon={AlertCircle} label={t("عقب‌افتاده", "Overdue")} value={overview.data?.tasks.overdue ?? "—"} note={t("در تمام فضاهای کاری", "Across all workspaces")} tone="red" />
         <TodayMetric icon={CalendarClock} label={t("بازه‌های امروز", "Today’s blocks")} value={events.length} note={formatMinutes(plannedMinutes, locale)} tone="blue" />
         <TodayMetric icon={CheckCircle2} label={t("تکمیل‌شده امروز", "Completed today")} value={completedCount} note={t("در وظایف دریافت‌شده", "In loaded work items")} tone="green" />
+      </section>
+
+      <section className="today-v17-next-action" aria-live="polite" aria-label={t("پیشنهاد قدم بعدی", "Recommended next action")}>
+        <div className="today-v17-next-action-heading">
+          <span className="today-v17-ai-icon"><Compass size={17} /></span>
+          <div><span className="today-v17-panel-kicker">{t("پیشنهاد مبتنی بر برنامه", "PLANNER-GROUNDED SUGGESTION")}</span><h2>{t("قدم بعدی پیشنهادی", "Suggested next step")}</h2></div>
+          <Link href="/my-work">{t("بررسی برنامه", "Review plan")} <ArrowUpRight size={13} /></Link>
+        </div>
+        {nextActions.isPending ? (
+          <div className="today-v17-next-action-state"><span className="today-v17-spinner" />{t("در حال بررسی ظرفیت و کارهای قابل انجام…", "Checking capacity and feasible work…")}</div>
+        ) : nextActions.isError ? (
+          <div className="today-v17-next-action-state is-error">{t("پیشنهاد برنامه‌ریز در دسترس نیست؛ فهرست کارهای امروز همچنان پایین صفحه است.", "Planner suggestion is unavailable; your regular focus list is still below.")} <button type="button" onClick={() => void nextActions.refetch()}>{t("تلاش دوباره", "Retry")}</button></div>
+        ) : nextActions.data?.recommendedNextAction ? (() => {
+          const action: MyWorkNextAction = nextActions.data.recommendedNextAction;
+          const title = action.kind === "existing_commitment" && action.task ? action.task.title : action.title;
+          const goalTitle = action.goal?.title ?? action.task?.goalTitle ?? null;
+          const minutes = action.minutes ?? Math.max(0, Math.round((Date.parse(action.endsAt) - Date.parse(action.startsAt)) / 60_000));
+          const priorityLabel = action.priority ? t(
+            ({ urgent: "فوری", high: "زیاد", medium: "متوسط", low: "کم" } as const)[action.priority],
+            ({ urgent: "Urgent", high: "High", medium: "Medium", low: "Low" } as const)[action.priority],
+          ) : null;
+          const estimateBasis = action.estimateAdjusted
+            ? t("مدت با سابقه کار اصلاح شده", "Duration adjusted using work history")
+            : action.estimateEvidence?.source === "user_estimate"
+              ? t("بر پایه برآورد خودت", "Based on your estimate")
+              : action.estimateEvidence?.source === "personal_calibration"
+                ? t("بر پایه زمان‌های واقعی کارهای مشابه", "Based on your similar completed work")
+                : t("برآورد محافظه‌کارانه سیستم", "Conservative system estimate");
+          return (
+            <div className="today-v17-next-action-body">
+              <div className="today-v17-next-action-copy">
+                <span className={`today-v17-next-action-badge ${action.kind === "existing_commitment" ? "is-scheduled" : "is-proposed"}`}>
+                  {action.kind === "existing_commitment" ? t("از قبل در تقویم", "Already scheduled") : t("پیشنهاد برنامه‌ریز · اعمال‌نشده", "Planner suggestion · not applied")}
+                </span>
+                <strong>{title}</strong>
+                <p>{action.kind === "existing_commitment"
+                  ? t("این بازه از قبل برنامه‌ریزی شده؛ اگر شرایط عوض شده، می‌توانی سناریوی بازیابی را بررسی کنی.", "This block is already on your schedule. If your day has changed, review a recovery plan.")
+                  : t("این کار در ظرفیت امروز و با توجه به تقویم و وابستگی‌ها جا می‌شود. چیزی هنوز تغییر نکرده است.", "This task fits today's capacity, calendar and dependencies. Nothing has been changed.")}</p>
+                <div className="today-v17-next-action-meta">
+                  <span><Clock3 size={12} />{timeLabel(action.startsAt, locale, timezone)} · {formatMinutes(minutes, locale)}</span>
+                  {action.source && <span>{action.source === "team" ? t("کار تیمی", "Team task") : t("کار شخصی", "Personal task")}</span>}
+                  {priorityLabel && <span><Zap size={12} />{priorityLabel}</span>}
+                  {action.dueAt && <span><CalendarDays size={12} />{t("موعد", "Due")}: {formatProductDate(action.dueAt, locale, timezone)}</span>}
+                  {goalTitle && <span><Target size={12} />{goalTitle}</span>}
+                  {action.kind === "suggested_task" && <span title={action.estimateReason ?? undefined}>{estimateBasis}</span>}
+                </div>
+              </div>
+              <div className="today-v17-next-action-capacity">
+                <strong>{formatMinutes(nextActions.data.summary.remainingCapacityMinutes, locale)}</strong>
+                <span>{t("ظرفیت باقی‌مانده", "capacity remaining")}</span>
+                {nextActions.data.summary.unscheduledTasks > 0 && <small>{t(`${nextActions.data.summary.unscheduledTasks} کار در ظرفیت امروز جا نشد`, `${nextActions.data.summary.unscheduledTasks} task(s) do not fit today`)}</small>}
+              </div>
+            </div>
+          );
+        })() : (
+          <div className="today-v17-next-action-state">{t("برای امروز بازهٔ آزاد مناسبی برای کار پیدا نشد. موعدها و کارهای زمان‌بندی‌نشده را در «کارهای من» بررسی کن.", "No suitable work slot was found today. Review deadlines and unscheduled tasks in My Work.")} <Link href="/my-work">{t("باز کردن کارهای من", "Open My Work")} <ArrowUpRight size={13} /></Link></div>
+        )}
       </section>
 
       <div className="today-v17-main-grid">

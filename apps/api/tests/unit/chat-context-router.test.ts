@@ -44,6 +44,86 @@ describe("chat context routing", () => {
   });
 
 
+  it("routes personal recommendations to read-only workspace context", () => {
+    const examples = [
+      "به نظرت امروز روی چی کار کنم؟",
+      "با توجه به کارهام امروز چی پیشنهاد می‌کنی؟",
+      "چه کاری رو اول انجام بدم؟",
+      "برای امروز پیشنهادت چیه؟",
+      "What should I focus on today?",
+      "Based on my tasks, what do you recommend I do next?",
+      "Can you suggest what to work on?",
+    ];
+    const writeTools = new Set([
+      "commit_schedule", "create_task", "create_routine", "propose_schedule",
+      "propose_reschedule", "update_task", "delete_task", "complete_task",
+      "update_calendar_block", "delete_calendar_block",
+    ]);
+
+    for (const text of examples) {
+      const messages: ChatMessage[] = [{ role: "user", content: text }];
+      const intent = route(messages);
+      const frame = buildDialogueFrame(messages);
+      const tools = selectChatToolNames(intent, buildIntentContextText(messages, frame));
+      expect(intent, text).toBe("workspace_insight");
+      expect(tools, text).toContain("get_my_work_next_actions");
+      expect(tools.some((tool) => writeTools.has(tool)), text).toBe(false);
+      expect(shouldLoadMemories(intent, text), text).toBe(true);
+      expect(shouldLoadSituation(intent, text), text).toBe(true);
+      expect(shouldLoadDecisionBriefing(intent, text), text).toBe(false);
+      const providerHistory = messages.map((message) => message.role === "user"
+        ? { role: "user" as const, text: message.content }
+        : { role: "assistant" as const, text: message.content });
+      expect(requiredToolForChatTurn(intent, buildIntentContextText(messages, frame), tools, providerHistory), text)
+        .toBe("get_my_work_next_actions");
+    }
+  });
+
+  it("carries an advisory recommendation through follow-ups without authorizing writes", () => {
+    const messages: ChatMessage[] = [
+      { role: "user", content: "به نظرت امروز روی چی کار کنم؟" },
+      { role: "assistant", content: "بهتر است اول گزارش را تمام کنی." },
+      { role: "user", content: "چرا این یکی؟" },
+    ];
+    const intent = route(messages);
+    const frame = buildDialogueFrame(messages);
+    const tools = selectChatToolNames(intent, buildIntentContextText(messages, frame));
+
+    expect(intent).toBe("workspace_insight");
+    expect(tools).toContain("get_my_work_next_actions");
+    expect(tools).not.toContain("create_task");
+    expect(tools).not.toContain("commit_schedule");
+
+    const explicitWrite: ChatMessage[] = [
+      ...messages.slice(0, 2),
+      { role: "user", content: "در واقع برای این کار یک تسک بساز" },
+    ];
+    expect(route(explicitWrite)).toBe("workspace_change");
+    expect(selectChatToolNames("workspace_change", buildIntentContextText(explicitWrite, buildDialogueFrame(explicitWrite))))
+      .toContain("create_task");
+  });
+
+  it("keeps team recommendations read-only and scoped to the team", () => {
+    const text = "What should our team focus on next?";
+    const messages: ChatMessage[] = [{ role: "user", content: text }];
+    const intent = route(messages);
+    const frame = buildDialogueFrame(messages);
+    const tools = selectChatToolNames(intent, buildIntentContextText(messages, frame));
+
+    expect(intent).toBe("workspace_insight");
+    expect(tools).toContain("list_tasks");
+    expect(tools).toContain("get_team_analytics");
+    expect(tools).not.toContain("list_my_work_tasks");
+    expect(tools).not.toContain("commit_schedule");
+  });
+
+  it("does not confuse an explicit create command with an advisory recommendation", () => {
+    const text = "Create a task to focus on today";
+    const messages: ChatMessage[] = [{ role: "user", content: text }];
+    expect(route(messages)).toBe("workspace_change");
+    expect(selectChatToolNames("workspace_change", text)).toContain("create_task");
+  });
+
   it("recognizes Persian planning requests", () => {
     const text = "برای امتحان برنامه می‌خواهم.";
     expect(route([{ role: "user", content: text }])).toBe("planning");
