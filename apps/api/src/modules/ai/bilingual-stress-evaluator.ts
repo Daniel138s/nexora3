@@ -8,6 +8,7 @@ import {
 import { extractTaskTitle, isTaskCreationCommand } from "./chat-action-planner.js";
 import { explicitFact, looksSensitive, normalizeMemoryContent } from "./memory-language.js";
 import { inferMemoryCategory, rankRelevantMemories } from "./memory-retrieval.js";
+import { rankConversationMemories } from "./conversation-memory.js";
 export type StressLocale = "fa" | "en";
 export type StressScenario =
   | { id: string; group: "capture"; locale: StressLocale; input: string; expectedFact: string | null; category?: string }
@@ -52,6 +53,17 @@ export function evaluateBilingualStressScenario(scenario: StressScenario): Bilin
       if (relevantRank < 0) failures.push(`relevant memory absent from top 3; got ${returned.join(",")}`);
       else if (relevantRank > 0) failures.push(`relevant memory was ranked ${relevantRank + 1}, not first`);
       for (const id of scenario.forbiddenIds) if (returned.includes(id)) failures.push(`forbidden memory returned: ${id}`);
+      const crossConversation = rankConversationMemories(scenario.memories.map((memory) => ({
+        id: memory.id,
+        conversationId: `scenario-${memory.id}`,
+        title: "prior conversation",
+        content: memory.content,
+        createdAt: memory.updatedAt,
+      })), scenario.query, 3).map((item) => item.id);
+      const crossConversationRank = crossConversation.findIndex((id) => scenario.relevantIds.includes(id));
+      if (crossConversationRank < 0) failures.push(`cross-conversation relevant excerpt absent from top 3; got ${crossConversation.join(",")}`);
+      else if (crossConversationRank > 0) failures.push(`cross-conversation relevant excerpt was ranked ${crossConversationRank + 1}, not first`);
+      for (const id of scenario.forbiddenIds) if (crossConversation.includes(id)) failures.push(`cross-conversation forbidden excerpt returned: ${id}`);
       break;
     }
     case "routing":

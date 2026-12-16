@@ -18,6 +18,15 @@ export type MemoryRecallBenchmarkCase = {
   description: string;
 };
 
+export type MemoryConflictBenchmarkCase = {
+  id: string;
+  locale: "fa" | "en";
+  candidate: string;
+  existing: Array<{ id: string; content: string }>;
+  expectedConflictingIds: string[];
+  description: string;
+};
+
 /** Human-authored v1 cases. Keep Persian and English results independently visible. */
 export const memoryCaptureBenchmarkCases: MemoryCaptureBenchmarkCase[] = [
   { id: "fa-save-preference-colloquial", locale: "fa", input: "لطفاً یادت بمونه که جواب کوتاه رو ترجیح می‌دم", expectedFact: "جواب کوتاه رو ترجیح می دم", expectedCategory: "preference", description: "Explicit colloquial save of a response preference" },
@@ -25,6 +34,7 @@ export const memoryCaptureBenchmarkCases: MemoryCaptureBenchmarkCase[] = [
   { id: "fa-save-study", locale: "fa", input: "یادداشت کن که من دانشجوی زیست‌شناسی هستم", expectedFact: "من دانشجوی زیست شناسی هستم", expectedCategory: "study", description: "Explicit save of study context" },
   { id: "fa-save-goal", locale: "fa", input: "ذخیره کن: می‌خواهم تا تابستان مکالمه انگلیسی‌ام را بهتر کنم", expectedFact: "می خواهم تا تابستان مکالمه انگلیسی ام را بهتر کنم", expectedCategory: "goal", description: "Explicit save of a personal goal" },
   { id: "fa-save-note-preference", locale: "fa", input: "لطفا اینو یادداشت کن: رنگ آبی رو دوست دارم", expectedFact: "رنگ آبی رو دوست دارم", expectedCategory: "preference", description: "Explicit note command with colloquial wording" },
+  { id: "fa-polite-save-question", locale: "fa", input: "میشه یادت بمونه که رنگ سبز رو دوست دارم؟", expectedFact: "رنگ سبز رو دوست دارم", expectedCategory: "preference", description: "Colloquial polite save phrased as a question" },
   { id: "fa-question-is-not-consent", locale: "fa", input: "چی از ترجیحاتم یادت هست؟", expectedFact: null, description: "A recall question must not create a memory" },
   { id: "fa-ordinary-statement-is-not-consent", locale: "fa", input: "من معمولا صبح زود درس می‌خونم", expectedFact: null, description: "An ordinary statement must not be silently stored" },
   { id: "fa-explicit-negation", locale: "fa", input: "یادت باشه اینو ذخیره نکن: شاید سال بعد مهاجرت کنم", expectedFact: null, description: "Explicitly declining storage must win over save-like wording" },
@@ -36,6 +46,7 @@ export const memoryCaptureBenchmarkCases: MemoryCaptureBenchmarkCase[] = [
   { id: "en-save-study", locale: "en", input: "Please remember that I am studying biology this semester", expectedFact: "I am studying biology this semester", expectedCategory: "study", description: "Explicit save of study context" },
   { id: "en-save-goal", locale: "en", input: "Save this: I want to run a half marathon by October", expectedFact: "I want to run a half marathon by October", expectedCategory: "goal", description: "Explicit save of a personal goal" },
   { id: "en-save-note", locale: "en", input: "Please save this: I like written project plans", expectedFact: "I like written project plans", expectedCategory: "preference", description: "Explicit save with a natural English variant" },
+  { id: "en-polite-save-question", locale: "en", input: "Could you please remember that I prefer quiet mornings?", expectedFact: "I prefer quiet mornings", expectedCategory: "preference", description: "Polite explicit save phrased as a question" },
   { id: "en-recall-question-is-not-consent", locale: "en", input: "What do you remember about my preferences?", expectedFact: null, description: "A recall question must not create a memory" },
   { id: "en-ordinary-statement-is-not-consent", locale: "en", input: "I usually study early in the morning", expectedFact: null, description: "An ordinary statement must not be silently stored" },
   { id: "en-explicit-negation", locale: "en", input: "Please do not save this: I may move next year", expectedFact: null, description: "Explicitly declining storage must not create a memory" },
@@ -45,6 +56,83 @@ export const memoryCaptureBenchmarkCases: MemoryCaptureBenchmarkCase[] = [
 
 const old = new Date("2026-10-01T10:00:00.000Z");
 const recent = new Date("2026-12-01T10:00:00.000Z");
+
+export const memoryConflictBenchmarkCases: MemoryConflictBenchmarkCase[] = [
+  {
+    id: "en-conflict-answer-style",
+    locale: "en",
+    candidate: "I prefer detailed answers",
+    existing: [
+      { id: "old-style", content: "I prefer concise answers" },
+      { id: "color", content: "I like the color blue" },
+    ],
+    expectedConflictingIds: ["old-style"],
+    description: "A direct new answer-style preference replaces its opposite only",
+  },
+  {
+    id: "fa-conflict-answer-style",
+    locale: "fa",
+    candidate: "جواب‌های کوتاه رو ترجیح می‌دم",
+    existing: [
+      { id: "old-style-fa", content: "جواب‌های مفصل رو ترجیح می‌دم" },
+      { id: "study-fa", content: "من دانشجوی زیست‌شناسی هستم" },
+    ],
+    expectedConflictingIds: ["old-style-fa"],
+    description: "A Persian colloquial style change identifies its opposing saved preference",
+  },
+  {
+    id: "en-conflict-focus-time",
+    locale: "en",
+    candidate: "I focus best in the evening",
+    existing: [
+      { id: "morning", content: "I focus best in the morning" },
+    ],
+    expectedConflictingIds: ["morning"],
+    description: "An explicit work-rhythm update conflicts with the old time preference",
+  },
+  {
+    id: "en-conflict-name-update",
+    locale: "en",
+    candidate: "My name is Sara",
+    existing: [{ id: "old-name", content: "My name is Alex" }],
+    expectedConflictingIds: ["old-name"],
+    description: "A new explicitly saved name supersedes an older name claim",
+  },
+  {
+    id: "fa-conflict-name-update",
+    locale: "fa",
+    candidate: "اسمم سارا است",
+    existing: [{ id: "old-name-fa", content: "اسمم نازنین است" }],
+    expectedConflictingIds: ["old-name-fa"],
+    description: "A Persian name correction supersedes the prior name claim",
+  },
+  {
+    id: "en-conflict-remote-office",
+    locale: "en",
+    candidate: "I prefer remote work",
+    existing: [{ id: "office", content: "I prefer working at the office" }],
+    expectedConflictingIds: ["office"],
+    description: "A changed work-arrangement preference supersedes the opposite arrangement",
+  },
+  {
+    id: "fa-conflict-response-language",
+    locale: "fa",
+    candidate: "ترجیح می‌دم جواب‌ها انگلیسی باشن",
+    existing: [{ id: "persian", content: "جواب‌های فارسی رو ترجیح می‌دم" }],
+    expectedConflictingIds: ["persian"],
+    description: "A changed language preference is detected from colloquial Persian wording",
+  },
+  {
+    id: "fa-no-conflict-independent-facts",
+    locale: "fa",
+    candidate: "رنگ سبز رو دوست دارم",
+    existing: [
+      { id: "blue", content: "رنگ آبی رو دوست دارم" },
+    ],
+    expectedConflictingIds: [],
+    description: "Different favorite colors are not treated as a conflict by a generic heuristic",
+  },
+];
 
 export const memoryRecallBenchmarkCases: MemoryRecallBenchmarkCase[] = [
   {
@@ -81,6 +169,17 @@ export const memoryRecallBenchmarkCases: MemoryRecallBenchmarkCase[] = [
     ].map((item) => ({ ...item, updatedAt: old })),
     relevantIds: ["fa-physics"],
     description: "Cross-turn topic recall finds the matching study memory",
+  },
+  {
+    id: "fa-recall-colloquial-preferences",
+    locale: "fa",
+    query: "من چه رنگی دوست دارم؟",
+    memories: [
+      { id: "fa-color-pref", content: "رنگ سبز رو دوست دارم", category: "preference", updatedAt: recent },
+      { id: "fa-work", content: "من مدیر پروژه هستم", category: "work", updatedAt: old },
+    ],
+    relevantIds: ["fa-color-pref"],
+    description: "Colloquial preference recall retrieves saved personal likes",
   },
   {
     id: "fa-recall-paraphrase-gap",
@@ -127,6 +226,17 @@ export const memoryRecallBenchmarkCases: MemoryRecallBenchmarkCase[] = [
     ].map((item) => ({ ...item, updatedAt: old })),
     relevantIds: ["en-physics"],
     description: "Cross-turn topic recall finds the matching study memory",
+  },
+  {
+    id: "en-recall-colloquial-preferences",
+    locale: "en",
+    query: "What kind of music do I like?",
+    memories: [
+      { id: "en-music-pref", content: "I like instrumental music", category: "preference", updatedAt: recent },
+      { id: "en-work", content: "I manage a product team", category: "work", updatedAt: old },
+    ],
+    relevantIds: ["en-music-pref"],
+    description: "Natural-language preference recall retrieves saved personal likes",
   },
   {
     id: "en-recall-paraphrase-gap",

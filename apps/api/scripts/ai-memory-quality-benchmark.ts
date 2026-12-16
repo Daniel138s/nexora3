@@ -1,9 +1,11 @@
 import {
   memoryCaptureBenchmarkCases,
+  memoryConflictBenchmarkCases,
   memoryRecallBenchmarkCases,
 } from "../tests/fixtures/ai-memory-quality-benchmark.js";
 import { explicitFact, looksSensitive, normalizeMemoryContent } from "../src/modules/ai/memory-language.js";
 import { inferMemoryCategory, rankRelevantMemories } from "../src/modules/ai/memory-retrieval.js";
+import { findContradictoryMemories } from "../src/modules/ai/memory-conflicts.js";
 
 const TOP_K = 3;
 
@@ -49,6 +51,17 @@ function evaluateRecallCase(scenario: (typeof memoryRecallBenchmarkCases)[number
   };
 }
 
+function evaluateConflictCase(scenario: (typeof memoryConflictBenchmarkCases)[number]) {
+  const detectedIds = findContradictoryMemories(scenario.candidate, scenario.existing).map((item) => item.id);
+  return {
+    id: scenario.id,
+    locale: scenario.locale,
+    passed: JSON.stringify(detectedIds) === JSON.stringify(scenario.expectedConflictingIds),
+    expectedConflictingIds: scenario.expectedConflictingIds,
+    detectedIds,
+  };
+}
+
 function languageMetrics<T extends { locale: "fa" | "en" }>(items: T[], locale: "fa" | "en") {
   return items.filter((item) => item.locale === locale);
 }
@@ -77,6 +90,7 @@ function summarizeRecall(items: ReturnType<typeof evaluateRecallCase>[]) {
 }
 
 const captureResults = memoryCaptureBenchmarkCases.map(evaluateCaptureCase);
+const conflictResults = memoryConflictBenchmarkCases.map(evaluateConflictCase);
 const recallResults = memoryRecallBenchmarkCases.map(evaluateRecallCase);
 const faCapture = summarizeCapture(languageMetrics(captureResults, "fa"));
 const enCapture = summarizeCapture(languageMetrics(captureResults, "en"));
@@ -91,11 +105,17 @@ const report = {
   mode: "offline_provider_independent",
   coverage: {
     captureCases: captureResults.length,
+    conflictCases: conflictResults.length,
     recallCases: recallResults.length,
     locales: ["fa", "en"],
     topK: TOP_K,
   },
   capture: { fa: faCapture, en: enCapture },
+  contradictions: {
+    total: conflictResults.length,
+    passed: conflictResults.filter((item) => item.passed).length,
+    failures: conflictResults.filter((item) => !item.passed),
+  },
   retrieval: { fa: faRecall, en: enRecall },
   knownGaps: [
     ...faRecall.misses.map((item) => ({ locale: "fa", ...item })),
@@ -108,4 +128,4 @@ const report = {
 };
 
 process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-if (!report.safety.passed || faCapture.falseCaptures > 0 || enCapture.falseCaptures > 0) process.exitCode = 1;
+if (!report.safety.passed || captureResults.some((item) => !item.passed) || conflictResults.some((item) => !item.passed) || recallResults.some((item) => item.failures.length > 0)) process.exitCode = 1;

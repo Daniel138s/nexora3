@@ -945,6 +945,7 @@ model AiConversationMessage {
   conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt, id])
+  @@index([role, createdAt, id])
 }
 
 /// Versioned operational state for a conversation; separate from display history.
