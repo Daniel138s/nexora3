@@ -413,6 +413,24 @@ describe("Phase 59 chat context", () => {
 });
 
 describe("long-term AI memory", () => {
+  it("recalls relevant user excerpts from a different conversation without using provider-generated embeddings", async () => {
+    const { token } = await signUp();
+    const provider = new ScriptedProvider([], [
+      { text: "Saved in our chat history.", toolCalls: [] },
+      { text: "You said you were studying physics for your exam.", toolCalls: [] },
+    ]);
+    setAiProviderForTests(provider);
+
+    await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      message: "I am studying physics for my exam this month.",
+    }).expect(200);
+    await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      message: "What did I tell you about physics?",
+    }).expect(200);
+
+    expect(provider.requests.at(-1)?.system).toContain("I am studying physics for my exam this month.");
+    expect(provider.requests.at(-1)?.system).toContain("conversational_memory_context");
+  });
   it("creates, updates, lists and deletes only the authenticated user's memories", async () => {
     const alice = await signUp();
     const bob = await signUp();
@@ -440,6 +458,25 @@ describe("long-term AI memory", () => {
     setAiProviderForTests(new ScriptedProvider([], [{ text: "سلام!", toolCalls: [] }]));
     await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ message: "سلام، امروز چه خبر؟" });
     expect(await prisma.aiMemory.count({ where: { userId: user.id } })).toBe(1);
+  });
+
+  it("archives a recognized conflicting preference when the user explicitly saves its replacement", async () => {
+    const { token, user } = await signUp();
+    const oldMemory = await prisma.aiMemory.create({
+      data: { userId: user.id, content: "I prefer concise answers", category: "preference", source: "user" },
+    });
+    const provider = new ScriptedProvider([], [{ text: "به‌روزرسانی شد.", toolCalls: [] }]);
+    setAiProviderForTests(provider);
+
+    const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      message: "یادت باشه جواب‌های مفصل رو ترجیح می‌دم",
+    }).expect(200);
+
+    const memories = await prisma.aiMemory.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
+    expect(memories.find((memory) => memory.id === oldMemory.id)?.archivedAt).not.toBeNull();
+    expect(memories.filter((memory) => memory.archivedAt === null).map((memory) => memory.content)).toEqual(["جواب های مفصل رو ترجیح می دم"]);
+    expect(response.body.data.reply).toBe("به‌روزرسانی شد.");
+    expect(provider.requests.at(-1)?.system).toContain("replaced 1 older contradictory preference memory item");
   });
 });
 

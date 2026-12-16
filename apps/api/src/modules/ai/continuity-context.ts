@@ -1,6 +1,7 @@
 import { prisma } from "../../infrastructure/prisma.js";
 import { normalizeDialogueText } from "./dialogue-intelligence.js";
-import { keywords, looksSensitive, relevance } from "./memory-language.js";
+import { keywords, looksSensitive, relevance, semanticSimilarity } from "./memory-language.js";
+import { rankConversationMemories } from "./conversation-memory.js";
 import { getWorkspaceAccess } from "../workspaces/workspace-access.js";
 
 export async function recallThread(userId: string, workspaceId: string, conversationId: string, query: string, first: boolean) {
@@ -12,8 +13,48 @@ export async function recallThread(userId: string, workspaceId: string, conversa
   });
   const terms = keywords(query);
   return rows.filter(row => !looksSensitive(row.content) && (!first || row.content !== query))
-    .map(row => ({ content: row.content.slice(0, 650), score: relevance(terms, row.content) }))
+    .map(row => ({ content: row.content.slice(0, 650), score: relevance(terms, row.content) + semanticSimilarity(query, row.content) * 2 }))
     .sort((a,b) => b.score - a.score).slice(0, 3).map(row => row.content);
+}
+
+/** Search a bounded set of prior user messages, scoped to the authenticated user's current workspace. */
+export async function recallAcrossConversations(
+  userId: string,
+  workspaceId: string,
+  currentConversationId: string | null,
+  query: string,
+  limit = 3,
+) {
+  const rows = await prisma.aiConversationMessage.findMany({
+    where: {
+      role: "user",
+      conversation: {
+        userId,
+        workspaceId,
+        ...(currentConversationId ? { id: { not: currentConversationId } } : {}),
+      },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 1000,
+    select: {
+      id: true,
+      content: true,
+      createdAt: true,
+      conversation: { select: { id: true, title: true } },
+    },
+  });
+  return rankConversationMemories(rows.map((row) => ({
+    id: row.id,
+    conversationId: row.conversation.id,
+    title: row.conversation.title,
+    content: row.content,
+    createdAt: row.createdAt,
+  })), query, limit).map(({ conversationId, title, content, createdAt }) => ({
+    conversationId,
+    title,
+    content: content.slice(0, 650),
+    createdAt: createdAt.toISOString(),
+  }));
 }
 
 const clean = (s: string) => normalizeDialogueText(s).replace(/[؟?!.,،:«»"“”]+/gu, " ").replace(/\s+/g, " ").trim();

@@ -20,6 +20,8 @@ describe("deterministic chat action parsing", () => {
     ["برای فردا یک تسک به اسم «فیزیک 4 - تست تقویم» بساز، از ساعت ۶ تا ۸", "فیزیک 4 - تست تقویم"],
     ["یه تسک واسه فردا با اسم فیزیک ۴ بذار", "فیزیک ۴"],
     ["Create a task to study English and schedule it tomorrow from 3 to 4", "study English"],
+    ["Can you set up a task for me to follow up the invoice tomorrow?", "follow up the invoice"],
+    ["میشه برام یه تسک بزنی برای فردا پیگیری فاکتور", "پیگیری فاکتور"],
     ["Create a task titled 'Prepare the product demo' for tomorrow at 9 PM", "Prepare the product demo"],
     ["Add task: Buy a notebook", "Buy a notebook"],
   ])("extracts an explicit task title from %s", (text, expected) => {
@@ -62,6 +64,8 @@ describe("deterministic chat action parsing", () => {
   it("recognizes a new task command even when its title is still missing", () => {
     expect(isTaskCreationCommand("برای فردا ساعت ۶ تا ۷ یک تسک بساز")).toBe(true);
     expect(isTaskCreationCommand("Create a new task for tomorrow")).toBe(true);
+    expect(isTaskCreationCommand("Can you set up a task for me to follow up the invoice tomorrow?")).toBe(true);
+    expect(isTaskCreationCommand("میشه برام یه تسک بزنی برای فردا پیگیری فاکتور")).toBe(true);
     expect(isTaskCreationCommand("عصر")).toBe(false);
   });
 
@@ -72,6 +76,10 @@ describe("deterministic chat action parsing", () => {
     expect(extractTaskTitle("Create a task for me.")).toBeUndefined();
     expect(extractTaskTitle("Create a task for myself.")).toBeUndefined();
     expect(extractTaskTitle("Create a task for me to review the contract.")).toBe("review the contract");
+    expect(extractTaskTitle("Just tell me which task to tackle first.")).toBeUndefined();
+    expect(extractTaskTitle("How do I create a task called Review the contract?")).toBeUndefined();
+    expect(isTaskCreationCommand("Just tell me which task to tackle first.")).toBe(false);
+    expect(isTaskCreationCommand("How do I create a task called Review the contract?")).toBe(false);
   });
 
   it("extracts standalone calendar block titles", () => {

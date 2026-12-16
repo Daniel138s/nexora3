@@ -47,9 +47,9 @@ export default function GoalsPage() {
       <PageHeader title={t("هدف‌ها و نتایج کلیدی", "Goals & outcomes")} description={t("هدف‌ها را از سطح شخصی تا تیمی دنبال کن و پیشرفت را با نتایج قابل‌اندازه‌گیری بسنج.", "Manage personal and team objectives, and measure progress through real outcomes.")} actions={<>{canCreate && <LinkButton href="/planner" variant="secondary"><Sparkles size={16} /> {t("ساخت برنامه با AI", "Build an AI goal plan")}</LinkButton>}{canCreate && <Button onClick={() => setCreating(true)}><Plus size={16} /> {t("هدف جدید", "New goal")}</Button>}</>} />
 
       <div className="grid gap-3 sm:grid-cols-3 goal-v20-summary-grid">
-        <SummaryCard icon={<Target size={17} />} label={t("پیشرفت کلی", "Overall progress")} value={allGoals.isPending ? "—" : `${overallProgress}%`} detail={t("میانگین پیشرفت هدف‌ها", "Average progress across goals")} tone="brand" />
-        <SummaryCard icon={<Flag size={17} />} label={t("اهداف تکمیل‌شده", "Completed goals")} value={allGoals.isPending ? "—" : `${completedCount} / ${summary.length}`} detail={t("تعداد هدف‌های به‌پایان‌رسیده", "Goals successfully completed")} tone="ok" />
-        <SummaryCard icon={<CalendarDays size={17} />} label={t("موعد بعدی", "Next deadline")} value={allGoals.isPending ? "—" : nextDeadlineGoal ? formatDue(nextDeadlineGoal.deadline, timezone, locale) : t("بدون موعد", "No deadline")} detail={nextDeadlineGoal?.title ?? t("موعدی برای هدف‌های فعال ثبت نشده", "No upcoming goal deadline")} tone="neutral" />
+        <SummaryCard icon={<Target size={17} />} label={t("پیشرفت کلی", "Overall progress")} value={allGoals.isPending ? "—" : `${overallProgress}%`} tone="brand" />
+        <SummaryCard icon={<Flag size={17} />} label={t("اهداف تکمیل‌شده", "Completed goals")} value={allGoals.isPending ? "—" : `${completedCount} / ${summary.length}`} tone="ok" />
+        <SummaryCard icon={<CalendarDays size={17} />} label={t("موعد بعدی", "Next deadline")} value={allGoals.isPending ? "—" : nextDeadlineGoal ? formatDue(nextDeadlineGoal.deadline, timezone, locale) : t("بدون موعد", "No deadline")} tone="neutral" />
       </div>
 
       <Card className="goal-v20-toolbar space-y-4 p-4 sm:p-5">

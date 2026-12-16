@@ -1,9 +1,11 @@
 import { addDays, localDate, toLocalIsoDate, zonedTimeToUtc } from "../../common/utils/time.js";
-import { normalizeDialogueText } from "./dialogue-intelligence.js";
+import { isInstructionalQuestion, normalizeDialogueText } from "./dialogue-intelligence.js";
 
-const PERSIAN_CREATE_VERB = /(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|بساز(?:ی|ید)?|درست\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)/iu;
+const PERSIAN_CREATE_VERB = /(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|بساز(?:ی|ید|م)?|درست\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)/iu;
 const PERSIAN_TASK_NOUN = /(?:تسک|وظیفه|کار(?:ها|های)?)/iu;
-const ENGLISH_CREATE_VERB = /\b(?:create|make|add)\b/iu;
+const PERSIAN_BAZAN_TASK = /(?:(?:یه|یک)\s+(?:تسک|وظیفه|کار)\s+(?:(?:برام|واسم)\s+)?بزن(?:ی|ید)?|(?:برام|واسم)\s+(?:یه|یک)\s+(?:تسک|وظیفه|کار)\s+بزن(?:ی|ید)?)/iu;
+const ENGLISH_CREATE_VERB = /\b(?:create|make|add|set\s+up)\b/iu;
+const ENGLISH_PUT_TASK_IN = /\bput\s+(?:(?:a|an|new)\s+)?task\s+in\b/iu;
 const AFFIRMATIVE = /^(?:آره|اره|بله|باشه|حتما|حتماً|اوکی|اوکیه|تایید|تأیید|تأیید کن|تایید کن|موافقم|yes|yeah|yep|sure|ok|okay|yes do it|go ahead)$/iu;
 
 function preserveCaseNormalize(value: string): string {
@@ -35,7 +37,10 @@ function cleanTitle(candidate: string): string | undefined {
 
 export function isTaskCreationCommand(input: string): boolean {
   const text = normalizeDialogueText(preserveCaseNormalize(input));
+  if (isInstructionalQuestion(text)) return false;
   return (PERSIAN_TASK_NOUN.test(text) && PERSIAN_CREATE_VERB.test(text))
+    || PERSIAN_BAZAN_TASK.test(text)
+    || ENGLISH_PUT_TASK_IN.test(text)
     || (ENGLISH_CREATE_VERB.test(text) && /\btask\b/iu.test(text));
 }
 
@@ -46,7 +51,7 @@ export function isTaskCreationCommand(input: string): boolean {
  */
 export function extractTaskTitle(input: string): string | undefined {
   const text = preserveCaseNormalize(input);
-  if (!text) return undefined;
+  if (!text || isInstructionalQuestion(text)) return undefined;
   const lines = text.split(/\r?\n+/).map((line) => line.trim()).filter(Boolean);
 
   // A follow-up may create a second item using the previous time range but
@@ -54,7 +59,7 @@ export function extractTaskTitle(input: string): string | undefined {
   // title after the latest imperative over an older title in the first request.
   const latestLine = lines.at(-1) ?? "";
   const latestVerbTitle = latestLine.match(/(?:بذار|بزار|بگذار|ثبت\s+کن|اضافه\s+کن)\s+(.+?)\s*$/iu)
-    ?? latestLine.match(/\b(?:add|put|schedule|place)\s+(.+?)\s*$/iu);
+    ?? latestLine.match(/\b(?:add|put|schedule|place)\s+(?!(?:(?:a|an|the|new)\s+)?task\b)(.+?)\s*$/iu);
   if (latestVerbTitle?.[1]) {
     const rawTitle = latestVerbTitle[1].replace(/^(?:(?:a|an|the|new)\s+)?task\s*[:：-]\s*/iu, "").replace(/^(?:برای|به)\s+/iu, "");
     const title = cleanTitle(rawTitle);
@@ -77,9 +82,9 @@ export function extractTaskTitle(input: string): string | undefined {
   }
 
   const englishTaskPatterns = [
-    /\b(?:create|make|add)\s+(?:(?:me|my|a|an|the|new)\s+){0,3}task\s+for\s+me\s+to\s+(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
-    /\b(?:create|make|add)\s+(?:(?:me|my|a|an|the|new)\s+){0,3}task\s+(?:to|for|about)\s+(?!me\b|myself\b)(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
-    /\btask\s+(?:to|for|about)\s+(?!me\b|myself\b)(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
+    /\bput\s+(?:(?:a|an|new)\s+)?task\s+in\s+(?:for|to)\s+(.+?)(?=\s+(?:tomorrow|today|tonight|on\s+\d|at\s+\d)|$)/iu,
+    /\b(?:create|make|add|set\s+up)\s+(?:(?:me|my|a|an|the|new)\s+){0,3}task\s+for\s+me\s+to\s+(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
+    /\b(?:create|make|add|set\s+up)\s+(?:(?:me|my|a|an|the|new)\s+){0,3}task\s+(?:to|for|about)\s+(?!me\b|myself\b)(.+?)(?=\s+(?:and\s+(?:schedule|put|add)|tomorrow|today|tonight|on\s+\d|at\s+\d|from\s+\d|in\s+the\s+calendar)|$)/iu,
   ];
   for (const pattern of englishTaskPatterns) {
     const match = text.match(pattern);
@@ -90,7 +95,10 @@ export function extractTaskTitle(input: string): string | undefined {
   }
 
   const persianTaskPatterns = [
-    /(?:تسک|وظیفه|کار(?:ها|های)?)(?:\s+جدید)?[^.!؟?]{0,55}?(?:برای|با\s*(?:موضوع|عنوان)|به\s*نام|به\s*اسم|اسم(?:ش)?)\s*(.+)$/iu,
+    /(?:تسک|وظیفه|کار(?:ها|های)?)(?:\s+جدید)?[^.!؟?]{0,45}?برای\s+(.+?)\s+(?:بساز(?:ی|ید|م)?|درست\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?)/iu,
+    /(?:تسک|وظیفه|کار(?:ها|های)?)\s+(.+?)\s+(?:رو|را)\s*(?:بساز(?:ی|ید|م)?|درست\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?)/iu,
+    /(?:یه|یک)\s+(?:تسک|وظیفه|کار)\s+(?:(?:برام|واسم)\s+)?بزن(?:ی|ید)?\s+(?:برای\s+)?(?:(?:امروز|فردا|پس\s*فردا)\s+)?(.+)$/iu,
+    /(?:تسک|وظیفه|کار(?:ها|های)?)(?:\s+جدید)?[^.!؟?]{0,55}?(?:با\s*(?:موضوع|عنوان)|به\s*نام|به\s*اسم|اسم(?:ش)?)\s*(.+)$/iu,
     /(?:تسک|وظیفه|کار(?:ها|های)?)[^.!؟?]{0,45}?(?:بذار|بزار|بگذار|بساز|درست\s+کن|ایجاد\s+کن|ثبت\s+کن|اضافه\s+کن)[^.!؟?]{0,25}?(?:برای|با\s*(?:موضوع|عنوان))\s*(.+)$/iu,
   ];
   for (const line of [...lines].reverse()) {
@@ -106,7 +114,7 @@ export function extractTaskTitle(input: string): string | undefined {
   // When the assistant asked for a title, the latest user line is often just
   // the title (e.g. "طراحی دیجیتال"). Only accept it if an earlier line has
   // an explicit task-creation command and this line is not date/time metadata.
-  const creationIndex = lines.findIndex((line) => PERSIAN_TASK_NOUN.test(line) && PERSIAN_CREATE_VERB.test(line) || ENGLISH_CREATE_VERB.test(line) && /\btask\b/iu.test(line));
+  const creationIndex = lines.findIndex((line) => (PERSIAN_TASK_NOUN.test(line) && PERSIAN_CREATE_VERB.test(line)) || PERSIAN_BAZAN_TASK.test(line) || (ENGLISH_CREATE_VERB.test(line) && /\btask\b/iu.test(line)));
   if (creationIndex >= 0 && creationIndex < lines.length - 1) {
     for (const line of lines.slice(creationIndex + 1).reverse()) {
       const normalized = normalizeDialogueText(line);

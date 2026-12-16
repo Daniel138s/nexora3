@@ -51,7 +51,7 @@ export async function buildPersonalSituation(
     ? prisma.task.count({ where: { AND: [taskScope, extra] } })
     : Promise.resolve(0);
 
-  const [overdueTasks, completedTasksLast7Days, completedTasksPrevious7Days, dueTodayTasks, routines, focusSessions, blocks, externalEvents] = await Promise.all([
+  const [overdueTasks, completedTasksLast7Days, completedTasksPrevious7Days, dueTodayTasks, routines, focusSessions, blocks, externalEvents, recentCompletedTasks] = await Promise.all([
     countTasks({ status: { in: ["todo", "in_progress"] }, dueAt: { lt: now } }),
     countTasks({ status: "done", completedAt: { gte: since7Days, lte: now } }),
     countTasks({ status: "done", completedAt: { gte: since14Days, lt: since7Days } }),
@@ -60,13 +60,13 @@ export async function buildPersonalSituation(
       where: { userId, occurrenceDate: { gte: routineStartDate, lt: routineEndDate } },
       orderBy: { occurrenceDate: "desc" },
       take: 120,
-      select: { status: true },
+      select: { status: true, occurrenceDate: true, routine: { select: { title: true } } },
     }),
     workspaceIds.length > 0 ? prisma.focusSession.findMany({
       where: { userId, workspaceId: { in: workspaceIds }, mode: "focus", status: "completed", startedAt: { gte: since30Days, lte: now } },
       orderBy: { startedAt: "desc" },
       take: 100,
-      select: { startedAt: true, elapsedSeconds: true, qualityRating: true },
+      select: { title: true, startedAt: true, elapsedSeconds: true, qualityRating: true },
     }) : Promise.resolve([]),
     workspaceIds.length > 0 ? prisma.scheduleBlock.findMany({
       where: { userId, status: "planned", startsAt: { lt: dayEnd }, endsAt: { gt: dayStart } },
@@ -83,6 +83,12 @@ export async function buildPersonalSituation(
       take: 80,
       select: { startAt: true, endAt: true },
     }),
+    taskScope ? prisma.task.findMany({
+      where: { AND: [taskScope, { status: "done", completedAt: { gte: since7Days, lte: now } }] },
+      orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+      take: 12,
+      select: { id: true, title: true, completedAt: true },
+    }) : Promise.resolve([]),
   ]);
 
   // Count the union of internal blocks and external calendar events so a
@@ -107,7 +113,7 @@ export async function buildPersonalSituation(
   if (currentInterval) plannedMilliseconds += currentInterval.end - currentInterval.start;
   const plannedMinutesToday = Math.round(plannedMilliseconds / 60_000);
 
-  return deriveSituationSignals({
+  const signals = deriveSituationSignals({
     now,
     overdueTasks,
     completedTasksLast7Days,
@@ -119,4 +125,20 @@ export async function buildPersonalSituation(
     focusSessions,
     timezone,
   });
+  return {
+    ...signals,
+    recentEpisodes: {
+      taskCompletions: recentCompletedTasks.map((task) => ({ id: task.id, title: task.title, completedAt: task.completedAt?.toISOString() ?? null })),
+      routineOccurrences: routines
+        .filter((item) => item.status !== "planned")
+        .slice(0, 12)
+        .map((item) => ({ title: item.routine.title, date: item.occurrenceDate.toISOString(), status: item.status })),
+      focusSessions: focusSessions.slice(0, 10).map((session) => ({
+        title: session.title,
+        startedAt: session.startedAt.toISOString(),
+        elapsedSeconds: session.elapsedSeconds,
+        qualityRating: session.qualityRating,
+      })),
+    },
+  };
 }
