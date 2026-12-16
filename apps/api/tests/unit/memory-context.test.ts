@@ -43,6 +43,18 @@ describe("unified typed memory context", () => {
     expect(grouped.behavioral[1]?.confidence).toBe("medium");
   });
 
+  it("omits optional timestamps when the situation snapshot has no generatedAt value", () => {
+    const records = buildMemoryContext({
+      situation: {
+        metrics: {},
+        signals: [{ id: "signal-1", kind: "pattern", evidence: { window: "morning" } }],
+      },
+    });
+    expect(records).toHaveLength(2);
+    expect(records[0]).not.toHaveProperty("observedAt");
+    expect(records[1]).not.toHaveProperty("observedAt");
+  });
+
   it("bounds the number and serialized size of context records", () => {
     const records = Array.from({ length: 10 }, (_, index) => ({
       type: "personal" as const,

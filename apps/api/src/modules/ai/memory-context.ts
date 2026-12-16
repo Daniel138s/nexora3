@@ -83,7 +83,7 @@ export function buildMemoryContext(input: MemoryContextInput): MemoryContextReco
     records.push({
       type: "episodic",
       source: "recent_activity_aggregate",
-      observedAt: input.situation.generatedAt,
+      ...(input.situation.generatedAt !== undefined ? { observedAt: input.situation.generatedAt } : {}),
       confidence: "medium",
       content: {
         metrics: input.situation.metrics ?? {},
@@ -96,7 +96,7 @@ export function buildMemoryContext(input: MemoryContextInput): MemoryContextReco
         type: "behavioral",
         source: "verified_activity_pattern",
         id: signal.id,
-        observedAt: input.situation.generatedAt,
+        ...(input.situation.generatedAt !== undefined ? { observedAt: input.situation.generatedAt } : {}),
         confidence: signal.confidence ?? "low",
         content: { kind: signal.kind, evidence: signal.evidence },
       });
