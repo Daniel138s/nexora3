@@ -278,9 +278,10 @@ export default function CalendarPage() {
             <button type="button" className="calendar-v20-timeline-toggle" aria-pressed={mode === "timeline"} onClick={() => setMode("timeline")} title={t("خط زمانی", "Timeline")}><Clock3 size={14} /><span>{t("خط زمانی", "Timeline")}</span></button>
           </div>
           <div className="calendar-v20-date-control" aria-label={t("تغییر تاریخ", "Change date")}>
+            <button type="button" className="calendar-v20-today-button" onClick={() => setAnchor(today)}>{t("امروز", "Today")}</button>
             <button type="button" aria-label={t("بازه قبلی", `Previous ${mode}`)} onClick={() => movePeriod(-1)}><ChevronLeft size={17} /></button>
-            <span aria-live="polite">{rangeLabel}</span>
             <button type="button" aria-label={t("بازه بعدی", `Next ${mode}`)} onClick={() => movePeriod(1)}><ChevronRight size={17} /></button>
+            <span aria-live="polite">{rangeLabel}</span>
           </div>
           <Button className="calendar-v20-add-button" onClick={() => setBlockDialog({ open: true, block: null, date: anchor })}><Plus size={15} />{t("افزودن رویداد", "Add Event")}</Button>
         </div>
@@ -490,53 +491,65 @@ export default function CalendarPage() {
           </div>
         </Card>
       ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <div className="min-w-[720px]">
-              <div className="grid grid-cols-7 border-b border-line bg-canvas/70">
-                {Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)).map((date) => (
-                  <div key={date} className="px-1 py-3 text-center text-[10px] font-bold uppercase tracking-wide text-muted sm:px-2 sm:text-xs">
-                    {dateLabel(date, { weekday: "short" })}
-                  </div>
-                ))}
-              </div>
-              <div className="grid grid-cols-7">
-                {monthGridDays.map((day) => {
-                  const items = byDay.get(day) ?? [];
-                  const inMonth = day.slice(0, 7) === monthStart.slice(0, 7);
-                  const isToday = day === today;
-                  return (
-                    <div key={day} className={cn("min-h-28 border-b border-r border-line p-1.5 sm:min-h-36 sm:p-2", !inMonth && "bg-canvas/55", isToday && "bg-brand-50/70")}>
-                      <div className="mb-1.5 flex items-center justify-between gap-1">
-                        <button type="button" aria-label={t(`باز کردن ${dateLabel(day, { day: "numeric", month: "long" })}`, `Open ${day}`)} onClick={() => { setAnchor(day); setMode("day"); }} className={cn("flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold hover:bg-brand-100", isToday && "bg-brand-600 text-white hover:bg-brand-700", !inMonth && !isToday && "text-faint")}>
-                          {dateLabel(day, { day: "numeric" })}
-                        </button>
-                        <button type="button" aria-label={t(`افزودن بازه در ${dateLabel(day, { day: "numeric", month: "long" })}`, `Add block on ${day}`)} onClick={() => setBlockDialog({ open: true, block: null, date: day })} className="rounded-md p-1 text-faint hover:bg-brand-100 hover:text-brand-600"><Plus size={13} /></button>
-                      </div>
-                      <ul className="space-y-1">
-                        {items.slice(0, 2).map((block) => (
-                          <li key={block.id} className="group flex items-start gap-0.5">
-                            <button type="button" onClick={() => { setAnchor(day); setMode("day"); }} className={cn("min-w-0 flex-1 rounded-md border-l-2 px-1.5 py-1 text-left text-[10px] leading-tight hover:brightness-[0.98] sm:text-[11px]", block.status === "completed" ? "border-ok bg-ok-soft" : block.status === "missed" ? "border-bad bg-bad-soft" : "border-brand-500 bg-brand-50")}>
-                              <span className="block truncate font-semibold">{block.title}</span>
-                              <span className="block text-muted">{displayTime(block.startsAt)}</span>
-                            </button>
-                            <div className="block shrink-0"><ActionMenu items={actionItems(block)} label={t(`عملیات برای ${block.title}`, `Actions for ${block.title}`)} /></div>
-                          </li>
-                        ))}
-                        {items.length > 2 && <li><button type="button" onClick={() => { setAnchor(day); setMode("day"); }} className="px-1 text-[10px] font-semibold text-brand-600">+{items.length - 2} more</button></li>}
-                      </ul>
-                    </div>
-                  );
-                })}
+        <Card className="calendar-month-board" aria-label={t("تقویم ماهانه", "Monthly calendar")}>
+          <div className="calendar-month-summary">
+            <div className="calendar-month-summary-title">
+              <span className="calendar-month-summary-icon"><CalendarDays size={19} /></span>
+              <div>
+                <h2>{rangeLabel}</h2>
+                <p>{t("یک نمای روشن و قابل مرور از برنامهٔ ماهت.", "A clear overview of your month at a glance.")}</p>
               </div>
             </div>
+            <div className="calendar-month-summary-stats">
+              <span><i className="is-planned" /><strong>{periodBlocks.filter((block) => block.status === "planned").length}</strong><small>{t("برنامه‌ریزی‌شده", "Planned")}</small></span>
+              <span><i className="is-completed" /><strong>{periodBlocks.filter((block) => block.status === "completed").length}</strong><small>{t("انجام‌شده", "Completed")}</small></span>
+              <span><i className="is-missed" /><strong>{periodBlocks.filter((block) => block.status === "missed").length}</strong><small>{t("ازدست‌رفته", "Missed")}</small></span>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-xs text-muted">
-            <span className="font-medium text-ink">{periodBlocks.length} {t("بازه در این ماه", "blocks this month")}</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-brand-500" /> {t("برنامه‌ریزی‌شده", "Planned")}</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-ok" /> {t("انجام‌شده", "Completed")}</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-bad" /> {t("از دست‌رفته", "Missed")}</span>
+          <div className="calendar-month-weekdays" aria-hidden="true">
+            {Array.from({ length: 7 }, (_, index) => addDays(monthGridStart, index)).map((day) => (
+              <span key={day}>{dateLabel(day, { weekday: "short" })}</span>
+            ))}
           </div>
+          <div className="calendar-month-grid">
+            {monthGridDays.map((day) => {
+              const items = byDay.get(day) ?? [];
+              const inMonth = day.slice(0, 7) === monthStart.slice(0, 7);
+              const isToday = day === today;
+              const isSelected = day === anchor;
+              return (
+                <section key={day} className={cn("calendar-month-cell", !inMonth && "is-outside", isToday && "is-today", isSelected && "is-selected")} aria-label={dateLabel(day, { weekday: "long", month: "long", day: "numeric" })}>
+                  <header className="calendar-month-cell-heading">
+                    <button type="button" aria-label={t(`نمای روز ${dateLabel(day, { day: "numeric", month: "long" })}`, `Open ${day}`)} onClick={() => { setAnchor(day); setMode("day"); }} className="calendar-month-day-button">
+                      <strong>{dateLabel(day, { day: "numeric" })}</strong><span>{dateLabel(day, { weekday: "short" })}</span>
+                    </button>
+                    {items.length > 0 && <span className="calendar-month-day-count">{items.length}</span>}
+                    <button type="button" aria-label={t(`افزودن بازه در ${dateLabel(day, { day: "numeric", month: "long" })}`, `Add block on ${day}`)} onClick={() => setBlockDialog({ open: true, block: null, date: day })} className="calendar-month-add"><Plus size={14} /></button>
+                  </header>
+                  <div className="calendar-month-events">
+                    {items.slice(0, 3).map((block) => (
+                      <div key={block.id} className={`calendar-month-event-row is-${block.status}`}>
+                        <button type="button" className="calendar-month-event" onClick={() => setBlockDialog({ open: true, block, date: day })} title={`${block.title} · ${displayTime(block.startsAt)}`}>
+                          <span className="calendar-month-event-dot" />
+                          <time>{displayTime(block.startsAt)}</time>
+                          <strong>{block.title}</strong>
+                        </button>
+                        <ActionMenu items={actionItems(block)} label={t(`عملیات برای ${block.title}`, `Actions for ${block.title}`)} />
+                      </div>
+                    ))}
+                    {items.length > 3 && <button type="button" className="calendar-month-more" onClick={() => { setAnchor(day); setMode("day"); }}>+{items.length - 3} {t("رویداد دیگر", "more")}</button>}
+                    {items.length === 0 && <button type="button" className="calendar-month-empty" onClick={() => setBlockDialog({ open: true, block: null, date: day })}>{t("+ برنامه‌ریزی", "+ Add a block")}</button>}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+          <footer className="calendar-month-footer">
+            <span className="calendar-month-total"><strong>{periodBlocks.length}</strong> {t("بازه در این ماه", "blocks this month")}</span>
+            <span className="calendar-month-legend"><i className="is-planned" />{t("برنامه‌ریزی‌شده", "Planned")}</span>
+            <span className="calendar-month-legend"><i className="is-completed" />{t("انجام‌شده", "Completed")}</span>
+            <span className="calendar-month-legend"><i className="is-missed" />{t("از دست‌رفته", "Missed")}</span>
+          </footer>
         </Card>
       )}
 

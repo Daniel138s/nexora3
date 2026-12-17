@@ -10,14 +10,12 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
-  ChevronDown,
   Clock3,
   Copy,
   FolderKanban,
   History,
   ListChecks,
   LoaderCircle,
-  MessageSquareText,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -49,7 +47,7 @@ import type { PendingAction, Project, StoredChatMessage } from "@/lib/api/types"
 import { useLanguage } from "@/components/i18n/language-provider";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useWorkspace } from "@/components/workspace/workspace-provider";
-import { todayIn, startOfLocalDay, addDays } from "@/lib/tz";
+import { todayIn, startOfLocalDay, addDays, localDate } from "@/lib/tz";
 import { AssistantMessage } from "@/components/planner/assistant-message";
 import { Dialog, ConfirmDialog } from "@/components/ui/dialog";
 import { Avatar, formatProductDate, ProductBadge, ProgressTrack } from "./shared";
@@ -217,6 +215,7 @@ export function AssistantProductPage() {
   const [pendingQuestion, setPendingQuestion] = useState("");
   const [chatFeedback, setChatFeedback] = useState<{ kind: "info" | "error"; message: string; retryable?: boolean } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState("");
   const [conversationMenuId, setConversationMenuId] = useState<string | null>(null);
   const [renameConversationId, setRenameConversationId] = useState<string | null>(null);
@@ -379,6 +378,12 @@ export function AssistantProductPage() {
     if (!query) return conversations.data ?? [];
     return (conversations.data ?? []).filter((item) => `${item.title} ${item.preview ?? ""}`.toLocaleLowerCase().includes(query));
   }, [conversations.data, historyQuery]);
+  const weekAgo = addDays(today, -7);
+  const conversationGroups = [
+    { key: "today", label: t("امروز", "Today"), items: filteredConversations.filter((item) => localDate(item.lastMessageAt, timezone) === today) },
+    { key: "recent", label: t("۷ روز گذشته", "Last 7 days"), items: filteredConversations.filter((item) => { const day = localDate(item.lastMessageAt, timezone); return day < today && day >= weekAgo; }) },
+    { key: "older", label: t("قدیمی‌تر", "Earlier"), items: filteredConversations.filter((item) => localDate(item.lastMessageAt, timezone) < weekAgo) },
+  ].filter((group) => group.items.length > 0);
 
   async function checkSavedReply(id: string, prompt: string) {
     try {
@@ -602,52 +607,46 @@ export function AssistantProductPage() {
 
   return (
     <div className="product-page assistant-page assistant-page-v14">
-      <header className="assistant-page-header assistant-page-header-v14">
-        <div className="assistant-page-title-group">
-          <span className="assistant-page-title-icon"><Sparkles size={21} /></span>
-          <div>
-            <h1>{t("دستیار هوش مصنوعی", "AI Assistant")}</h1>
-            <p>{t("همکار هوشمند فضای کاری؛ برای فکر کردن، برنامه‌ریزی و پیش‌بردن کارها.", "Your workspace copilot for thinking clearly, planning well and moving work forward.")}</p>
+      <div className={`assistant-product-grid assistant-product-grid-v13 assistant-product-grid-v14 ${contextOpen ? "has-context" : ""}`}>
+        <aside id="assistant-conversation-sidebar" className="assistant-conversation-sidebar" aria-label={t("گفتگوهای قبلی", "Conversation history")}>
+          <div className="assistant-conversation-sidebar-top">
+            <label className="assistant-history-search"><Search size={14} /><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
+            <button type="button" className="assistant-sidebar-new-chat" disabled={busy} onClick={newChat}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</button>
           </div>
-        </div>
-        <div className="assistant-page-actions">
-          <Link href="/agent" className="product-btn"><WandSparkles size={14} />{t("اجرای مأموریت", "Run a mission")}</Link>
-          <div className="assistant-history-wrap" ref={historyWrapRef}>
-            <button type="button" className={`product-btn assistant-history-button ${historyOpen ? "is-open" : ""}`} aria-expanded={historyOpen} aria-controls="assistant-history-popover" disabled={busy} onClick={() => { setHistoryOpen((open) => !open); setConversationMenuId(null); }}>
-              <History size={15} />{t("تاریخچه", "History")}<ChevronDown size={13} />
-            </button>
-            {historyOpen && <div id="assistant-history-popover" className="assistant-history-popover assistant-history-popover-v14" role="dialog" aria-label={t("تاریخچه گفتگوها", "Conversation history")}>
-              <div className="assistant-history-title"><div><strong>{t("گفتگوهای اخیر", "Recent conversations")}</strong><small>{t("گفتگوها در فضای کاری تو ذخیره می‌شوند.", "Your conversations are saved in this workspace.")}</small></div><span>{conversations.data?.length ?? 0}</span></div>
-              <label className="assistant-history-search"><Search size={14} /><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجو در گفتگوها…", "Search conversations…")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
-              <div className="assistant-history-list">
-                {conversations.isPending ? <p className="assistant-history-empty"><LoaderCircle size={15} className="assistant-spin" />{t("در حال بارگذاری…", "Loading conversations…")}</p> : conversations.isError ? <div className="assistant-history-empty"><p>{t("تاریخچه بارگذاری نشد.", "Could not load history.")}</p><button type="button" onClick={() => void conversations.refetch()}>{t("تلاش دوباره", "Try again")}</button></div> : filteredConversations.length ? filteredConversations.map((conversation) => (
-                  <div key={conversation.id} className={`assistant-history-item ${conversation.id === conversationId ? "is-selected" : ""}`}>
-                    <button type="button" className="assistant-history-select" disabled={busy} onClick={() => chooseConversation(conversation.id)}>
-                      <MessageSquareText size={15} />
-                      <span><strong>{conversation.title}</strong><small>{conversation.preview || t("گفتگوی جدید", "New conversation")}</small></span>
+          <div className="assistant-conversation-sidebar-list">
+            {conversations.isPending ? <p className="assistant-history-empty"><LoaderCircle size={15} className="assistant-spin" />{t("در حال بارگذاری…", "Loading conversations…")}</p> : conversations.isError ? <div className="assistant-history-empty"><p>{t("تاریخچه بارگذاری نشد.", "Could not load history.")}</p><button type="button" onClick={() => void conversations.refetch()}>{t("تلاش دوباره", "Try again")}</button></div> : conversationGroups.length ? conversationGroups.map((group) => (
+              <section className="assistant-conversation-group" key={group.key}>
+                <h3>{group.label}</h3>
+                {group.items.map((conversation) => (
+                  <div key={conversation.id} className={`assistant-conversation-row ${conversation.id === conversationId ? "is-selected" : ""}`}>
+                    <button type="button" className="assistant-conversation-row-select" disabled={busy} onClick={() => chooseConversation(conversation.id)}>
+                      <span className="assistant-conversation-row-icon"><Sparkles size={15} /></span>
+                      <span className="assistant-conversation-row-copy"><strong>{conversation.title}</strong><small>{conversation.preview || t("گفتگوی جدید", "New conversation")}</small></span>
                       <time>{formatMessageTime(conversation.lastMessageAt, locale, timezone)}</time>
                     </button>
-                    <div className="assistant-history-item-actions">
-                      <button type="button" className="assistant-history-more" aria-label={t("گزینه‌های گفتگو", "Conversation options")} aria-expanded={conversationMenuId === conversation.id} onClick={() => setConversationMenuId((current) => current === conversation.id ? null : conversation.id)}><MoreHorizontal size={16} /></button>
-                      {conversationMenuId === conversation.id && <div className="assistant-history-row-menu" role="menu">
-                        <button type="button" role="menuitem" onClick={() => openRename(conversation.id, conversation.title)}><Pencil size={13} />{t("تغییر نام", "Rename")}</button>
-                        <button type="button" role="menuitem" onClick={() => { setDialogError(null); setDeleteConversationId(conversation.id); setConversationMenuId(null); setHistoryOpen(false); }}><Trash2 size={13} />{t("حذف گفتگو", "Delete conversation")}</button>
-                      </div>}
-                    </div>
+                    <button type="button" className="assistant-conversation-row-menu-button" aria-label={t("گزینه‌های گفتگو", "Conversation options")} aria-expanded={conversationMenuId === conversation.id} onClick={() => setConversationMenuId((current) => current === conversation.id ? null : conversation.id)}><MoreHorizontal size={15} /></button>
+                    {conversationMenuId === conversation.id && <div className="assistant-history-row-menu" role="menu">
+                      <button type="button" role="menuitem" onClick={() => openRename(conversation.id, conversation.title)}><Pencil size={13} />{t("تغییر نام", "Rename")}</button>
+                      <button type="button" role="menuitem" onClick={() => { setDialogError(null); setDeleteConversationId(conversation.id); setConversationMenuId(null); }}><Trash2 size={13} />{t("حذف گفتگو", "Delete conversation")}</button>
+                    </div>}
                   </div>
-                )) : <p className="assistant-history-empty">{historyQuery ? t("گفتگویی با این عبارت پیدا نشد.", "No conversations match that search.") : t("هنوز گفتگویی ثبت نشده است.", "No conversations yet.")}</p>}
-              </div>
-            </div>}
+                ))}
+              </section>
+            )) : <p className="assistant-history-empty">{historyQuery ? t("گفتگویی با این عبارت پیدا نشد.", "No conversations match that search.") : t("هنوز گفتگویی ثبت نشده است.", "No conversations yet.")}</p>}
           </div>
-          <button type="button" className="product-btn primary" disabled={busy} onClick={newChat}><Plus size={15} />{t("گفتگوی جدید", "New chat")}</button>
-        </div>
-      </header>
-
-      <div className="assistant-product-grid assistant-product-grid-v13 assistant-product-grid-v14">
+          <footer className="assistant-conversation-sidebar-footer"><Sparkles size={14} /><span>{t("دستیار هوشمند فضای کاری تو", "Your workspace copilot")}</span></footer>
+        </aside>
         <section className="assistant-product-chat assistant-product-chat-v13 assistant-product-chat-v14">
           <div className="assistant-product-heading assistant-product-heading-v13 assistant-product-heading-v14">
-            <div className="assistant-conversation-identity"><span className="assistant-conversation-mark"><WandSparkles size={17} /></span><div><h2>{selectedConversation?.title ?? t("گفتگوی جدید", "New conversation")}</h2><p>{t("پاسخ‌ها با زمینه و داده‌های مجاز فضای کاری", "Replies grounded in your available workspace data")}</p></div></div>
-            <div className={`assistant-chat-status assistant-chat-status-v14 ${busy ? "is-busy" : ""}`}><span />{busy ? t("در حال پاسخ‌گویی", "Working") : t("آماده پاسخ‌گویی", "Ready")}</div>
+            <div className="assistant-conversation-identity"><span className="assistant-conversation-mark"><Sparkles size={19} /></span><div><h1>NEXORA AI Assistant</h1><p>{t("دستیار شخصی تو برای برنامه‌ریزی و پیش‌بردن کارها.", "Your personal productivity partner.")}</p></div></div>
+            <div className="assistant-chat-toolbar">
+              <Link href="/agent" className="assistant-chat-icon-tool" aria-label={t("اجرای مأموریت", "Run a mission")} title={t("اجرای مأموریت", "Run a mission")}><WandSparkles size={16} /></Link>
+              <div className="assistant-history-wrap" ref={historyWrapRef}>
+                <button type="button" className={`assistant-chat-icon-tool assistant-history-button ${historyOpen ? "is-open" : ""}`} aria-label={t("تاریخچه", "History")} title={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={busy} onClick={() => { setHistoryOpen((open) => !open); setConversationMenuId(null); document.getElementById("assistant-conversation-sidebar")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }}><History size={16} /></button>
+              </div>
+              <button type="button" className={`assistant-chat-icon-tool assistant-context-toggle ${contextOpen ? "is-active" : ""}`} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} aria-expanded={contextOpen} onClick={() => setContextOpen((open) => !open)}><FolderKanban size={16} /></button>
+              <div className={`assistant-chat-status assistant-chat-status-v14 ${busy ? "is-busy" : ""}`}><span />{busy ? t("در حال پاسخ‌گویی", "Working") : t("آماده پاسخ‌گویی", "Ready")}</div>
+            </div>
           </div>
 
           <div className="assistant-product-messages assistant-product-messages-v13 assistant-product-messages-v14" role="log" aria-live="polite" aria-relevant="additions text">
@@ -707,7 +706,7 @@ export function AssistantProductPage() {
           </div>
         </section>
 
-        <aside className="assistant-context-panel assistant-context-panel-v13 assistant-context-panel-v14">
+        {contextOpen && <aside className="assistant-context-panel assistant-context-panel-v13 assistant-context-panel-v14">
           <section className="assistant-context-hero assistant-context-hero-v14">
             <div className="assistant-context-hero-heading"><span><WandSparkles size={18} /></span><div><strong>{t("منابع فضای کاری", "Workspace sources")}</strong><small>{t("وضعیت دسترسی فرانت‌اند به داده‌ها", "Live connection status from this workspace")}</small></div></div>
             <div className="assistant-context-sources assistant-context-sources-v14">{contextSources.map((source) => <span key={source.key} className={`assistant-source-chip is-${source.state}`}><i />{source.label}<small>{source.state === "ready" ? t("متصل", "Ready") : source.state === "checking" ? t("بررسی…", "Checking") : source.state === "not-connected" ? t("وصل نیست", "Not linked") : source.state === "needs-attention" ? t("اتصال مجدد", "Reconnect") : t("ناموفق", "Offline")}</small></span>)}</div>
@@ -737,7 +736,7 @@ export function AssistantProductPage() {
               <button type="button" disabled={busy} onClick={() => { setMessage(t("یک گزارش کوتاه از وضعیت کارها و روند پیشرفتم تهیه کن.", "Give me a concise overview of my work and recent progress.")); composerRef.current?.focus(); }}><span><Users size={16} /></span><strong>{t("نمای کلی کارها", "Work overview")}</strong><small>{t("خلاصه وضعیت فضای کاری", "Get a workspace overview")}</small></button>
             </div>
           </section>
-        </aside>
+        </aside>}
       </div>
 
       <Dialog open={Boolean(renameConversationId)} onClose={() => { setRenameConversationId(null); setDialogError(null); }} title={t("تغییر نام گفتگو", "Rename conversation")} description={t("یک عنوان کوتاه و قابل تشخیص انتخاب کن.", "Choose a short, recognizable title.")} size="sm" footer={<><button type="button" className="product-btn" onClick={() => { setRenameConversationId(null); setDialogError(null); }}>{t("انصراف", "Cancel")}</button><button type="submit" form="assistant-rename-form" className="product-btn primary" disabled={!renameTitle.trim() || renameConversation.isPending}>{renameConversation.isPending ? t("در حال ذخیره…", "Saving…") : t("ذخیره عنوان", "Save title")}</button></>}>

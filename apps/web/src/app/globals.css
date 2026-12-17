@@ -2,13 +2,13 @@
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
 @theme {
-  --color-brand-50: #f0efff;
-  --color-brand-100: #e7e5ff;
-  --color-brand-200: #d3d0ff;
-  --color-brand-300: #b7b2ff;
-  --color-brand-500: #7770ff;
-  --color-brand-600: #625cf5;
-  --color-brand-700: #514be2;
+  --color-brand-50: #f4f2ff;
+  --color-brand-100: #ece9ff;
+  --color-brand-200: #d8d2ff;
+  --color-brand-300: #bdb4ff;
+  --color-brand-500: #7165dc;
+  --color-brand-600: #6256c9;
+  --color-brand-700: #5146ad;
   --color-canvas: var(--nexora-canvas);
   --color-line: var(--nexora-line);
   --color-ink: var(--nexora-ink);
@@ -29,32 +29,32 @@
 
 :root {
   color-scheme: light;
-  --sidebar-width: 240px;
-  --nexora-canvas: #f8f7f4;
+  --sidebar-width: 224px;
+  --nexora-canvas: #f7f7f9;
   --nexora-surface: #ffffff;
-  --nexora-surface-soft: #f1efea;
+  --nexora-surface-soft: #f5f5f8;
   --nexora-surface-glass: rgba(255, 255, 255, .92);
-  --nexora-ink: #1a1815;
-  --nexora-muted: #6f6a60;
-  --nexora-faint: #a09a8e;
-  --nexora-line: #e8e4db;
-  --nexora-topbar: rgba(255, 255, 255, .88);
-  --nexora-sidebar: #14120f;
-  --nexora-card-shadow: 0 1px 2px rgba(22, 25, 43, .025), 0 10px 28px rgba(22, 25, 43, .035);
+  --nexora-ink: #22232a;
+  --nexora-muted: #70737f;
+  --nexora-faint: #a3a5af;
+  --nexora-line: #e8e9ef;
+  --nexora-topbar: rgba(255, 255, 255, .92);
+  --nexora-sidebar: #ffffff;
+  --nexora-card-shadow: 0 2px 8px rgba(26, 29, 43, .035), 0 14px 38px rgba(26, 29, 43, .025);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --nexora-canvas: #0e0d0b;
-  --nexora-surface: #16140f;
-  --nexora-surface-soft: #201d17;
+  --nexora-canvas: #121319;
+  --nexora-surface: #191a22;
+  --nexora-surface-soft: #22232d;
   --nexora-surface-glass: rgba(23, 27, 40, .94);
-  --nexora-ink: #f3efe6;
-  --nexora-muted: #aaa391;
-  --nexora-faint: #7d776a;
-  --nexora-line: rgba(224, 229, 243, .10);
-  --nexora-topbar: rgba(20, 24, 36, .90);
-  --nexora-sidebar: #0a0908;
+  --nexora-ink: #f4f3f8;
+  --nexora-muted: #aaaab6;
+  --nexora-faint: #777987;
+  --nexora-line: rgba(233, 233, 244, .10);
+  --nexora-topbar: rgba(25, 26, 34, .92);
+  --nexora-sidebar: #171820;
   --nexora-card-shadow: 0 10px 30px rgba(0, 0, 0, .16);
 }
 
@@ -70,8 +70,8 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-::selection { color: #fff; background: #96753f; }
-:focus-visible { outline: 2px solid #a88652; outline-offset: 3px; }
+::selection { color: #fff; background: #6256c9; }
+:focus-visible { outline: 2px solid #7165dc; outline-offset: 3px; }
 button, input, textarea, select { font: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
 
@@ -148,7 +148,7 @@ button { -webkit-tap-highlight-color: transparent; }
   background: var(--nexora-surface);
 }
 .form-control::placeholder { color: var(--nexora-faint); }
-.form-control:focus { border-color: #8c80ed; box-shadow: 0 0 0 3px rgba(168, 134, 82, .12); outline: none; }
+.form-control:focus { border-color: #7165dc; box-shadow: 0 0 0 3px rgba(113, 101, 220, .12); outline: none; }
 .page-eyebrow { color: var(--color-brand-700); }
 .page-heading { color: var(--nexora-ink); text-wrap: balance; }
 .page-subtitle { color: var(--nexora-muted); max-width: 68ch; line-height: 1.75; }
@@ -730,7 +730,7 @@ input, textarea, select { transition: border-color 150ms ease, box-shadow 150ms 
 
 .calendar-date-label { font-variant-numeric: tabular-nums; }
 .overview-page a:focus-visible,
-.overview-page button:focus-visible { outline: 2px solid #a88652; outline-offset: 3px; }
+.overview-page button:focus-visible { outline: 2px solid #7165dc; outline-offset: 3px; }
 @media (max-width: 640px) {
   .overview-page { gap: 1.25rem; }
   .overview-page > header { align-items: flex-start; }
@@ -746,7 +746,7 @@ input, textarea, select { transition: border-color 150ms ease, box-shadow 150ms 
 .quick-add-form:focus-within { background: var(--nexora-surface); }
 .goal-card, .project-card { transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease; }
 .goal-card-link:hover .goal-card, .project-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--nexora-line) 55%, #a88652); box-shadow: 0 12px 32px rgba(31, 35, 58, .075); }
-.goal-card-link:focus-visible { outline: 2px solid #a88652; outline-offset: 4px; }
+.goal-card-link:focus-visible { outline: 2px solid #7165dc; outline-offset: 4px; }
 .empty-state > span { font-size: 22px; line-height: 1; font-weight: 500; }
 .assistant-brief-summary { box-shadow: var(--nexora-card-shadow); }
 .assistant-priority-row, .assistant-insight-row { transition: background 150ms ease; }
@@ -771,9 +771,9 @@ input, textarea, select { transition: border-color 150ms ease, box-shadow 150ms 
   --nexora-surface: #ffffff;
   --nexora-surface-soft: #f7f7fb;
   --nexora-ink: #171b2a;
-  --nexora-muted: #6f6a60;
+  --nexora-muted: #70737f;
   --nexora-faint: #9299aa;
-  --nexora-line: #e8e4db;
+  --nexora-line: #e8e9ef;
   --nexora-sidebar: #111521;
   --nexora-topbar: rgba(250, 250, 252, .88);
   --color-brand-500: #a88652;
@@ -976,17 +976,17 @@ input, textarea, select { transition: border-color 150ms ease, box-shadow 150ms 
 /* NEXORA unified workspace redesign — Motion-inspired, not a clone            */
 /* -------------------------------------------------------------------------- */
 :root {
-  --nexora-canvas: #f8f7f4;
+  --nexora-canvas: #f7f7f9;
   --nexora-surface: #ffffff;
-  --nexora-surface-soft: #f1efea;
+  --nexora-surface-soft: #f5f5f8;
   --nexora-surface-glass: rgba(255, 255, 255, .92);
-  --nexora-ink: #1a1815;
-  --nexora-muted: #6f6a60;
-  --nexora-faint: #a09a8e;
-  --nexora-line: #e8e4db;
-  --nexora-topbar: rgba(255, 255, 255, .88);
-  --nexora-sidebar: #14120f;
-  --nexora-card-shadow: 0 1px 2px rgba(22, 25, 43, .025), 0 10px 28px rgba(22, 25, 43, .035);
+  --nexora-ink: #22232a;
+  --nexora-muted: #70737f;
+  --nexora-faint: #a3a5af;
+  --nexora-line: #e8e9ef;
+  --nexora-topbar: rgba(255, 255, 255, .92);
+  --nexora-sidebar: #ffffff;
+  --nexora-card-shadow: 0 2px 8px rgba(26, 29, 43, .035), 0 14px 38px rgba(26, 29, 43, .025);
   --nexora-radius-card: 20px;
   --nexora-radius-control: 12px;
   --nexora-accent: #6b5ce7;
@@ -994,16 +994,16 @@ input, textarea, select { transition: border-color 150ms ease, box-shadow 150ms 
   --nexora-focus: rgba(107, 92, 231, .17);
 }
 :root[data-theme="dark"] {
-  --nexora-canvas: #0e0d0b;
-  --nexora-surface: #16140f;
-  --nexora-surface-soft: #201d17;
+  --nexora-canvas: #121319;
+  --nexora-surface: #191a22;
+  --nexora-surface-soft: #22232d;
   --nexora-surface-glass: rgba(23, 27, 40, .94);
-  --nexora-ink: #f3efe6;
-  --nexora-muted: #aaa391;
-  --nexora-faint: #7d776a;
-  --nexora-line: rgba(224, 229, 243, .10);
-  --nexora-topbar: rgba(20, 24, 36, .90);
-  --nexora-sidebar: #0a0908;
+  --nexora-ink: #f4f3f8;
+  --nexora-muted: #aaaab6;
+  --nexora-faint: #777987;
+  --nexora-line: rgba(233, 233, 244, .10);
+  --nexora-topbar: rgba(25, 26, 34, .92);
+  --nexora-sidebar: #171820;
   --nexora-card-shadow: 0 10px 30px rgba(0, 0, 0, .16);
   --nexora-accent: #a69bff;
   --nexora-accent-strong: #bcb4ff;

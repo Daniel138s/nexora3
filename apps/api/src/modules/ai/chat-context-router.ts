@@ -16,7 +16,9 @@ const ANALYTICS_CUE = /(?:\banalytics\b|\bteam capacity\b|\bcapacity.{0,15}team\
 const DOCUMENT_CUE = /(?:\bdocument(?:s)?\b|\bdocs?\b|\bwiki\b|\bnotes?\b|اسناد|سند(?:ها|های|م)?|مستند(?:ات)?|ویکی|یادداشت(?:ها|های|م)?)/iu;
 const MEMBER_CUE = /(?:\bteam members?\b|\bmembers?\b|\bteammates?\b|\bassign(?:ed)?\b|\bassign to\b|\bowner\b|\bwho is on the team\b|اعضا|اعضای تیم|عضو(?:ان|های)?(?:\s+تیم)?|هم‌تیمی|همکار|تخصیص|مسئول|واگذار|بده به)/iu;
 const ROUTINE_CUE = /(?:\broutin(?:e|es)\b|\bhabits?\b|عادت(?:ها|های|م)?|روتین(?:ها|های|م)?)/iu;
-const CALENDAR_CUE = /(?:\bcalendar\b|\bschedule\b|\bmeetings?\b|\bevents?\b|تقویم|رویداد|برنامه امروز|برنامه هفتگی|جلسه|زمان‌بندی|زمان بندی|زمان\s*(?:مطالعه|کار|تمرکز|ورزش|استراحت)|وقت\s*(?:مطالعه|کار|تمرکز|ورزش|استراحت)|بازه\s*(?:مطالعه|کار|تمرکز|ورزش|استراحت))/iu;
+const CLASS_SCHEDULE_CUE = /(?:\bclasses?\b|\blessons?\b|کلاس(?:‌ها|ها)?|درس(?:ها|های)?)/iu;
+const PERSONAL_CLASS_QUERY_CUE = /(?:دارم|دارن|کلاس.{0,12}(?:من|م)|درس.{0,12}(?:من|م))/iu;
+const CALENDAR_CUE = /(?:\bcalendar\b|\bschedule\b|\bmeetings?\b|\bevents?\b|\bclasses?\b|\blessons?\b|کلاس(?:‌ها|ها)?|درس(?:ها|های)?|تقویم|رویداد|برنامه امروز|برنامه هفتگی|جلسه|زمان‌بندی|زمان بندی|زمان\s*(?:مطالعه|کار|تمرکز|ورزش|استراحت)|وقت\s*(?:مطالعه|کار|تمرکز|ورزش|استراحت)|بازه\s*(?:مطالعه|کار|تمرکز|ورزش|استراحت))/iu;
 const PERSONAL_ACTIVITY_CUE = /(?:\b(?:study|studying|reading|workout|exercise|focus|break|deep work|personal time|work block|work session|breakfast|lunch|dinner|meal|snack)\b|کار عمیق|مطالعه|درس خواندن|کتاب.?خوانی|ورزش|تمرکز|استراحت|زمان شخصی|زمان کار|وقت کار|ناهار|صبحانه|شام|میان.?وعده|وعده\s*غذایی)/iu;
 const PROJECT_TIMELINE_CUE = /(?:\bgantt\b|\btimeline\b|\bmilestones?\b|project delivery|project delivery date|delivery date|project deadline|deadline.{0,20}project|when.{0,20}project.{0,20}(?:finish|complete|end|deliver)|project.{0,20}(?:finish|completion|delivery) date|نمودار گانت|گانت|تایم‌لاین|تایم لاین|مایلستون|نقطه عطف|تحویل پروژه|تاریخ.{0,20}تحویل.{0,15}پروژه|پروژه.{0,100}(?:کی|چه زمانی).{0,25}(?:تمام|تموم|تکمیل|تحویل)|(?:کی|چه زمانی).{0,40}پروژه.{0,35}(?:تمام|تموم|تکمیل|تحویل)|پیش.?بینی.{0,30}پروژه|زمان اتمام پروژه)/iu;
 const RECURRENCE_CUE = /(?:\brecurr(?:ing|ence)?\b|\brepeat(?:ed|ing)?\b|every day|every night|every week|every month|daily|all (?:of )?this week|روزانه|هر\s*(?:روز|شب)|شب\s*ها|هفتگی|ماهانه|کل\s*این\s*هفته|(?:همه|تمام)\s*(?:روزهای\s*)?این\s*هفته|برای\s*(?:همه|کل)\s*این\s*هفته|این\s*هفته\s*هر\s*(?:روز|شب)|تکرار(?:ی| شود| کن| شونده)?)/iu;
@@ -37,7 +39,7 @@ const PERSIAN_PLANNING_CUE = /(?:برنامه.{0,35}(?:می ?خواهم|می ?خ
 // A status mention such as "show my overdue tasks" is read-only. Only explicit
 // recovery/replanning language should expose the rescheduler.
 const RESCHEDULE_CUE = /(?:\b(?:reschedule|replan|re.?schedule|catch up on|help me catch up|rebuild my schedule|rework my plan|lighten.{0,20}(?:plan|schedule|day)|make.{0,25}(?:plan|schedule|day).{0,15}lighter|move.{0,25}(?:work|task).{0,20}to tomorrow)\b|برنامه.{0,30}(?:سبک.?تر|متعادل|فشار.{0,10}کمتر)|(?:سبک.?تر|متعادل).{0,25}(?:برنامه|روز)|\b(?:help me )?catch up on (?:everything )?i missed\b|\bmove my overdue tasks? to tomorrow\b|\b(?:adjust|rework|rebuild|reset|arrange).{0,40}(?:unfinished|overdue|missed|remaining|couldn.t finish|falling behind|tasks?)\b|\bbuild a new plan.{0,30}missed\b|برنامه.{0,40}(?:کارهای? مونده|کارهای? انجام.?نشده).{0,30}(?:اصلاح|دوباره|از نو|تازه|بچین)|(?:کمکم کن|کمک کن).{0,25}عقب.?افتادگی.{0,20}جبران|عقب.?افتادگی.{0,20}کارام?.{0,20}جبران|تسک[\s\u200c]*(?:های?)?[\s\u200c]*عقب[\s\u200c]*مونده.{0,35}(?:فردا|برنامه.?ریزی|زمان.?بندی)|برنامه.?ریزی.{0,35}تسک[\s\u200c]*(?:های?)?[\s\u200c]*عقب.?مونده|زمان.?بندی.{0,30}تسک[\s\u200c]*(?:های?)?[\s\u200c]*عقب.?مونده.{0,20}بازسازی|برنامه.{0,30}(?:عقب.?افتاده|عقب.?مونده).{0,25}(?:از نو|دوباره|اصلاح|تنظیم)|کارهای? انجام.?نشده.{0,25}(?:برنامه تازه|برنامه.?ریزی کن|بچین)|کارهایی که نرسیدم.{0,30}بچین|\b(?:missed|overdue|unfinished) tasks?\b.{0,35}\b(?:reschedule|replan|catch up|rework)\b|عقب(?: افتاد(?:م|ه)?|ماند(?:م|ه)?).{0,25}(?:دوباره|مجدد|اصلاح|بچین|برنامه.?ریزی)|(?:دوباره|مجدد|اصلاح).{0,25}(?:برنامه|زمان.?بندی).{0,25}(?:کار|تسک|عقب)|کارهای? انجام.?نشده.{0,25}(?:دوباره|مجدد|برنامه.?ریزی|زمان.?بندی)|تسک(?:های)? عقب.?افتاده.{0,25}(?:دوباره|مجدد|برنامه.?ریزی|زمان.?بندی)|جبران عقب.?افتادگی|از برنامه عقب.{0,25}(?:بچین|اصلاح|دوباره|مجدد))/iu;
-const SCHEDULE_CUE = /(?:\bplan my (?:week|day|next week|next (?:seven|7) days)\b|\bweekly schedule\b|\bdaily schedule\b|\btime.?block(?:ing)?\b|\bschedule\b|تقویم|برنامه.{0,15}(?:امروز|فردا|روز|هفته|ماه)|برای.{0,15}(?:هفته|روز|فردا).{0,20}برنامه.?ریزی|برای این هفته.{0,20}برنامه|برنامه هفتگی|برنامه امروز|برنامه فردا|برنامه روزانه|برنامه این هفته|زمان.?بندی|ساعت های? آزاد|زمان آزاد)/iu;
+const SCHEDULE_CUE = /(?:\bplan my (?:week|day|next week|upcoming week|next (?:seven|7) days)\b|\bweekly schedule\b|\bdaily schedule\b|\btime.?block(?:ing)?\b|\bschedule\b|تقویم|برنامه.{0,15}(?:امروز|فردا|روز|هفته|ماه)|برای.{0,15}(?:هفته|روز|فردا).{0,20}برنامه.?ریزی|برای این هفته.{0,20}برنامه|برنامه هفتگی|برنامه امروز|برنامه فردا|برنامه روزانه|برنامه این هفته|زمان.?بندی|ساعت های? آزاد|زمان آزاد)/iu;
 const SCHEDULE_PROPOSAL_CUE = /(?:\b(?:plan|schedule|organize|adjust|rework|rebuild|optimize|build|create|make)\b.{0,40}\b(?:my|our|week|day|schedule|tasks?|workload|next|today|tomorrow)\b|\b(?:want|need)\b.{0,20}\b(?:a |my |our )?(?:weekly|daily) schedule\b|\b(?:create|build|make|plan)\b.{0,25}\b(?:weekly|daily) schedule\b|برنامه.{0,35}(?:بچین|تنظیم کن|تنظیم|بساز|برنامه.?ریزی کن|می.?خواهم|میخوام)|تنظیم.{0,20}برنامه|برای.{0,15}(?:هفته|روز|فردا).{0,20}برنامه.?ریزی|جبران عقب.?افتادگی)/iu;
 // Colloquial Persian often uses inflected verbs such as بسازی؟، بزار and بذارم.
 // A bare existing-task reference such as «این تسک رو توی تقویم بزار» is not creation.
@@ -48,6 +50,7 @@ const CREATE_TASK_CUE = /(?:\b(?:create|make|add|set\s+up)\s+(?:(?:me|my|a|an|th
 const GENERIC_TASK_CREATE_CUE = /(?:\b(?:create|make|add)\s+(?:me\s+)?(?:a\s+)?task\b|(?:یه|یک)\s+کار\s+(?:(?:برام|واسم|برای\s+من)\s+)?(?:جدید\s+)?(?:بساز(?:ی|ید)?|درست\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?))/iu;
 const CALENDAR_WRITE_CUE = /(?:\b(?:breakfast|lunch|dinner|meal|snack)\b.{0,45}\b(?:schedule|add|put|book|every|daily)\b|\b(?:schedule|add|put|book)\b.{0,45}\b(?:breakfast|lunch|dinner|meal|snack)\b|(?:ناهار|صبحانه|شام|میان.?وعده|وعده\s*غذایی)[^.!؟?]{0,45}(?:بذار|بزار|بگذار(?:ید)?|قرار بده(?:ید)?|ثبت کن|اضافه کن)|\b(?:schedule|block|put|add)\b.{0,40}\b(?:study|studying|reading|workout|exercise|focus|break|deep work)\b|\b(?:study|studying|reading|workout|exercise|focus|break|deep work)\b.{0,40}\b(?:at|from|tomorrow|today)\b|\b(?:put|add|place|move|block)\b.{0,55}\b(?:on|in|to)\s+(?:(?:the|my)\s+)?calendar\b|\b(?:calendar|schedule)\b.{0,45}\b(?:put|add|place|move|block)\b|\bschedule\b.{0,45}\b(?:task|event|meeting|focus)\b|\b(?:create|add|make|book)\s+(?:(?:a|an|the|new|team|project|client)\s+){0,3}(?:meeting|event|appointment)\b|\bput\s+(?:(?:a|an|the)\s+)?(?:study|reading|workout|exercise|focus|break)\s+(?:session|block).{0,35}calendar\b|(?:توی|داخل|به|در)\s*(?:تقویم|برنامه).{0,35}(?:بذار|بزار|بگذار(?:ید)?|قرار بده(?:ید)?|بنداز|ثبت کن|اضافه کن)|(?:بذار|بزار|بگذار(?:ید)?|قرار بده(?:ید)?|بنداز|ثبت کن|اضافه کن).{0,35}(?:تقویم|برنامه)|(?:جلسه|رویداد|قرار).{0,45}(?:بساز|درست کن|ثبت کن|ایجاد کن|اضافه کن|بذار|بزار|بگذار(?:ید)?)|(?:بساز|درست کن|ثبت کن|ایجاد کن|اضافه کن).{0,35}(?:جلسه|رویداد|قرار)|(?:زمان.?بندی|برنامه ?ریزی).{0,35}(?:تسک|وظیفه|کار)|(?:تسک|وظیفه|کار).{0,35}(?:زمان.?بندی|برنامه ?ریزی)|(?:زمان|وقت|بازه).{0,35}(?:مطالعه|کار|تمرکز|ورزش|استراحت).{0,25}(?:بذار|بزار|بگذار(?:ید)?|قرار بده(?:ید)?|ثبت کن|اضافه کن)|(?:مطالعه|کار|تمرکز|ورزش|استراحت).{0,35}(?:از\s*)?(?:ساعت|زمان).{0,25}(?:بذار|بزار|بگذار(?:ید)?|قرار بده(?:ید)?|ثبت کن|اضافه کن)|(?:بذار|بزار|بگذار(?:ید)?|قرار بده(?:ید)?).{0,35}(?:زمان|وقت|بازه)\s*(?:مطالعه|کار|تمرکز|ورزش|استراحت)|(?:امروز|فردا).{0,35}(?:مطالعه|کار|تمرکز|ورزش|استراحت).{0,20}(?:بذار|بزار|بگذار(?:ید)?|قرار بده(?:ید)?|ثبت کن|اضافه کن)|(?:تسک|وظیفه|کار)[^.!؟?]{0,40}(?:بذار|بزار|بگذار|بساز|درست کن|ثبت کن)[^.!؟?]{0,40}(?:مطالعه|ورزش|تمرکز|استراحت|کار عمیق))/iu;
 const CALENDAR_BLOCK_MOVE_CUE = /(?:\b(?:move|reschedule|shift|change|update)\b.{0,55}\b(?:calendar|event|block|it|this|that)\b|\b(?:move|reschedule|shift)\s+(?:it|this|that)\b|از\s*(?:توی\s*)?تقویم.{0,45}(?:حذف|پاک|بردار|لغو).{0,35}(?:بذار|بزار|بگذار|منتقل|جابه)|(?:منتقل کن|جابه.?جا کن|ببرش?|تغییر بده|ویرایش کن).{0,45}(?:تقویم|فردا|پس\s*فردا|رویداد|قرار|20\d{2}-\d{2}-\d{2})|(?:بذار|بزار|بگذار)(?:ش|ش\s*رو|شون).{0,15}(?:برای|به)\s*(?:پس\s*فردا|فردا|امروز|20\d{2}-\d{2}-\d{2})|(?:برای|به)\s*(?:پس\s*فردا|فردا|امروز|20\d{2}-\d{2}-\d{2}).{0,12}(?:بذار|بزار|بگذار)(?:ش|ش\s*رو|شون))/iu;
+const CALENDAR_BLOCK_TITLE_UPDATE_CUE = /(?:\b(?:rename|retitle)\b.{0,65}\b(?:calendar\s+)?(?:event|class|lesson|block|it|this|that)\b|\b(?:change|update)\b.{0,30}\b(?:the\s+)?(?:title|name)\b.{0,50}\b(?:calendar|event|class|lesson|block|it|this|that)\b|\b(?:event|class|lesson|calendar\s+block)\b.{0,35}\b(?:title|name)\b.{0,30}\b(?:to|as)\b|(?:عنوان|اسم)\s*(?:رویداد|جلسه|کلاس|برنامه|بلوک|این|آن|اون).{0,45}(?:تغییر|عوض|اصلاح)|(?:تغییر|عوض|اصلاح)\s*(?:عنوان|اسم).{0,45}(?:رویداد|جلسه|کلاس|برنامه|بلوک|این|آن|اون))/iu;
 const CALENDAR_BLOCK_DELETE_CUE = /(?:\b(?:delete|remove|cancel)\b.{0,45}\b(?:from|off)\s+(?:the|my)\s+calendar\b|\b(?:delete|remove|cancel)\s+(?:it|this|that)\b.{0,35}\bcalendar\b|از\s*(?:توی\s*)?تقویم.{0,35}(?:حذف|پاک|بردار|لغو)|(?:رویداد|برنامه|بلوک).{0,35}(?:از\s*)?تقویم.{0,25}(?:حذف|پاک|بردار))/iu;
 
 const EXACT_CALENDAR_TIME_CUE = /(?:\b(?:at|from)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b|ساعت\s*\d{1,2}(?::\d{2})?|\d{1,2}\s*(?:تا|الی|-)\s*\d{1,2}(?::\d{2})?)/iu;
@@ -168,7 +171,7 @@ function semanticToolNames(intent: ChatContextIntent, text: string): string[] {
   const personal = MY_WORK_CUE.test(text) || PERSONAL_ACTIVITY_CUE.test(text);
   const exactTime = EXACT_CALENDAR_TIME_CUE.test(text) || EXACT_CALENDAR_RANGE_CUE.test(text);
   const existingTaskCalendarAttachment = domains.has("calendar") && /(?:\b(?:this|that|existing|same|the)\s+task\b|(?:این|همین|اون|آن)\s+تسک)/iu.test(text);
-  const calendarMove = CALENDAR_BLOCK_MOVE_CUE.test(text) && (!TASK_CUE.test(text) || CALENDAR_CUE.test(text));
+  const calendarMove = (CALENDAR_BLOCK_MOVE_CUE.test(text) || CALENDAR_BLOCK_TITLE_UPDATE_CUE.test(text)) && (!TASK_CUE.test(text) || CALENDAR_CUE.test(text));
   const calendarDelete = CALENDAR_BLOCK_DELETE_CUE.test(text) && !calendarMove;
   const recurringPersonalScheduleRequest = RECURRENCE_CUE.test(text) && PERSONAL_ACTIVITY_CUE.test(text)
     && (CALENDAR_WRITE_CUE.test(text) || SCHEDULE_CUE.test(text));
@@ -246,6 +249,9 @@ function mergeSemanticTools(names: string[], intent: ChatContextIntent, text: st
 
 function classifyStandalone(message: ChatMessage): ChatContextIntent {
   if (isInstructionalQuestion(message.content)) return "general_assistance";
+  if (CALENDAR_BLOCK_TITLE_UPDATE_CUE.test(message.content)) return "workspace_change";
+  if (SCHEDULE_PROPOSAL_CUE.test(message.content) && SCHEDULE_CUE.test(message.content)
+    && !CALENDAR_WRITE_CUE.test(message.content) && !CREATE_TASK_CUE.test(message.content)) return "planning";
   if (isRecommendationRequest(message.content)) return "workspace_insight";
   if (RESCHEDULE_CUE.test(message.content) && TASK_CUE.test(message.content)
     && !/(?:help me catch up|catch up on|rebuild.{0,20}schedule)/iu.test(message.content)) return "workspace_change";
@@ -261,6 +267,7 @@ function classifyStandalone(message: ChatMessage): ChatContextIntent {
     CALENDAR_CUE.test(normalized) || CALENDAR_WRITE_CUE.test(normalized) || FOCUS_CUE.test(normalized);
   if (GOAL_PLAN_CUE.test(normalized)) return "planning";
   if (CALENDAR_WRITE_CUE.test(normalized)) return "workspace_change";
+  if (CLASS_SCHEDULE_CUE.test(normalized) && (MY_WORK_CUE.test(normalized) || PERSONAL_CLASS_QUERY_CUE.test(normalized))) return "workspace_insight";
   if (GOAL_INTELLIGENCE_CUE.test(normalized) || PROJECT_TIMELINE_CUE.test(normalized) || ANALYTICS_CUE.test(normalized)) return "workspace_insight";
   if (PERSIAN_PLANNING_CUE.test(normalized)) return "planning";
   if (namesWorkspaceData && (EXPLICIT_CHANGE_COMMAND.test(normalized) || PERSIAN_CHANGE_COMMAND.test(normalized) || CREATE_TASK_CUE.test(normalized))) {
@@ -286,15 +293,20 @@ export function resolveChatContextIntent(messages: ChatMessage[], frame: Dialogu
   if (isRecommendationRequest(latest)) return "workspace_insight";
   if (RESCHEDULE_CUE.test(latest) && TASK_CUE.test(latest)
     && !/(?:help me catch up|catch up on|rebuild.{0,20}schedule)/iu.test(latest)) return "workspace_change";
+  if (CALENDAR_BLOCK_TITLE_UPDATE_CUE.test(latest)) return "workspace_change";
+  if (SCHEDULE_PROPOSAL_CUE.test(latest) && SCHEDULE_CUE.test(latest)
+    && !CALENDAR_WRITE_CUE.test(latest) && !CREATE_TASK_CUE.test(latest)) return "planning";
   if (frame.intentHint !== "follow_up" && frame.intentHint !== "general_assistance") {
     return frame.intentHint;
   }
   const normalized = normalizeDialogueText(latest);
+  if (CLASS_SCHEDULE_CUE.test(normalized) && (MY_WORK_CUE.test(normalized) || PERSONAL_CLASS_QUERY_CUE.test(normalized))) return "workspace_insight";
   const latestSemanticRoute = semanticRouteToChatIntent(classifySemanticIntent(latest));
   const contextualAnswer = frame.turnKind === "short_reply" && frame.assistantAskedQuestion && frame.referencesPreviousContext;
   if (latestSemanticRoute && !contextualAnswer) return latestSemanticRoute;
   if (GOAL_PLAN_CUE.test(normalized)) return "planning";
   if (CALENDAR_WRITE_CUE.test(normalized)) return "workspace_change";
+  if (CLASS_SCHEDULE_CUE.test(normalized) && (MY_WORK_CUE.test(normalized) || PERSONAL_CLASS_QUERY_CUE.test(normalized))) return "workspace_insight";
   if (GOAL_INTELLIGENCE_CUE.test(normalized) || PROJECT_TIMELINE_CUE.test(normalized) || ANALYTICS_CUE.test(normalized)) return "workspace_insight";
   const routingContext = normalizeDialogueText(buildIntentContextText(messages, frame));
   const namesWorkspaceData =
@@ -413,7 +425,7 @@ export function selectChatToolNames(intent: ChatContextIntent, text: string): st
   const routines = ROUTINE_CUE.test(text);
   const calendarWrite = CALENDAR_WRITE_CUE.test(text);
   const calendar = CALENDAR_CUE.test(text) || (calendarWrite && EXACT_CALENDAR_TIME_CUE.test(text));
-  const calendarBlockMove = CALENDAR_BLOCK_MOVE_CUE.test(text) && (!TASK_CUE.test(text) || CALENDAR_CUE.test(text));
+  const calendarBlockMove = (CALENDAR_BLOCK_MOVE_CUE.test(text) || CALENDAR_BLOCK_TITLE_UPDATE_CUE.test(text)) && (!TASK_CUE.test(text) || CALENDAR_CUE.test(text));
   const calendarBlockDelete = CALENDAR_BLOCK_DELETE_CUE.test(text) && !calendarBlockMove;
   const calendarBlockMutation = calendarBlockMove || calendarBlockDelete;
   const taskRescheduleRequest = RESCHEDULE_CUE.test(text) && TASK_CUE.test(text) && !CALENDAR_CUE.test(text);
@@ -462,7 +474,7 @@ export function selectChatToolNames(intent: ChatContextIntent, text: string): st
     if (SEARCH_CUE.test(text)) names.add("search_workspace");
     if (members) names.add("list_workspace_members");
     if (routines) names.add("list_routines");
-    if (schedule || (calendar && MY_WORK_CUE.test(text))) names.add("get_my_work_calendar");
+    if (schedule || (calendar && (MY_WORK_CUE.test(text) || PERSONAL_CLASS_QUERY_CUE.test(text)))) names.add("get_my_work_calendar");
     else if (calendar) names.add("get_calendar");
     if (focus) names.add("get_focus_insights");
     if (PROGRESS_CUE.test(text) || (PRIORITY_CUE.test(text) && !tasks) || (COUNT_CUE.test(text) && !tasks && !goals && !projects && !members)) names.add("get_progress");
@@ -664,7 +676,7 @@ export function requiredToolForChatTurn(
 
   if (intent !== "workspace_change") return undefined;
 
-  const calendarMove = CALENDAR_BLOCK_MOVE_CUE.test(normalizedText) && (!TASK_CUE.test(normalizedText) || CALENDAR_CUE.test(normalizedText));
+  const calendarMove = (CALENDAR_BLOCK_MOVE_CUE.test(normalizedText) || CALENDAR_BLOCK_TITLE_UPDATE_CUE.test(normalizedText)) && (!TASK_CUE.test(normalizedText) || CALENDAR_CUE.test(normalizedText));
   const calendarDelete = CALENDAR_BLOCK_DELETE_CUE.test(normalizedText) && !calendarMove;
   if (calendarMove || calendarDelete) {
     const lookupTool = allowed.has("get_my_work_calendar") ? "get_my_work_calendar" : allowed.has("get_calendar") ? "get_calendar" : undefined;
