@@ -13,13 +13,14 @@ import "./product-refresh-v19.css";
 import "./product-refresh-v20.css";
 import "./product-refresh-v21.css";
 import "./product-refresh-v22.css";
+import "./product-refresh-v23.css";
 
 export const metadata: Metadata = {
   title: { default: "NEXORA", template: "%s · NEXORA" },
   description: "Turn big goals into a realistic plan, then follow it through.",
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f7f8fc" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#f7f7f9" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

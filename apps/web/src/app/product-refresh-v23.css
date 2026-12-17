@@ -1,0 +1,433 @@
+/* NEXORA v23 — unified workspace surfaces, a calmer chat, and a readable month grid. */
+:root {
+  color-scheme: light;
+  --nexora-canvas: #f7f7f9;
+  --nexora-surface: #ffffff;
+  --nexora-surface-soft: #f5f5f8;
+  --nexora-surface-glass: rgba(255,255,255,.94);
+  --nexora-ink: #22232a;
+  --nexora-muted: #70737f;
+  --nexora-faint: #a3a5af;
+  --nexora-line: #e8e9ef;
+  --nexora-topbar: rgba(255,255,255,.94);
+  --nexora-sidebar: #ffffff;
+  --nexora-card-shadow: 0 2px 8px rgba(26,29,43,.035), 0 14px 38px rgba(26,29,43,.025);
+  --nx-bg: #f7f7f9;
+  --nx-white: #fff;
+  --nx-ink: #22232a;
+  --nx-muted: #70737f;
+  --nx-line: #e8e9ef;
+  --nx-purple: #7165dc;
+  --nx-purple-soft: #f4f2ff;
+  --nx-peach: #f8f2ed;
+  --nx-green: #edf6f0;
+  --nx-blue: #edf4fb;
+  --nx-lilac: #f4f2ff;
+  --nx-focus: rgba(113,101,220,.14);
+  --color-brand-50: #f4f2ff;
+  --color-brand-100: #ece9ff;
+  --color-brand-200: #d8d2ff;
+  --color-brand-300: #bdb4ff;
+  --color-brand-500: #7165dc;
+  --color-brand-600: #6256c9;
+  --color-brand-700: #5146ad;
+  --sidebar-width: 224px;
+  --shadow-card: 0 2px 8px rgba(26,29,43,.035), 0 14px 38px rgba(26,29,43,.025);
+  --shadow-float: 0 18px 50px rgba(24,26,38,.14);
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --nexora-canvas: #121319;
+  --nexora-surface: #191a22;
+  --nexora-surface-soft: #22232d;
+  --nexora-surface-glass: rgba(25,26,34,.95);
+  --nexora-ink: #f4f3f8;
+  --nexora-muted: #aaaab6;
+  --nexora-faint: #777987;
+  --nexora-line: rgba(233,233,244,.10);
+  --nexora-topbar: rgba(25,26,34,.94);
+  --nexora-sidebar: #171820;
+  --nexora-card-shadow: 0 12px 32px rgba(0,0,0,.20);
+  --nx-bg: #121319;
+  --nx-white: #191a22;
+  --nx-ink: #f4f3f8;
+  --nx-muted: #aaaab6;
+  --nx-line: rgba(233,233,244,.10);
+  --nx-purple: #a69cf4;
+  --nx-purple-soft: #29263d;
+  --nx-peach: #332c27;
+  --nx-green: #25332c;
+  --nx-blue: #252f3d;
+  --nx-lilac: #29263d;
+  --nx-focus: rgba(166,156,244,.16);
+  --color-brand-50: #29263d;
+  --color-brand-100: #302c48;
+  --color-brand-200: #494361;
+  --color-brand-300: #7169a4;
+  --color-brand-500: #a69cf4;
+  --color-brand-600: #b8afff;
+  --color-brand-700: #c9c2ff;
+  --shadow-card: 0 12px 32px rgba(0,0,0,.20);
+  --shadow-float: 0 18px 50px rgba(0,0,0,.38);
+}
+
+/* Shared application frame and navigation. */
+body { background: var(--nexora-canvas); color: var(--nexora-ink); }
+::selection { color: #fff; background: #7165dc; }
+:focus-visible { outline-color: var(--nx-purple); }
+.app-workspace { background: var(--nexora-canvas); }
+.app-sidebar {
+  border-inline-end: 1px solid var(--nexora-line) !important;
+  background: var(--nexora-sidebar) !important;
+  box-shadow: 1px 0 0 rgba(26,29,43,.015);
+}
+.sidebar-inner { padding: 21px 12px 14px; }
+.sidebar-brand { min-height: 44px; margin-bottom: 22px; padding-inline: 9px; }
+.sidebar-brand svg { color: var(--nexora-ink); }
+.app-sidebar nav a.sidebar-link,
+.sidebar-link {
+  min-height: 42px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  padding-inline: 11px;
+  color: #666a76;
+  font-size: 12px;
+  font-weight: 560;
+  transition: color 150ms ease, background 150ms ease, border-color 150ms ease;
+}
+.app-sidebar nav a.sidebar-link svg,
+.sidebar-link svg { color: #777b87; }
+.app-sidebar nav a.sidebar-link:hover,
+.sidebar-link:hover { color: var(--nexora-ink); background: #f6f6f9; }
+.app-sidebar nav a.sidebar-link[aria-current="page"],
+.sidebar-link.is-active {
+  border-color: #eeecf8;
+  color: #302b55;
+  background: #f3f1fb;
+  font-weight: 680;
+}
+.app-sidebar nav a.sidebar-link[aria-current="page"] svg,
+.sidebar-link.is-active svg { color: #7165dc; }
+.sidebar-section-heading { color: #8a8d98; }
+.sidebar-section-heading button { color: #777b87; }
+.sidebar-workspaces { border-color: var(--nexora-line); }
+.sidebar-workspace-item { border-radius: 9px; color: #686b77; }
+.sidebar-workspace-item:hover,
+.sidebar-workspace-item.is-selected { color: #302b55; background: #f6f5fa; }
+.sidebar-workspace-mark.tone-0 { color: #6256c9; background: #f0edff; }
+.sidebar-workspace-mark.tone-1 { color: #a46d3f; background: #fbf1e8; }
+.sidebar-workspace-mark.tone-2 { color: #438567; background: #eaf5ee; }
+.sidebar-workspace-mark.tone-3 { color: #4d729c; background: #edf4fb; }
+.sidebar-account { border-color: var(--nexora-line); }
+.sidebar-account-link { color: var(--nexora-ink); }
+.sidebar-account-copy strong { color: var(--nexora-ink); }
+.sidebar-account-copy small { color: var(--nexora-muted); }
+.sidebar-account-menu { border-color: var(--nexora-line); background: var(--nexora-surface); }
+.sidebar-account-menu a,
+.sidebar-account-menu button { color: var(--nexora-ink); }
+.app-topbar,
+.app-mobile-nav { border-color: var(--nexora-line); background: var(--nexora-topbar); }
+.app-main { background: var(--nexora-canvas); }
+.app-content { max-width: 1660px; }
+.topbar-icon-button { border-color: var(--nexora-line); color: var(--nexora-muted); background: var(--nexora-surface); }
+.topbar-icon-button:hover { border-color: #dcd8f2; color: #6256c9; background: #f8f7fc; }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link,
+:root[data-theme="dark"] .sidebar-link { color: #c1c0ca; }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link svg,
+:root[data-theme="dark"] .sidebar-link svg { color: #aaaab6; }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link:hover,
+:root[data-theme="dark"] .sidebar-link:hover,
+:root[data-theme="dark"] .sidebar-workspace-item:hover { color: var(--nexora-ink); background: #22232d; }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link[aria-current="page"],
+:root[data-theme="dark"] .sidebar-link.is-active,
+:root[data-theme="dark"] .sidebar-workspace-item.is-selected { border-color: rgba(166,156,244,.12); color: #e3defe; background: #29263d; }
+:root[data-theme="dark"] .sidebar-workspace-mark { color: #d0caff; background: #302d49; }
+:root[data-theme="dark"] .sidebar-account-menu { border-color: var(--nexora-line); background: var(--nexora-surface); }
+:root[data-theme="dark"] .sidebar-account-menu a,
+:root[data-theme="dark"] .sidebar-account-menu button { color: var(--nexora-ink); }
+
+/* A unified surface language across the product, not another page-specific palette. */
+.card-surface,
+.surface-panel,
+.card,
+.workspace-page > section,
+.workspace-page > ul,
+.today-v17-panel,
+.today-v17-ai-card,
+.today-metric,
+.projects-v18-table-panel,
+.project-overview-strip,
+.project-gantt-panel,
+.project-detail-side-card,
+.project-detail-task-table {
+  border-color: var(--nexora-line);
+  border-radius: 15px;
+  background-color: var(--nexora-surface);
+  box-shadow: var(--nexora-card-shadow);
+}
+.form-control,
+.workspace-page input,
+.workspace-page select,
+.workspace-page textarea,
+.theme-menu {
+  border-color: var(--nexora-line);
+  border-radius: 10px;
+  color: var(--nexora-ink);
+  background: var(--nexora-surface);
+}
+.form-control:focus,
+.workspace-page input:focus,
+.workspace-page select:focus,
+.workspace-page textarea:focus {
+  border-color: #aaa2ee;
+  box-shadow: 0 0 0 3px var(--nx-focus);
+}
+.product-btn,
+.mw-btn { min-height: 39px; border-radius: 10px; font-weight: 620; }
+.product-btn.primary,
+.mw-btn-primary { border-color: #292a31; color: #fff; background: #292a31; box-shadow: none; }
+.product-btn.primary:hover:not(:disabled),
+.mw-btn-primary:hover:not(:disabled) { border-color: #42434b; background: #42434b; }
+.page-eyebrow { color: #6256c9; }
+.page-heading { letter-spacing: -.035em; }
+:root[data-theme="dark"] .card-surface,
+:root[data-theme="dark"] .surface-panel,
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] .workspace-page > section,
+:root[data-theme="dark"] .workspace-page > ul,
+:root[data-theme="dark"] .today-v17-panel,
+:root[data-theme="dark"] .today-v17-ai-card,
+:root[data-theme="dark"] .today-metric,
+:root[data-theme="dark"] .projects-v18-table-panel,
+:root[data-theme="dark"] .project-overview-strip,
+:root[data-theme="dark"] .project-gantt-panel,
+:root[data-theme="dark"] .project-detail-side-card,
+:root[data-theme="dark"] .project-detail-task-table { border-color: var(--nexora-line); background-color: var(--nexora-surface); }
+:root[data-theme="dark"] .form-control,
+:root[data-theme="dark"] .workspace-page input,
+:root[data-theme="dark"] .workspace-page select,
+:root[data-theme="dark"] .workspace-page textarea,
+:root[data-theme="dark"] .theme-menu { border-color: var(--nexora-line); color: var(--nexora-ink); background: var(--nexora-surface); }
+:root[data-theme="dark"] .product-btn.primary,
+:root[data-theme="dark"] .mw-btn-primary { border-color: #e8e7ee; color: #202127; background: #e8e7ee; }
+
+/* Month view: each day is a clear, clickable mini-schedule with room to scan. */
+.calendar-month-board { overflow: hidden; border: 1px solid var(--nexora-line); border-radius: 18px; background: var(--nexora-surface); }
+.calendar-month-summary { display: flex; min-height: 88px; align-items: center; justify-content: space-between; gap: 18px; border-bottom: 1px solid var(--nexora-line); padding: 16px 20px; }
+.calendar-month-summary-title { display: flex; min-width: 0; align-items: center; gap: 12px; }
+.calendar-month-summary-icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border: 1px solid #eeecf6; border-radius: 12px; color: #6256c9; background: #f5f3fc; }
+.calendar-month-summary-title h2 { margin: 0; color: var(--nexora-ink); font-size: 17px; font-weight: 720; letter-spacing: -.025em; }
+.calendar-month-summary-title p { margin: 3px 0 0; color: var(--nexora-muted); font-size: 11px; }
+.calendar-month-summary-stats { display: flex; align-items: center; gap: 19px; }
+.calendar-month-summary-stats > span { display: grid; grid-template-columns: 8px auto; align-items: center; column-gap: 7px; row-gap: 1px; min-width: 78px; }
+.calendar-month-summary-stats i,
+.calendar-month-legend i { width: 8px; height: 8px; grid-row: 1 / span 2; border-radius: 50%; background: #766bd7; }
+.calendar-month-summary-stats i.is-completed,
+.calendar-month-legend i.is-completed { background: #5e9b76; }
+.calendar-month-summary-stats i.is-missed,
+.calendar-month-legend i.is-missed { background: #d27678; }
+.calendar-month-summary-stats strong { color: var(--nexora-ink); font-size: 13px; font-weight: 700; line-height: 1.2; }
+.calendar-month-summary-stats small { color: var(--nexora-muted); font-size: 9px; white-space: nowrap; }
+.calendar-month-weekdays { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); border-bottom: 1px solid var(--nexora-line); background: #fbfbfc; }
+.calendar-month-weekdays > span { padding: 10px 8px; color: #7d808b; font-size: 10px; font-weight: 700; text-align: center; }
+.calendar-month-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 8px; padding: 10px; background: #fafafd; }
+.calendar-month-cell { display: flex; min-width: 0; min-height: 145px; flex-direction: column; overflow: hidden; border: 1px solid var(--nexora-line); border-radius: 12px; padding: 9px 8px 7px; background: var(--nexora-surface); transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease; }
+.calendar-month-cell:hover { border-color: #d8d5ed; box-shadow: 0 3px 12px rgba(36,35,58,.045); }
+.calendar-month-cell.is-outside { background: #f7f7f9; }
+.calendar-month-cell.is-today { border-color: #c7c0f0; background: #fbfaff; }
+.calendar-month-cell.is-selected:not(.is-today) { border-color: #d8d3f3; background: #fdfcff; }
+.calendar-month-cell-heading { display: flex; min-height: 30px; align-items: center; gap: 6px; margin-bottom: 5px; }
+.calendar-month-day-button { display: inline-flex; min-width: 0; align-items: baseline; gap: 5px; border-radius: 8px; padding: 3px 5px; color: var(--nexora-ink); background: transparent; text-align: start; }
+.calendar-month-day-button:hover { background: #f3f1fb; }
+.calendar-month-day-button strong { font-size: 12px; font-weight: 700; }
+.calendar-month-day-button span { color: var(--nexora-faint); font-size: 8px; }
+.calendar-month-cell.is-today .calendar-month-day-button strong { display: grid; width: 25px; height: 25px; place-items: center; border-radius: 50%; color: #fff; background: #292a31; }
+.calendar-month-day-count { display: grid; min-width: 18px; height: 18px; place-items: center; border-radius: 99px; color: #6256c9; background: #f1effb; font-size: 9px; font-weight: 700; }
+.calendar-month-add { display: grid; width: 25px; height: 25px; place-items: center; margin-inline-start: auto; border: 1px solid transparent; border-radius: 8px; color: #9a9ca6; background: transparent; opacity: 0; transition: opacity 120ms ease, background 120ms ease, color 120ms ease; }
+.calendar-month-cell:hover .calendar-month-add,
+.calendar-month-add:focus-visible { opacity: 1; }
+.calendar-month-add:hover { color: #6256c9; background: #f3f1fb; }
+.calendar-month-events { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.calendar-month-event-row { display: flex; min-width: 0; align-items: center; gap: 2px; }
+.calendar-month-event { display: grid; min-width: 0; min-height: 26px; flex: 1; grid-template-columns: 6px auto minmax(0,1fr); align-items: center; gap: 5px; overflow: hidden; border: 1px solid transparent; border-radius: 7px; padding: 4px 5px; color: #41434b; background: #f3f1fb; text-align: start; transition: background 120ms ease, border-color 120ms ease; }
+.calendar-month-event:hover { border-color: #e5e1f6; background: #eeebf9; }
+.calendar-month-event-dot { width: 6px; height: 6px; border-radius: 50%; background: #766bd7; }
+.calendar-month-event time { color: #666977; font-size: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.calendar-month-event strong { overflow: hidden; font-size: 9px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-month-event-row.is-completed .calendar-month-event { color: #355d46; background: #edf6f0; }
+.calendar-month-event-row.is-completed .calendar-month-event-dot { background: #5e9b76; }
+.calendar-month-event-row.is-missed .calendar-month-event { color: #8b494c; background: #fbefef; }
+.calendar-month-event-row.is-missed .calendar-month-event-dot { background: #d27678; }
+.calendar-month-event-row.is-cancelled .calendar-month-event { color: var(--nexora-muted); background: var(--nexora-surface-soft); }
+.calendar-month-event-row > :last-child { opacity: 0; transition: opacity 120ms ease; }
+.calendar-month-event-row:hover > :last-child,
+.calendar-month-event-row:focus-within > :last-child { opacity: 1; }
+.calendar-month-more { justify-self: start; border-radius: 6px; padding: 3px 5px; color: #6256c9; background: transparent; font-size: 9px; font-weight: 650; }
+.calendar-month-more:hover { background: #f3f1fb; }
+.calendar-month-empty { min-height: 26px; border: 1px dashed #e9e8ef; border-radius: 7px; color: #a0a2ab; background: transparent; font-size: 9px; opacity: 0; transition: opacity 120ms ease, border-color 120ms ease, color 120ms ease; }
+.calendar-month-cell:hover .calendar-month-empty,
+.calendar-month-empty:focus-visible { opacity: 1; }
+.calendar-month-cell.is-outside .calendar-month-empty { display: none; }
+.calendar-month-footer { display: flex; min-height: 46px; align-items: center; gap: 18px; border-top: 1px solid var(--nexora-line); padding: 8px 16px; color: var(--nexora-muted); }
+.calendar-month-total { margin-inline-end: auto; color: var(--nexora-ink); font-size: 10px; font-weight: 560; }
+.calendar-month-total strong { font-size: 12px; }
+.calendar-month-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 9px; }
+.calendar-month-legend i { width: 7px; height: 7px; }
+:root[data-theme="dark"] .calendar-month-board { border-color: var(--nexora-line); background: var(--nexora-surface); }
+:root[data-theme="dark"] .calendar-month-summary,
+:root[data-theme="dark"] .calendar-month-footer,
+:root[data-theme="dark"] .calendar-month-weekdays { border-color: var(--nexora-line); background: #1c1d26; }
+:root[data-theme="dark"] .calendar-month-summary-icon { border-color: var(--nexora-line); color: #c9c2ff; background: #29263d; }
+:root[data-theme="dark"] .calendar-month-grid { background: #15161d; }
+:root[data-theme="dark"] .calendar-month-cell { border-color: var(--nexora-line); background: var(--nexora-surface); }
+:root[data-theme="dark"] .calendar-month-cell.is-outside { background: #16171e; }
+:root[data-theme="dark"] .calendar-month-cell.is-today { border-color: #585071; background: #211f2d; }
+:root[data-theme="dark"] .calendar-month-day-button:hover,
+:root[data-theme="dark"] .calendar-month-add:hover,
+:root[data-theme="dark"] .calendar-month-more:hover { color: #e4dfff; background: #29263d; }
+:root[data-theme="dark"] .calendar-month-event { color: #e0dcf7; background: #29263d; }
+:root[data-theme="dark"] .calendar-month-event:hover { border-color: #494361; background: #302c48; }
+:root[data-theme="dark"] .calendar-month-event time { color: #b5b1c5; }
+:root[data-theme="dark"] .calendar-month-event-row.is-completed .calendar-month-event { color: #c6e2d0; background: #25332c; }
+:root[data-theme="dark"] .calendar-month-event-row.is-missed .calendar-month-event { color: #f0c8c9; background: #3b282b; }
+:root[data-theme="dark"] .calendar-month-empty { border-color: #393a46; color: #777987; }
+
+/* Chat becomes a bright, generous conversation surface with quiet lavender accents. */
+.app-workspace:has(.assistant-page-v14) { --sidebar-width: 198px; }
+.assistant-page-v14 { max-width: 1660px; gap: 16px; }
+.assistant-product-grid-v14 { grid-template-columns: minmax(315px,365px) minmax(0,1fr); gap: 14px; }
+.assistant-product-grid-v14.has-context { grid-template-columns: minmax(285px,335px) minmax(0,1fr) 300px; }
+.assistant-conversation-sidebar,
+.assistant-product-chat-v14 { border-color: var(--nexora-line); border-radius: 16px; background: var(--nexora-surface); box-shadow: var(--nexora-card-shadow); }
+.assistant-conversation-sidebar-top { gap: 9px; border-color: var(--nexora-line); padding: 14px; }
+.assistant-conversation-sidebar-top .assistant-history-search { min-height: 40px; border-color: var(--nexora-line); border-radius: 11px; color: var(--nexora-muted); background: #fbfbfc; }
+.assistant-conversation-sidebar-top .assistant-history-search:focus-within { border-color: #bab3ec; box-shadow: 0 0 0 3px var(--nx-focus); }
+.assistant-conversation-sidebar-top .assistant-history-search input { color: var(--nexora-ink); font-size: 12px; }
+.assistant-sidebar-new-chat { min-height: 40px; border-color: #292a31; border-radius: 11px; color: #fff; background: #292a31; font-size: 12px; }
+.assistant-sidebar-new-chat:hover:not(:disabled) { background: #42434b; }
+.assistant-conversation-sidebar-list { padding: 9px 9px 14px; }
+.assistant-conversation-group { margin: 8px 0 15px; }
+.assistant-conversation-group h3 { margin: 0 9px 7px; color: #858893; font-size: 10px; letter-spacing: .02em; }
+.assistant-conversation-row { border-radius: 11px; }
+.assistant-conversation-row:hover { background: #f7f7fa; }
+.assistant-conversation-row.is-selected { border-color: #eceaf5; background: #f3f1fa; }
+.assistant-conversation-row-select { min-height: 67px; gap: 10px; padding: 10px 7px 9px 9px; }
+.assistant-conversation-row-icon { width: 32px; height: 32px; border-radius: 10px; color: #5e587c; background: #f4f3f8; }
+.assistant-conversation-row.is-selected .assistant-conversation-row-icon { color: #6256c9; background: #ebe8f8; }
+.assistant-conversation-row-copy strong { color: #292a31; font-size: 12px; }
+.assistant-conversation-row-copy small { color: #7a7d88; font-size: 10px; line-height: 1.55; }
+.assistant-conversation-row time { color: #9395a0; font-size: 9px; }
+.assistant-conversation-sidebar-footer { min-height: 42px; border-color: var(--nexora-line); color: #82848f; font-size: 10px; }
+.assistant-conversation-sidebar-footer svg { color: #7165dc; }
+.assistant-product-chat-v14 { min-height: 620px; height: min(900px,calc(100dvh - 150px)); }
+.assistant-product-heading-v14 { min-height: 76px; border-color: var(--nexora-line); padding-inline: 21px; background: var(--nexora-surface); }
+.assistant-conversation-identity .assistant-conversation-mark { width: 42px; height: 42px; border-radius: 13px; color: #6256c9; background: #f2f0fa; }
+.assistant-conversation-identity h1 { color: var(--nexora-ink); font-size: 16px; letter-spacing: -.02em; }
+.assistant-conversation-identity p { color: var(--nexora-muted); font-size: 11px; }
+.assistant-chat-icon-tool { width: 37px; height: 37px; border-radius: 10px; color: #676a75; }
+.assistant-chat-icon-tool:hover,
+.assistant-chat-icon-tool.is-open { border-color: var(--nexora-line); color: #302b55; background: #f6f5fa; }
+.assistant-chat-status-v14 { padding: 6px 10px; font-size: 10px; }
+.assistant-product-messages-v14 { gap: 20px; padding: 24px clamp(18px,3vw,40px); background: var(--nexora-surface); }
+.assistant-welcome-v14 { min-height: 290px; border-color: var(--nexora-line); border-radius: 16px; padding: 26px 20px; }
+.assistant-welcome-v14::before { height: 2px; background: linear-gradient(90deg,transparent,#aca4ec,transparent); }
+.assistant-welcome-v14 .assistant-welcome-orb { width: 52px; height: 52px; border-radius: 15px; color: #6256c9; background: #f2f0fa; }
+.assistant-welcome-v14 .assistant-welcome-eyebrow { color: #6b62bc; font-size: 9px; letter-spacing: .11em; }
+.assistant-welcome-v14 h3 { font-size: 24px; }
+.assistant-welcome-v14 .assistant-welcome-copy { font-size: 13px; }
+.assistant-welcome-prompts-v14 { gap: 9px; margin-top: 21px; }
+.assistant-welcome-prompts-v14 button { min-height: 52px; border-radius: 11px; padding: 8px 11px; color: #363740; font-size: 12px; }
+.assistant-welcome-prompts-v14 button:hover { border-color: #d7d2ed; background: #faf9fd; }
+.assistant-welcome-prompts-v14 button > span { width: 30px; height: 30px; border-radius: 9px; color: #6256c9; background: #f2f0fa; }
+.assistant-welcome-prompts-v14 button strong { font-size: 11px; }
+.assistant-message-row-v14 { gap: 10px; }
+.assistant-message-row-v14 .product-avatar { width: 34px; height: 34px; border: 1px solid #eeecf6; color: #6256c9; background: #f5f3fb; }
+.assistant-message-stack-v14 { max-width: min(88%,820px); gap: 6px; }
+.assistant-message-meta-v14 { min-height: 20px; gap: 8px; }
+.assistant-message-meta-v14 strong { color: #393a44; font-size: 11px; }
+.assistant-message-meta-v14 time { color: #9698a2; font-size: 10px; }
+.assistant-message-bubble-v14 { border-color: #ececf1; border-radius: 5px 15px 15px 15px; padding: 14px 17px; color: #282a32; background: #fff; }
+.assistant-message-row-v14.is-user .assistant-message-bubble-v14 { border-color: #eeecf5; border-radius: 15px 5px 15px 15px; color: #30303a; background: #f2f1f7; }
+.assistant-message-bubble-v14 > p,
+.assistant-message-bubble-v14 .assistant-markdown { font-size: 14px; line-height: 1.8; }
+.assistant-composer-area-v14 { border-color: var(--nexora-line); padding: 13px 20px 14px; background: var(--nexora-surface); }
+.assistant-prompt-chips-v14 { gap: 7px; }
+.assistant-prompt-chips-v14 button { min-height: 32px; border-color: #e8e8ee; padding-inline: 11px; color: #5a5c67; background: #fff; font-size: 10px; }
+.assistant-prompt-chips-v14 button:hover { border-color: #d8d3ee; color: #6256c9; background: #faf9fd; }
+.assistant-product-composer-v14 { min-height: 58px; border-color: #dedfe6; border-radius: 14px; padding: 7px 8px 7px 15px; }
+.assistant-product-composer-v14:focus-within { border-color: #aaa2e8; box-shadow: 0 0 0 3px var(--nx-focus); }
+.assistant-product-composer-v14 textarea { color: var(--nexora-ink); font-size: 13px; }
+.assistant-product-composer-v14 textarea::placeholder { color: #8b8d98; font-size: 13px; }
+.assistant-product-composer-v14 button { width: 40px; height: 40px; border-radius: 12px; color: #fff; background: #292a31; }
+.assistant-product-composer-v14 button:hover:not(:disabled) { background: #43444c; }
+.assistant-product-composer-v14 button:disabled { color: #a3a5ae; background: #f0f0f3; }
+.assistant-composer-caption-v14 { margin-top: 8px; color: #92949d; font-size: 9px; }
+.assistant-composer-caption-v14 > span:last-child { color: #797c87; }
+.assistant-context-panel-v14 { gap: 11px; }
+.assistant-context-hero-v14 { border-color: #e8e5f3; border-radius: 15px; background: #f7f6fb; }
+.assistant-context-card-v14 { border-radius: 14px; background: var(--nexora-surface); }
+.assistant-context-card-v14 .assistant-context-card-heading > span:first-child { color: #6256c9; background: #f2f0fa; }
+:root[data-theme="dark"] .assistant-conversation-sidebar-top .assistant-history-search { background: #20212a; }
+:root[data-theme="dark"] .assistant-conversation-row:hover { background: #20212a; }
+:root[data-theme="dark"] .assistant-conversation-row.is-selected { border-color: rgba(166,156,244,.14); background: #29263d; }
+:root[data-theme="dark"] .assistant-conversation-row-copy strong,
+:root[data-theme="dark"] .assistant-conversation-identity h1,
+:root[data-theme="dark"] .assistant-message-meta-v14 strong { color: var(--nexora-ink); }
+:root[data-theme="dark"] .assistant-conversation-row-icon,
+:root[data-theme="dark"] .assistant-conversation-identity .assistant-conversation-mark { color: #d0caff; background: #29263d; }
+:root[data-theme="dark"] .assistant-product-heading-v14,
+:root[data-theme="dark"] .assistant-composer-area-v14,
+:root[data-theme="dark"] .assistant-product-messages-v14 { border-color: var(--nexora-line); background: var(--nexora-surface); }
+:root[data-theme="dark"] .assistant-welcome-v14,
+:root[data-theme="dark"] .assistant-welcome-prompts-v14 button { border-color: var(--nexora-line); color: var(--nexora-ink); background: var(--nexora-surface); }
+:root[data-theme="dark"] .assistant-message-bubble-v14 { border-color: var(--nexora-line); color: var(--nexora-ink); background: #20212a; }
+:root[data-theme="dark"] .assistant-message-row-v14.is-user .assistant-message-bubble-v14 { border-color: rgba(166,156,244,.18); color: #eeebff; background: #29263d; }
+:root[data-theme="dark"] .assistant-product-composer-v14 { border-color: var(--nexora-line); background: #20212a; }
+:root[data-theme="dark"] .assistant-context-hero-v14 { border-color: var(--nexora-line); background: #211f2d; }
+:root[data-theme="dark"] .calendar-month-summary-title h2,
+:root[data-theme="dark"] .calendar-month-summary-stats strong,
+:root[data-theme="dark"] .calendar-month-day-button { color: var(--nexora-ink); }
+
+@media (max-width: 1320px) {
+  .assistant-product-grid-v14 { grid-template-columns: minmax(250px,300px) minmax(0,1fr); }
+  .assistant-product-grid-v14.has-context { grid-template-columns: minmax(240px,280px) minmax(0,1fr) 270px; }
+}
+@media (max-width: 1023px) {
+  .assistant-product-grid-v14,
+  .assistant-product-grid-v14.has-context { grid-template-columns: minmax(0,1fr); }
+  .assistant-conversation-sidebar { max-height: 310px; }
+  .assistant-product-chat-v14 { height: min(780px,calc(100dvh - 180px)); min-height: 560px; }
+  .assistant-product-grid-v14.has-context .assistant-context-panel-v14 { position: static; max-height: none; }
+  .calendar-month-cell { min-height: 132px; }
+}
+@media (max-width: 680px) {
+  .calendar-month-summary { align-items: flex-start; flex-direction: column; gap: 12px; padding: 14px; }
+  .calendar-month-summary-stats { width: 100%; justify-content: space-between; gap: 8px; }
+  .calendar-month-weekdays { display: none; }
+  .calendar-month-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding: 7px; }
+  .calendar-month-cell { min-height: 118px; padding: 7px 6px; }
+  .calendar-month-day-button { gap: 3px; padding-inline: 3px; }
+  .calendar-month-day-button span { font-size: 8px; }
+  .calendar-month-event { grid-template-columns: 6px minmax(0,1fr); }
+  .calendar-month-event time { display: none; }
+  .calendar-month-event strong { font-size: 9px; }
+  .calendar-month-event-row > :last-child { opacity: 1; }
+  .calendar-month-footer { flex-wrap: wrap; gap: 10px 14px; padding: 10px 12px; }
+  .calendar-month-total { width: 100%; margin: 0; }
+  .assistant-page-v14 { gap: 12px; }
+  .assistant-conversation-sidebar { max-height: 265px; }
+  .assistant-product-chat-v14 { min-height: 540px; height: min(760px,calc(100dvh - 170px)); }
+  .assistant-product-heading-v14 { padding-inline: 12px; }
+  .assistant-product-messages-v14 { padding: 16px 12px; }
+  .assistant-message-stack-v14 { max-width: 92%; }
+  .assistant-message-bubble-v14 > p,
+  .assistant-message-bubble-v14 .assistant-markdown { font-size: 13px; }
+  .assistant-composer-area-v14 { padding: 10px 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .calendar-month-cell,
+  .calendar-month-add,
+  .calendar-month-empty,
+  .assistant-conversation-row,
+  .assistant-chat-icon-tool { transition: none !important; }
+}
