@@ -69,7 +69,7 @@ describe("chat context routing", () => {
       expect(tools, text).toContain("get_my_work_next_actions");
       expect(tools.some((tool) => writeTools.has(tool)), text).toBe(false);
       expect(shouldLoadMemories(intent, text), text).toBe(true);
-      expect(shouldLoadSituation(intent, text), text).toBe(true);
+      expect(shouldLoadSituation(intent, text, { hasUnifiedMyWorkPlanner: tools.includes("get_my_work_next_actions") }), text).toBe(false);
       expect(shouldLoadDecisionBriefing(intent, text), text).toBe(false);
       const providerHistory = messages.map((message) => message.role === "user"
         ? { role: "user" as const, text: message.content }
@@ -77,6 +77,48 @@ describe("chat context routing", () => {
       expect(requiredToolForChatTurn(intent, buildIntentContextText(messages, frame), tools, providerHistory), text)
         .toBe("get_my_work_next_actions");
     }
+  });
+
+  it("routes the exact four-turn Persian My Work conversation without writes or stale intent", () => {
+    const turns = [
+      { role: "user", content: "بیا برنامه منو نگاه کن ببین باید چیکار کنم" },
+      { role: "assistant", content: "حتماً، کارها و تقویمت را بررسی می‌کنم." },
+      { role: "user", content: "خودت ببین" },
+      { role: "assistant", content: "پیشنهادها را بر اساس اطلاعات فعلی آماده کردم." },
+      { role: "user", content: "برو تقویم رو ببین تسک‌های منو ببین" },
+      { role: "assistant", content: "تقویم و تسک‌های مجاز را بررسی کردم." },
+      { role: "user", content: "برنامه پیشنهادی‌ات چیه؟" },
+    ] as ChatMessage[];
+    const expectedTools = [
+      ["get_my_work_next_actions"],
+      ["get_my_work_next_actions"],
+      ["list_my_work_tasks", "get_my_work_calendar"],
+      ["get_my_work_next_actions"],
+    ];
+    const writeTools = new Set(["create_task", "update_task", "delete_task", "commit_schedule", "propose_schedule", "propose_reschedule"]);
+
+    for (let turnIndex = 0; turnIndex < expectedTools.length; turnIndex += 1) {
+      const current = turns.slice(0, turnIndex * 2 + 1);
+      const frame = buildDialogueFrame(current);
+      const intent = resolveChatContextIntent(current, frame);
+      const routingText = buildIntentContextText(current, frame);
+      const tools = selectChatToolNames(intent, routingText);
+      expect(intent, `turn ${turnIndex + 1}`).toBe("workspace_insight");
+      expect(tools, `turn ${turnIndex + 1}`).toEqual(expectedTools[turnIndex]);
+      expect(tools.some((tool) => writeTools.has(tool)), `turn ${turnIndex + 1}`).toBe(false);
+      expect(shouldLoadSituation(intent, routingText, {
+        hasUnifiedMyWorkPlanner: tools.includes("get_my_work_next_actions"),
+      }), `situation context turn ${turnIndex + 1}`).toBe(false);
+    }
+  });
+
+  it("does not mix personal situation snapshots into team recommendations", () => {
+    const text = "What should our team focus on next?";
+    const intent = route([{ role: "user", content: text }]);
+    const tools = selectChatToolNames(intent, text);
+    expect(tools).toContain("get_team_analytics");
+    expect(tools).not.toContain("get_my_work_next_actions");
+    expect(shouldLoadSituation(intent, text)).toBe(false);
   });
 
   it("carries an advisory recommendation through follow-ups without authorizing writes", () => {

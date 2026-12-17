@@ -119,7 +119,7 @@ const groups: AiIntentBenchmarkCase[][] = [
     { id: "reschedule-04", text: "کارهای انجام‌نشده رو دوباره برنامه‌ریزی کن", intent: "workspace_change", includes: ["propose_reschedule"] },
     { id: "reschedule-05", text: "از برنامه عقب افتادم، برنامه رو دوباره بچین", intent: "workspace_change", includes: ["propose_reschedule"] },
     { id: "reschedule-06", text: "برنامه عقب‌افتاده‌ام رو اصلاح کن", intent: "workspace_change", includes: ["propose_reschedule"] },
-    { id: "reschedule-07", text: "Please rebuild my schedule because I missed tasks", intent: "workspace_insight", includes: ["propose_reschedule"] },
+    { id: "reschedule-07", text: "Please rebuild my schedule because I missed tasks", intent: "planning", includes: ["propose_reschedule"] },
     { id: "reschedule-08", text: "Replan the tasks I did not finish today", intent: "workspace_change", includes: ["propose_reschedule"] },
     { id: "reschedule-09", text: "جبران عقب‌افتادگی کارها و تنظیم دوباره برنامه", intent: "workspace_change", includes: ["propose_reschedule"] },
     { id: "reschedule-10", text: "زمان‌بندی کارهای عقب‌افتاده را دوباره انجام بده", intent: "workspace_change", includes: ["propose_reschedule"] },

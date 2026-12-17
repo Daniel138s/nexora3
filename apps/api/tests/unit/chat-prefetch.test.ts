@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { compactPrefetchValue, formatPrefetch, planPrefetch, remainingToolNames } from "../../src/modules/ai/chat-prefetch.js";
+import { AppError } from "../../src/common/errors/app-error.js";
+import { classifyPrefetchFailure, compactPrefetchValue, formatPrefetch, planPrefetch, remainingToolNames } from "../../src/modules/ai/chat-prefetch.js";
 import { selectChatToolNames } from "../../src/modules/ai/chat-context-router.js";
 
 const now = new Date("2026-11-07T10:00:00.000Z");
@@ -19,6 +20,15 @@ describe("planPrefetch", () => {
     ]);
     expect(planPrefetch(["list_my_work_tasks"], now, "Show all my tasks")[0]!.input).toEqual({ status: "all", limit: 14 });
     expect(planPrefetch(["list_my_work_tasks"], now, "How many tasks do I have?")[0]!.input).toEqual({ status: "open", limit: 1 });
+  });
+
+  it("prefetches the unified read-only planner once and narrows today's horizon", () => {
+    expect(planPrefetch(["get_my_work_next_actions"], now, "What should I do today?")).toEqual([
+      { tool: "get_my_work_next_actions", input: { horizonDays: 1 } },
+    ]);
+    expect(planPrefetch(["get_my_work_next_actions"], now, "بیا برنامه منو نگاه کن ببین باید چی کارا بکنم")).toEqual([
+      { tool: "get_my_work_next_actions", input: { horizonDays: 7 } },
+    ]);
   });
 
   it("uses an overdue-only query instead of loading every open task", () => {
@@ -88,6 +98,17 @@ describe("planPrefetch", () => {
     }
   });
 
+  it("does not retry permission-denied reads, but keeps retrieval failures available for one fallback", () => {
+    const selected = ["get_my_work_next_actions"];
+    const calls = planPrefetch(selected, now, "What should I do today?");
+    const denied = [{ tool: selected[0]!, ok: false, content: "Permission denied.", failureCategory: "permission_denied" as const }];
+    expect(remainingToolNames(selected, calls, denied)).toEqual([]);
+    expect(formatPrefetch(denied)).toMatchObject({ get_my_work_next_actions: { toolError: { category: "permission_denied" } } });
+    expect(remainingToolNames(selected, calls, [{ ...denied[0]!, failureCategory: "retrieval_failed" }])).toEqual(selected);
+    expect(classifyPrefetchFailure(new AppError("forbidden", 403))).toBe("permission_denied");
+    expect(classifyPrefetchFailure(new Error("database unavailable"))).toBe("retrieval_failed");
+  });
+
   it("keeps query-specific tools available when other tools are prefetched", () => {
     const selected = ["list_projects", "search_documents"];
     const calls = planPrefetch(selected, now);
@@ -108,6 +129,29 @@ describe("planPrefetch", () => {
 });
 
 describe("compactPrefetchValue", () => {
+  it("keeps the recommendation and calendar facts while bounding planner context", () => {
+    const result = compactPrefetchValue("get_my_work_next_actions", {
+      version: 1,
+      horizonDays: 7,
+      summary: { scheduledTasks: 1 },
+      nextActions: [{ taskId: "t1", title: "Write report", startsAt: "2026-11-08T09:00:00Z", endsAt: "2026-11-08T10:00:00Z", minutes: 60, secret: "omit" }],
+      recommendedNextAction: { taskId: "t1", title: "Write report", startsAt: "2026-11-08T09:00:00Z" },
+      calendarCommitments: Array.from({ length: 14 }, (_, index) => ({ title: `Meeting ${index}`, startsAt: `2026-11-${String(index + 1).padStart(2, "0")}T09:00:00Z`, secret: "omit" })),
+      proposalPersisted: false,
+      writesPerformed: false,
+      unscheduled: [{ taskId: "secret-id", title: "Blocked work", reason: "No safe capacity", privateData: "omit" }],
+      dailyCapacity: [{ date: "2026-11-08", availableMinutes: 60, remainingCapacityMinutes: 20, privateData: "omit" }],
+      snapshotHash: "omit",
+    }) as Record<string, unknown>;
+    expect(result).toMatchObject({ horizonDays: 7, proposalPersisted: false, writesPerformed: false });
+    expect((result.nextActions as Array<Record<string, unknown>>)[0]).toMatchObject({ taskId: "t1", title: "Write report" });
+    expect((result.nextActions as Array<Record<string, unknown>>)[0]).not.toHaveProperty("secret");
+    expect((result.calendarCommitments as unknown[])).toHaveLength(10);
+    expect(result.unscheduled).toEqual([{ title: "Blocked work", reason: "No safe capacity" }]);
+    expect(result.dailyCapacity).toEqual([{ date: "2026-11-08", availableMinutes: 60, remainingCapacityMinutes: 20 }]);
+    expect(result).not.toHaveProperty("snapshotHash");
+  });
+
   it("preserves workspace labels in the user-wide calendar context", () => {
     const result = compactPrefetchValue("get_my_work_calendar", {
       sampleMayBeTruncated: false,

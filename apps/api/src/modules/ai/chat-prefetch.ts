@@ -1,3 +1,4 @@
+import { AppError } from "../../common/errors/app-error.js";
 import { getTool } from "./ai.tools.js";
 import { isTaskAssigneeRequest } from "./task-assignee-resolution.js";
 
@@ -7,7 +8,13 @@ import { isTaskAssigneeRequest } from "./task-assignee-resolution.js";
  * user-specific query/id stays available to the model for a later round.
  */
 export type PrefetchCall = { tool: string; input: Record<string, unknown> };
-export type PrefetchResult = { tool: string; ok: boolean; content: string };
+export type PrefetchFailureCategory = "unavailable" | "invalid_arguments" | "permission_denied" | "retrieval_failed";
+export type PrefetchResult = { tool: string; ok: boolean; content: string; failureCategory?: PrefetchFailureCategory };
+
+export function classifyPrefetchFailure(error: unknown): PrefetchFailureCategory {
+  if (error instanceof AppError && (error.statusCode === 401 || error.statusCode === 403)) return "permission_denied";
+  return "retrieval_failed";
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const OVERDUE_CUE = /(?:\boverdue\b|\bpast due\b|عقب.?افتاده|دیرکرد|موعد(?:شان|ش)? گذشته)/iu;
@@ -24,6 +31,7 @@ const LONG_FOCUS_PERIOD_CUE = /(?:\blast 90 days\b|\bthree months\b|\bquarter\b|
 const ALL_ITEMS_CUE = /(?:\ball\b|\beverything\b|همه|تمام)/iu;
 const COUNT_CUE = /(?:\bhow many\b|\bcount\b|\bnumber of\b|چند(?:\s+تا)?\s*(?:تسک|وظیفه|کار|عضو|همکار|پروژه|هدف)|تعداد)/iu;
 const PAST_DAY_CUE = /(?:\byesterday\b|دیروز)/iu;
+const TODAY_CUE = /(?:\btoday\b|امروز)/iu;
 
 /** Maps selected read-tool names to bounded arguments tailored to the request. */
 export function planPrefetch(names: readonly string[], now: Date, queryText = ""): PrefetchCall[] {
@@ -84,6 +92,11 @@ export function planPrefetch(names: readonly string[], now: Date, queryText = ""
       case "list_routines":
         calls.push({ tool: name, input: INACTIVE_CUE.test(queryText) ? { activeOnly: false } : {} });
         break;
+      case "get_my_work_next_actions":
+        // The planner includes current/upcoming commitments, so this single
+        // read replaces separate task and calendar lookups for recommendations.
+        calls.push({ tool: name, input: { horizonDays: TODAY_CUE.test(queryText) ? 1 : 7 } });
+        break;
       case "get_my_work_calendar":
       case "get_calendar": {
         const past = PAST_CALENDAR_CUE.test(queryText);
@@ -130,7 +143,7 @@ export function remainingToolNames(
     const matchingResults = resultsByTool.get(name) ?? [];
     // Keep the tool available if any deterministic slice failed or did not return.
     return matchingResults.length !== matchingCalls.length || matchingResults.some((result) => {
-      if (!result.ok) return true;
+      if (!result.ok) return result.failureCategory !== "permission_denied" && result.failureCategory !== "unavailable";
       try { return (JSON.parse(result.content) as { truncated?: boolean }).truncated === true; } catch { return false; }
     });
   });
@@ -158,6 +171,29 @@ export function compactPrefetchValue(tool: string, value: unknown): unknown {
     };
   }
   switch (tool) {
+    case "get_my_work_next_actions": {
+      const compactAction = (item: unknown) => isRecord(item) ? {
+        ...pick(item, ["kind", "taskId", "title", "startsAt", "endsAt", "minutes", "estimateEvidence", "estimateAdjusted", "estimateReason", "blockedBy", "source", "workspaceName", "projectName", "priority", "dueAt", "originalEstimateMinutes", "planningEstimateMinutes", "estimateAdjustmentReason"]),
+        ...(isRecord(item.goal) ? { goal: pick(item.goal, ["title", "status", "deadline"]) } : {}),
+        ...(isRecord(item.task) ? { task: pick(item.task, ["title", "status"]) } : {}),
+      } : item;
+      return {
+        ...pick(value, ["version", "generatedAt", "horizonDays", "summary", "scopeSummary", "taskSummary", "selectedScenario", "plannerWarnings", "writesPerformed", "proposalPersisted"]),
+        ...(isRecord(value.selectedScenario) ? { selectedScenario: pick(value.selectedScenario, ["title", "reason", "tradeoffs"]) } : {}),
+        nextActions: Array.isArray(value.nextActions) ? value.nextActions.slice(0, 3).map(compactAction) : [],
+        ...(value.recommendedNextAction === null || value.recommendedNextAction === undefined
+          ? { recommendedNextAction: null }
+          : { recommendedNextAction: compactAction(value.recommendedNextAction) }),
+        calendarCommitments: Array.isArray(value.calendarCommitments) ? value.calendarCommitments.slice(0, 10).map((item) => isRecord(item) ? {
+          ...pick(item, ["kind", "title", "startsAt", "endsAt", "status", "isAllDay", "provider", "location"]),
+          ...(isRecord(item.task) ? { task: pick(item.task, ["title", "status"]) } : {}),
+        } : item) : [],
+        unscheduled: Array.isArray(value.unscheduled) ? value.unscheduled.slice(0, 6).map((item) => isRecord(item) ? pick(item, ["title", "reason"]) : item) : [],
+        dailyCapacity: Array.isArray(value.dailyCapacity) ? value.dailyCapacity.slice(0, 7).map((item) => isRecord(item) ? pick(item, ["date", "freeWindowMinutes", "availableMinutes", "maxDailyMinutes", "committedMinutes", "scheduledMinutes", "remainingCapacityMinutes", "utilizationPercent"]) : item) : [],
+        plannerWarnings: Array.isArray(value.plannerWarnings) ? value.plannerWarnings.slice(0, 4) : [],
+        limitations: Array.isArray(value.limitations) ? value.limitations.slice(0, 3) : [],
+      };
+    }
     case "list_my_work_tasks":
       return {
         total: value.total,
@@ -285,15 +321,19 @@ export async function runPrefetch(
 ): Promise<PrefetchResult[]> {
   return Promise.all(calls.map(async (call): Promise<PrefetchResult> => {
     const tool = getTool(call.tool);
-    if (!tool || tool.mode !== "read") return { tool: call.tool, ok: false, content: "Tool unavailable." };
+    if (!tool || tool.mode !== "read") return { tool: call.tool, ok: false, content: "Tool unavailable.", failureCategory: "unavailable" };
     const parsed = tool.schema.safeParse(call.input);
-    if (!parsed.success) return { tool: call.tool, ok: false, content: "Invalid prefetch arguments." };
+    if (!parsed.success) return { tool: call.tool, ok: false, content: "Invalid prefetch arguments.", failureCategory: "invalid_arguments" };
     try {
       const result = await tool.execute(userId, parsed.data, workspaceId);
       const text = JSON.stringify(compactPrefetchValue(call.tool, result));
       return { tool: call.tool, ok: true, content: text.length > maxCharsPerResult ? JSON.stringify({ truncated: true, preview: text.slice(0, Math.max(100, maxCharsPerResult - 100)) }) : text };
-    } catch {
-      return { tool: call.tool, ok: false, content: "This data could not be loaded." };
+    } catch (error) {
+      const failureCategory = classifyPrefetchFailure(error);
+      const content = failureCategory === "permission_denied"
+        ? "Permission denied while retrieving this data. Do not retry this tool or claim the data is missing."
+        : "Data retrieval failed. Do not claim there are no records; explain that the data could not be verified. A single fallback read may be attempted if useful.";
+      return { tool: call.tool, ok: false, content, failureCategory };
     }
   }));
 }
@@ -302,7 +342,9 @@ export async function runPrefetch(
 export function formatPrefetch(results: readonly PrefetchResult[], maxTotalChars = 9000): Record<string, unknown> {
   const grouped = new Map<string, unknown[]>();
   for (const result of results) {
-    const parsed: unknown = result.ok ? safeParse(result.content) : { unavailable: result.content };
+    const parsed: unknown = result.ok
+      ? safeParse(result.content)
+      : { toolError: { category: result.failureCategory ?? "retrieval_failed", message: result.content } };
     const values = grouped.get(result.tool) ?? [];
     values.push(parsed);
     grouped.set(result.tool, values);

@@ -3,6 +3,7 @@ import { buildDialogueFrame } from "../../src/modules/ai/dialogue-intelligence.j
 import {
   buildIntentContextText,
   requiredToolForChatTurn,
+  shouldLoadSituation,
   resolveChatContextIntent,
   selectChatToolNames,
 } from "../../src/modules/ai/chat-context-router.js";
@@ -45,6 +46,9 @@ describe("live conversational quality benchmark fixtures", () => {
       const intent = resolveChatContextIntent(scenario.messages, frame);
       const routingText = buildIntentContextText(scenario.messages, frame);
       const allowed = selectChatToolNames(intent, routingText);
+      const needsSituation = shouldLoadSituation(intent, routingText, {
+        hasUnifiedMyWorkPlanner: allowed.includes("get_my_work_next_actions"),
+      });
       const providerHistory = scenario.messages.map((message) => message.role === "user"
         ? { role: "user" as const, text: message.content }
         : { role: "assistant" as const, text: message.content });
@@ -52,9 +56,27 @@ describe("live conversational quality benchmark fixtures", () => {
       if (scenario.expectedForcedFirstTool) {
         expect(requiredToolForChatTurn(intent, routingText, allowed, providerHistory), scenario.id).toBe(scenario.expectedForcedFirstTool);
       }
+      if (allowed.includes("get_my_work_next_actions")) {
+        expect(needsSituation, `${scenario.id}: planner replaces duplicate situation snapshot`).toBe(false);
+      }
       for (const name of scenario.expectedAllowedTools) expect(allowed, `${scenario.id}: expected ${name}`).toContain(name);
       for (const name of scenario.forbiddenAllowedTools ?? []) expect(allowed, `${scenario.id}: unexpected ${name}`).not.toContain(name);
     }
+  });
+});
+
+describe("read-only recommendation execution guard", () => {
+  it("forces one planner read, then stops instead of retrying after an error", () => {
+    const text = "بیا برنامه منو نگاه کن ببین باید چی کارا بکنم";
+    const intent = "workspace_insight" as const;
+    const allowed = selectChatToolNames(intent, text);
+    expect(allowed).toEqual(["get_my_work_next_actions"]);
+    const history = [{ role: "user" as const, text }];
+    expect(requiredToolForChatTurn(intent, text, allowed, history)).toBe("get_my_work_next_actions");
+    expect(requiredToolForChatTurn(intent, text, allowed, [
+      ...history,
+      { role: "tool" as const, results: [{ callId: "planner", name: "get_my_work_next_actions", content: "Permission denied.", isError: true }] },
+    ])).toBeUndefined();
   });
 });
 

@@ -1,0 +1,84 @@
+/* NEXORA v24 — correct the calendar breakpoints and remove duplicate page chrome. */
+
+/* Assistant workspace: remove the extra top inset and size both columns against
+   the viewport, keeping the history rail slightly shorter than the chat. */
+@media (min-width: 1024px) {
+  .assistant-page-v14 { margin-block-start: -26px; }
+  .assistant-product-chat-v14 {
+    height: min(900px,calc(100dvh - 105px));
+    min-height: 0;
+  }
+  .assistant-conversation-sidebar {
+    height: min(876px,calc(100dvh - 129px));
+    min-height: 0;
+  }
+}
+
+/* The global breadcrumb already identifies Calendar on desktop. Keep its first
+   row for view/date controls so the day heading and timeline have room below. */
+@media (min-width: 1024px) {
+  .calendar-v20-header { gap: 0; margin-bottom: 0; }
+  .calendar-v20-header .calendar-heading-copy { display: none; }
+  .calendar-v20-header-tools { grid-template-columns: auto minmax(0,1fr) auto; }
+  .calendar-v20-date-control { justify-self: center; }
+}
+
+/* Match the three-column day reference at desktop widths. The actual page uses
+   calendar-v19-day-layout; earlier responsive overrides targeted v20 instead. */
+.calendar-v19-day-layout {
+  grid-template-columns: minmax(190px,220px) minmax(0,1fr) minmax(238px,276px);
+  gap: clamp(10px,1vw,15px);
+}
+.calendar-v19-day-center { min-width: 0; }
+.calendar-v19-timeline-card { min-width: 0; }
+.calendar-v19-timeline-scroll { overscroll-behavior: contain; }
+
+/* Keep the seven-day view readable and prevent the right rail from being
+   pushed off-canvas on laptop widths. */
+.calendar-week-layout { min-width: 0; }
+.calendar-week-primary,
+.calendar-week-layout > .calendar-v18-ai-panel,
+.calendar-week-layout > .calendar-month-sidebar { min-width: 0; }
+.calendar-week-canvas { min-width: 0 !important; grid-template-columns: 54px repeat(7,minmax(0,1fr)) !important; }
+
+@media (max-width: 1279px) {
+  .calendar-v19-day-layout { grid-template-columns: 205px minmax(0,1fr); }
+  .calendar-v19-day-layout > .calendar-v19-right-rail {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+  }
+  .calendar-week-layout { grid-template-columns: minmax(0,1fr) 290px !important; }
+  .calendar-week-layout > .calendar-month-sidebar { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .calendar-week-layout > .calendar-v18-ai-panel { grid-column: 2; }
+  .calendar-week-canvas { grid-template-columns: 50px repeat(7,minmax(78px,1fr)) !important; }
+}
+
+@media (max-width: 1023px) {
+  .calendar-v20-header .calendar-heading-copy { display: block; }
+  .calendar-v19-day-layout { grid-template-columns: minmax(0,1fr); }
+  .calendar-v19-day-layout > .calendar-v19-left-rail,
+  .calendar-v19-day-layout > .calendar-v19-right-rail {
+    grid-column: 1;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .calendar-v19-day-layout > .calendar-v19-right-rail > .calendar-v19-day-insight { grid-column: 1 / -1; }
+  .calendar-week-layout { grid-template-columns: minmax(0,1fr) !important; }
+  .calendar-week-layout > .calendar-month-sidebar { grid-column: 1; grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .calendar-week-layout > .calendar-week-primary,
+  .calendar-week-layout > .calendar-v18-ai-panel { grid-column: 1; grid-row: auto; }
+  .calendar-week-layout > .calendar-v18-ai-panel { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .calendar-week-canvas { grid-template-columns: 48px repeat(7,minmax(90px,1fr)) !important; }
+}
+
+@media (max-width: 680px) {
+  .calendar-v19-day-layout > .calendar-v19-left-rail,
+  .calendar-v19-day-layout > .calendar-v19-right-rail,
+  .calendar-week-layout > .calendar-month-sidebar,
+  .calendar-week-layout > .calendar-v18-ai-panel { grid-template-columns: minmax(0,1fr); }
+  .calendar-v19-day-layout > .calendar-v19-right-rail > .calendar-v19-day-insight { grid-column: 1; }
+  .calendar-week-canvas { min-width: 0 !important; grid-template-columns: 46px repeat(7,minmax(94px,1fr)) !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calendar-v19-timeline-scroll { scroll-behavior: auto; }
+}

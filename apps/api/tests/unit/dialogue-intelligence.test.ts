@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildDialogueFrame } from "../../src/modules/ai/dialogue-intelligence.js";
+import { buildDialogueFrame, isInstructionalQuestion } from "../../src/modules/ai/dialogue-intelligence.js";
 
 describe("dialogue intelligence", () => {
+  it("recognizes a colloquial Persian how-to question as instructional rather than an action request", () => {
+    expect(isInstructionalQuestion("یه تسک رو چجوری درست می کنن؟")).toBe(true);
+  });
+
   it("recognizes a short Persian confirmation as a contextual reply", () => {
     const frame = buildDialogueFrame([
       { role: "user", content: "برای فردا یک برنامه سبک پیشنهاد بده." },

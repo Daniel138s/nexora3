@@ -55,6 +55,7 @@ import { buildDecisionBriefing } from "../decision-core.js";
 import { formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
 import {
   buildIntentContextText,
+  isRecommendationRequest,
   resolveChatContextIntent,
   requiredToolForChatTurn,
   hasExplicitTaskTitle,
@@ -1188,8 +1189,13 @@ async function completeChat(
   );
   const deterministicRecurringScheduleRequest = isDeterministicRecurringRoutineRequest(routingContextText)
     && containsTimeRange(routingContextText);
+  const previousUserRequest = [...boundedHistory.slice(0, -1)].reverse().find((message) => message.role === "user");
+  const deterministicReadOnlyRecommendationFollowUp = dialogueFrame.referencesPreviousContext
+    && /^(?:خودت\s*(?:ببین|نگاه\s*کن|بررسی\s*کن|چک\s*کن)|(?:ببین|نگاه\s*کن|بررسی\s*کن|چک\s*کن)\s*خودت)$/iu.test(normalizedLatestTurnText)
+    && Boolean(previousUserRequest && isRecommendationRequest(previousUserRequest.content));
   const useConversationUnderstanding = !isCompletedTaskReadFollowUp
     && !deterministicActionFollowUp
+    && !deterministicReadOnlyRecommendationFollowUp
     && !deterministicRecurringScheduleRequest
     && shouldUseConversationUnderstanding({
       messages: understandingMessages,
@@ -2429,7 +2435,9 @@ async function completeChat(
   // is explicitly required.
   const needsWorkspace = needsDecision || (intent === "planning" && !usePrefetch);
   const recall = recallKind(latestTurnText);
-  const needsSituation = shouldLoadSituation(intent, routingContextText) || recall === "episodes" || recall === "behavioral";
+  const needsSituation = shouldLoadSituation(intent, routingContextText, {
+    hasUnifiedMyWorkPlanner: selectedNames.includes("get_my_work_next_actions"),
+  }) || recall === "episodes" || recall === "behavioral";
   const threadQuery = recall === "first" || recall === "thread";
   const personal = personalizedQuery(latestTurnText);
   const crossConversationQuery = recall === "thread" || recall === "name" || recall === "decisions" || recall === "episodes" || recall === "behavioral" || recall === "workspace" || personal;
@@ -2613,6 +2621,9 @@ async function completeChat(
     addSystemSegment("prefetch_usage_rule", hasModelTools
       ? "Some read-only workspace facts are already supplied above. Use the remaining tools only for information not covered by those facts; do not fetch the same records again."
       : "The supplied workspace facts are read-only and may be partial. No tools are available this turn; answer from them and say what is missing instead of guessing.", "relevant");
+  }
+  if (selectedNames.includes("get_my_work_next_actions")) {
+    addSystemSegment("my_work_recommendation_safety", "get_my_work_next_actions is a read-only planner: its suggested blocks are not saved, approved, or applied. Treat current calendar commitments as existing facts and suggested blocks as proposals only; never claim that a suggestion was scheduled. An empty nextActions list means no feasible suggestion was produced in that horizon; check summary and unscheduled before drawing conclusions and never infer that no tasks exist. A permission_denied error means access was denied, not that records are absent; a retrieval_failed error means the records could not be verified. Do not repeat a failed planner call.", "required");
   }
   if (needsWorkspace && (dialogueFrame.referencesPreviousContext || dialogueFrame.turnKind === "short_reply")) {
     addSystemSegment("dialogue_continuity", userData("dialogue_continuity", dialogueFrame), "relevant");
@@ -3125,7 +3136,11 @@ async function runToolCall(
     };
   } catch (error) {
     if (signal?.aborted) throw error;
-    const message = error instanceof AppError ? error.message : "The tool failed.";
+    const message = error instanceof AppError && (error.statusCode === 401 || error.statusCode === 403)
+      ? "Permission denied for this operation. Do not retry it or claim the data is missing."
+      : tool.mode === "read"
+        ? "Data retrieval failed. Do not claim there are no records; explain that the data could not be verified."
+        : "The action could not be prepared. No change was made; do not claim it succeeded.";
     return { callId: call.id, name: call.name, content: message, isError: true };
   }
 }

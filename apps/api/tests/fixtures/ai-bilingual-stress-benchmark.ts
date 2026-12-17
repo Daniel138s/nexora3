@@ -137,9 +137,11 @@ function makeRoutingScenarios(): StressScenario[] {
         group: "routing",
         locale,
         text,
-        intent: template.family === "reschedule" && locale === "en" && (index === 2 || index === 7)
+        intent: template.family === "reschedule" && locale === "en" && index === 2
           ? "workspace_insight"
-          : template.intent,
+          : template.family === "reschedule" && locale === "en" && index === 7
+            ? "planning"
+            : template.intent,
         includes: template.includes,
         excludes: template.excludes,
       }));

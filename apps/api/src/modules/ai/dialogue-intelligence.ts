@@ -103,7 +103,7 @@ const STRONG_REFERENCES: Array<[RegExp, "pronoun_reference" | "ordinal_reference
   [phrase("(?:این|اون|آن) یکی|(?:این|اون|آن) مورد"), "demonstrative_reference"],
   [phrase("اولی|دومی|سومی|(?:مورد|گزینه) (?:اول|دوم|سوم|[1-3])|(?:اولین|دومین|سومین) (?:مورد|گزینه)"), "ordinal_reference"],
   [phrase("that one|this one|the same|same as before|same time|at the same time|same hour|move it|delete it|remove it|reschedule it|change it|update it|the (?:first|second|third) (?:one|option|item)|(?:first|second|third) (?:one|option|item)|option (?:one|two|three|[1-3])"), "ordinal_reference"],
-  [phrase("همین طور|به همین ترتیب|همین ساعت|همون ساعت|همان ساعت|حذفش کن|پاکش کن|بردارش|منتقلش کن|جابه.?جاش کن|بزارش|بذارش"), "pronoun_reference"],
+  [phrase("همین طور|به همین ترتیب|همین ساعت|همون ساعت|همان ساعت|حذفش کن|پاکش کن|بردارش|منتقلش کن|جابه.?جاش کن|بزارش|بذارش|خودت (?:ببین|نگاه کن|بررسی کن)"), "pronoun_reference"],
 ];
 
 /** Weak cues: bare pronouns/demonstratives. Only meaningful in short, non-self-contained turns. */
@@ -131,7 +131,8 @@ const PERSONALIZED_WORKSPACE_ADVICE = /(?:\b(?:prioriti[sz]e|organize|manage|fin
 export function isInstructionalQuestion(text: string): boolean {
   const normalized = normalizeDialogueText(text);
   const personalized = /(?:\b(?:my|our|mine|for me|to me)\b|من|برای من|کارهای من|تسک من)/iu.test(normalized);
-  return (HOW_TO_QUESTION.test(normalized) || (GENERIC_DEFINITION_QUESTION.test(normalized) && !personalized && !SPECIFIC_WORKSPACE_FACT_QUESTION.test(normalized))) && !PERSONALIZED_WORKSPACE_ADVICE.test(normalized);
+  const colloquialHowTo = /^(?:(?:یه|یک)\s+)?(?:تسک|وظیفه|کار)\s*(?:رو|را)?\s*(?:چطور|چطوری|چجوری|چه\s+جوری).{0,80}[؟?]?$/iu.test(normalized);
+  return (HOW_TO_QUESTION.test(normalized) || colloquialHowTo || (GENERIC_DEFINITION_QUESTION.test(normalized) && !personalized && !SPECIFIC_WORKSPACE_FACT_QUESTION.test(normalized))) && !PERSONALIZED_WORKSPACE_ADVICE.test(normalized);
 }
 
 const WORKSPACE_CHANGE = phrase(

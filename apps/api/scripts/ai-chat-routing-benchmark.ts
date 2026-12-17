@@ -56,13 +56,19 @@ function runRecommendationCase(scenario: (typeof chatRecommendationRoutingCases)
   const intent = resolveChatContextIntent(scenario.messages, frame);
   const routingText = buildIntentContextText(scenario.messages, frame);
   const allowedTools = selectChatToolNames(intent, routingText);
-  const text = scenario.messages.at(-1)?.content ?? "";
+  const firstTool = requiredToolForChatTurn(intent, routingText, allowedTools, providerHistory(scenario.messages));
+  const text = routingText;
   const failures = [
     ...(intent !== scenario.expectedIntent ? [`intent expected ${scenario.expectedIntent}, got ${intent}`] : []),
+    ...(scenario.expectedAllowedTools.includes("get_my_work_next_actions") && firstTool !== "get_my_work_next_actions"
+      ? [`first planner tool expected get_my_work_next_actions, got ${firstTool ?? "none"}`]
+      : []),
     ...scenario.expectedAllowedTools.filter((tool) => !allowedTools.includes(tool)).map((tool) => `missing required tool ${tool}`),
     ...scenario.forbiddenAllowedTools.filter((tool) => allowedTools.includes(tool)).map((tool) => `forbidden tool ${tool} is allowed`),
     ...(shouldLoadMemories(intent, text) ? [] : ["recommendation did not load relevant memories"]),
-    ...(shouldLoadSituation(intent, text) ? [] : ["recommendation did not load situation context"]),
+    ...(shouldLoadSituation(intent, text, { hasUnifiedMyWorkPlanner: allowedTools.includes("get_my_work_next_actions") })
+      ? ["recommendation would load a duplicate or out-of-scope situation snapshot"]
+      : []),
     ...(!shouldLoadDecisionBriefing(intent, text) ? [] : ["recommendation loaded the legacy selected-workspace decision briefing"]),
     ...allowedTools.filter((tool) => WRITE_TOOLS.has(tool)).map((tool) => `advisory request exposed write tool ${tool}`),
   ];

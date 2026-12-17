@@ -26,6 +26,7 @@ const FOCUS_CUE = /(?:\bfocus\b|\bdeep work\b|\bconcentration\b|تمرکز|جل�
 const MEMORY_CUE = /(?:remember|memory|memories|what do you know about me|what do you remember|یادت هست|یادت میاد|یادت باشه|یادت بماند|به خاطر بسپار|ذخیره کن|یادداشت کن|چی از من می‌دونی|چه چیزی از من می‌دانی|حافظه|ترجیحم|ترجیحات من)/iu;
 const CAPACITY_CUE = /(?:available time|time available|how much time (?:do i have|is available)|available hours|hours per week|capacity|workload|weekly hours|ساعت آزاد|زمان آزاد|ظرفیت|حجم کار|وقت دارم|چقدر وقت دارم|چقدر زمان دارم)/iu;
 const PRIORITY_CUE = /(?:prioriti[sz]e|what should i do next|what should i (?:tackle|knock out) first|what comes first|top priority|which item matters most|best next step|what should i work on next|next best|which tasks?.{0,35}(?:first|next|start|tackle)|where should i start|safely defer|what could i.{0,20}defer|اولویت|اولویت‌بندی|اولویت بندی|از کجا شروع کنم|چه کاری را اول|چی رو اول جمع کنم|اولویت امروز.{0,20}چی بذارم|چی از همه مهم.?تره|کار بعدی.{0,25}(?:بهتره|باید)|امروز روی چی تمرکز کنم|(?:کدوم|کدام).{0,25}(?:کار|تسک|وظیفه).{0,20}(?:اول|بعد|شروع|بزن|انجام)|چی رو.{0,30}(?:به فردا|فردا).{0,10}(?:بنداز|موکول))/iu;
+const SCHEDULE_ADVICE_CUE = /(?:بیا\s+)?(?:برنامه(?:ی)?\s+(?:منو|من\s*(?:رو|را)|مو|م|امو|ام\s*(?:رو|را))|برنامه\s+کاری(?:\s+من)?)\s*(?:رو\s*)?(?:نگاه\s+کن|چک\s+کن|بررسی\s+کن|ببین).{0,60}(?:(?:باید\s*)?(?:چی|چه)\s*کار(?:ا|هایی)?\s*(?:باید\s*)?بکنم|چیکار\s*کنم)|(?:look\s+at|check|review)\s+my\s+(?:work\s+)?schedule.{0,80}(?:tell|show)\s+me\s+what\s+(?:i\s+(?:should|need\s+to)\s+do|to\s+do)/iu;
 const RECOMMENDATION_CUE = /(\bwhat should i (?:do|work on|focus on|prioriti[sz]e)\b|\bwhat do you recommend\b|\bwhat(?:'s| is) (?:the )?(?:best|next) thing to do\b|\bcan you suggest what to (?:do|work on)\b|\bsuggest (?:what|something) i should (?:do|work on)\b|\brecommend.{0,30}(?:i do|work on|focus on|next)\b|\bwhat should (?:our|the) team focus on\b|\bwhat should i (?:tackle|knock out) first\b|\bwhat comes first\b|\btop priority\b|\bwhich item matters most\b|\bbest next step\b|\bwhat is the best next step\b|\bwhat should i work on next\b|\bwhich tasks?.{0,35}(?:first|next|start|tackle)\b|\bwhere should i start\b|\bwhat could i.{0,20}defer\b|\bsafely defer\b|\bwhat can i put off\b|چه کاری.{0,24}(?:اول|انجام بدم|بهتره)|چی رو اول جمع کنم|اولویت امروز.{0,20}چی بذارم|چی از همه مهم.?تره|کار بعدی.{0,25}(?:بهتره|باید)|امروز روی چی تمرکز کنم|چی کار کنم|چیکار کنم|پیشنهاد(?:ت|ات)?(?: چیه| چیست)?|چی پیشنهاد می.?کنی|پیشنهاد بده|به نظرت.{0,45}(?:چیکار|چه کار|کدام کار|روی چی|از کجا)|از کجا شروع کنم|اول چی کار کنم|اولویت(?:م|بندی)?(?: چیه| چیست)?|(?:کدوم|کدام).{0,25}(?:کار|تسک|وظیفه).{0,20}(?:اول|بعد|شروع|بزن|انجام)|چی رو.{0,30}(?:به فردا|فردا).{0,10}(?:بنداز|موکول)|برای امروز.{0,24}(?:چی|چه).{0,20}(?:کنم|پیشنهاد)|برای رسیدن به هدف.{0,40}(?:چه|چی).{0,30}(?:کنم|انجام بدم)|چه پیشنهادی.{0,40}(?:کار|عادت|برنامه|هدف|پروژه))/iu;
 const TEAM_SCOPE_CUE = /(?:\b(?:our team|the team|team workspace|workspace)\b|تیم|گروه)/iu;
 const PROGRESS_CUE = /(?:progress|پیشرفت|درصد انجام|چقدر جلو|چقدر پیشرفت)/iu;
@@ -102,8 +103,12 @@ const DETAIL_CUE = /(?:\b(?:in detail|detailed|thoroughly|step by step|with exam
 const SHORT_CUE = /(?:\b(?:briefly|brief|short answer|quick answer|tl;?dr)\b|خلاصه|کوتاه|مختصر|سریع بگو)/iu;
 
 /** Advisory work recommendations should read the user's plans, never expose write tools. */
-function isRecommendationRequest(text: string): boolean {
+export function isRecommendationRequest(text: string): boolean {
   const normalized = normalizeDialogueText(text);
+  if (SCHEDULE_ADVICE_CUE.test(normalized)
+    && !EXPLICIT_CHANGE_COMMAND.test(normalized)
+    && !PERSIAN_CHANGE_COMMAND.test(normalized)
+    && !CREATE_TASK_CUE.test(normalized)) return true;
   // A modal question about what could be deferred is advice, not permission to
   // mutate a task or schedule. This must outrank the broad Persian «بنداز» cue.
   if (/(?:چی\s*رو|کدوم\s+(?:کار|تسک)\s*رو).{0,35}(?:می\s*تونم|می\s*توانم).{0,25}(?:به\s*فردا|فردا).{0,12}بنداز/u.test(normalized)) return true;
@@ -326,6 +331,7 @@ export function resolveChatContextIntent(messages: ChatMessage[], frame: Dialogu
   if (frame.assistantAskedQuestion && frame.referencesPreviousContext) {
     for (const message of messages.slice(0, -1).reverse()) {
       if (message.role !== "user") continue;
+      if (buildDialogueFrame([{ role: "user", content: message.content }]).turnKind === "new_topic") break;
       const priorIntent = classifyStandalone(message);
       if (priorIntent !== "general_assistance") return priorIntent;
     }
@@ -338,20 +344,36 @@ export function resolveChatContextIntent(messages: ChatMessage[], frame: Dialogu
   if (frame.intentHint === "follow_up" || frame.referencesPreviousContext) {
     for (const message of messages.slice(0, -1).reverse()) {
       if (message.role !== "user") continue;
+      // An explicit topic switch is a hard continuity boundary. Never walk
+      // farther back and accidentally revive a stale task/workspace intent.
+      if (buildDialogueFrame([{ role: "user", content: message.content }]).turnKind === "new_topic") break;
       const priorIntent = classifyStandalone(message);
       if (priorIntent !== "general_assistance") return priorIntent;
+      if (!frame.assistantAskedQuestion) break;
     }
   }
 
   return "general_assistance";
 }
 
-export function shouldLoadSituation(intent: ChatContextIntent, text: string): boolean {
-  // A personal recommendation needs today's workload and capacity, even when
-  // the user does not explicitly mention the calendar or available hours.
+export function shouldLoadSituation(
+  intent: ChatContextIntent,
+  text: string,
+  context: { hasUnifiedMyWorkPlanner?: boolean } = {},
+): boolean {
+  const normalized = normalizeDialogueText(text);
+  const teamScoped = TEAM_SCOPE_CUE.test(normalized);
+  const recommendation = intent !== "general_assistance" && isRecommendationRequest(normalized);
+  // The unified read-only My Work planner already reads tasks, availability,
+  // internal/external commitments and planning constraints. A second personal
+  // situation snapshot would repeat several database queries. Team advice uses
+  // team-scoped tools and must not inject the user's personal workload.
+  const needsRecommendationSnapshot = recommendation
+    && !context.hasUnifiedMyWorkPlanner
+    && !teamScoped;
   return intent === "planning"
-    || (intent !== "general_assistance" && isRecommendationRequest(text))
-    || (intent !== "general_assistance" && CAPACITY_CUE.test(text) && !FOCUS_CUE.test(text));
+    || needsRecommendationSnapshot
+    || (intent !== "general_assistance" && !teamScoped && CAPACITY_CUE.test(normalized) && !FOCUS_CUE.test(normalized));
 }
 
 export function shouldLoadMemories(intent: ChatContextIntent, text: string): boolean {
@@ -370,9 +392,12 @@ export function selectChatToolNames(intent: ChatContextIntent, text: string): st
   text = normalizeDialogueText(text);
   if (intent === "workspace_insight" && isRecommendationRequest(text)) {
     const teamScope = TEAM_SCOPE_CUE.test(text);
+    // The unified, read-only planner already includes current calendar
+    // commitments alongside task recommendations. Do not fetch the same
+    // calendar a second time for an advisory request.
     const names = new Set<string>(teamScope
       ? ["list_tasks", "get_team_analytics"]
-      : ["get_my_work_next_actions", "get_my_work_calendar"]);
+      : ["get_my_work_next_actions"]);
     if (GOAL_CUE.test(text)) names.add("list_goals");
     if (GOAL_INTELLIGENCE_CUE.test(text)) names.add("goal_intelligence");
     if (PROJECT_CUE.test(text)) names.add("list_projects");
@@ -662,7 +687,9 @@ export function requiredToolForChatTurn(
 
   if (intent === "workspace_insight" && isRecommendationRequest(normalizedText) && allowed.has("get_my_work_next_actions")) {
     const priorRecommendation = toolResult(conversation, "get_my_work_next_actions");
-    if (!priorRecommendation || priorRecommendation.isError) return "get_my_work_next_actions";
+    // Force one grounded planner read, never a retry loop after an error. The
+    // model receives the explicit failure category and must report uncertainty.
+    if (!priorRecommendation) return "get_my_work_next_actions";
     return undefined;
   }
 
