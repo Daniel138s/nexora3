@@ -19,6 +19,7 @@ describe("deterministic chat action parsing", () => {
     ["برای فردا یک تسک بساز ساعت ۶ تا ۸ به عنوان فیزیک ۲", "فیزیک ۲"],
     ["برای فردا یک تسک به اسم «فیزیک 4 - تست تقویم» بساز، از ساعت ۶ تا ۸", "فیزیک 4 - تست تقویم"],
     ["یه تسک واسه فردا با اسم فیزیک ۴ بذار", "فیزیک ۴"],
+    ["بيا براي فردا ساعت 6 تا 7 عصر برام تسک بزار به عهوان تنيس", "تنیس"],
     ["Create a task to study English and schedule it tomorrow from 3 to 4", "study English"],
     ["Can you set up a task for me to follow up the invoice tomorrow?", "follow up the invoice"],
     ["میشه برام یه تسک بزنی برای فردا پیگیری فاکتور", "پیگیری فاکتور"],
@@ -108,6 +109,8 @@ describe("deterministic chat action parsing", () => {
   it("detects a calendar request even when the calendar verb is far from the noun", () => {
     expect(isExplicitCalendarRequest("بيا تو تقويم براي فردا ساعت 9 شب تا 10 يک تسک با موضوع فيزيک بزار")).toBe(true);
     expect(isExplicitCalendarRequest("توی تقویم هم بزارش")).toBe(true);
+    expect(isExplicitCalendarRequest("بیا توی برنامم بزارش")).toBe(true);
+    expect(isExplicitCalendarRequest("بیا توی برنامه‌م بزارش")).toBe(true);
     expect(isExplicitCalendarRequest("Show my calendar tomorrow")).toBe(false);
     expect(isExplicitCalendarRequest("از تقویم حذفش کن بزارش برای پس فردا")).toBe(false);
     expect(isExplicitCalendarRequest("برای فردا ساعت ۱۵:۰۰ تا ۱۶:۰۰ زمان مطالعه بگذارید")).toBe(true);
@@ -140,6 +143,18 @@ describe("deterministic chat action parsing", () => {
     expect(parsed).toMatchObject({
       startsAt: new Date("2026-12-06T17:30:00.000Z"),
       endsAt: new Date("2026-12-06T18:30:00.000Z"),
+    });
+  });
+
+  it("resolves named Persian and English weekdays to the next matching local date", () => {
+    const now = new Date("2026-12-18T18:00:00.000Z"); // Friday evening in Europe/Berlin.
+    expect(parseCalendarWindow("شنبه ساعت ۷ تا ۸ شب", now, "Europe/Berlin")).toMatchObject({
+      startsAt: new Date("2026-12-19T18:00:00.000Z"),
+      endsAt: new Date("2026-12-19T19:00:00.000Z"),
+    });
+    expect(parseCalendarWindow("Saturday 7 to 8 PM", now, "Europe/Berlin")).toMatchObject({
+      startsAt: new Date("2026-12-19T18:00:00.000Z"),
+      endsAt: new Date("2026-12-19T19:00:00.000Z"),
     });
   });
 

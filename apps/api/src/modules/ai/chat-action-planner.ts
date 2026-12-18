@@ -61,7 +61,10 @@ export function extractTaskTitle(input: string): string | undefined {
   const latestVerbTitle = latestLine.match(/(?:بذار|بزار|بگذار|ثبت\s+کن|اضافه\s+کن)\s+(.+?)\s*$/iu)
     ?? latestLine.match(/\b(?:add|put|schedule|place)\s+(?!(?:(?:a|an|the|new)\s+)?task\b)(.+?)\s*$/iu);
   if (latestVerbTitle?.[1]) {
-    const rawTitle = latestVerbTitle[1].replace(/^(?:(?:a|an|the|new)\s+)?task\s*[:：-]\s*/iu, "").replace(/^(?:برای|به)\s+/iu, "");
+    const rawTitle = latestVerbTitle[1]
+      .replace(/^(?:(?:a|an|the|new)\s+)?task\s*[:：-]\s*/iu, "")
+      .replace(/^(?:برای|به)\s+/iu, "")
+      .replace(/^(?:عنوان|عهوان|موضوع|اسم)\s+/iu, "");
     const title = cleanTitle(rawTitle);
     if (title && /[\p{L}]{2,}/u.test(title) && !/^(?:it|this|that|همین|همان|این|آن)$/iu.test(title)) return title;
   }
@@ -134,7 +137,7 @@ export function isExplicitCalendarRequest(input: string): boolean {
   // A move/delete request can contain both a removal verb and a later "put it
   // there" phrase. Do not reinterpret that mutation as a new calendar add.
   if (detectCalendarMutationKind(text)) return false;
-  const mentionsCalendar = /(?:تقویم|calendar)/iu.test(text);
+  const mentionsCalendar = /(?:تقویم|calendar|(?:توی|داخل|به|در)\s*(?:برنامه|برنامم|برنامه‌م|برنامه‌ام|برنامه ام|برنامهٔ من|برنامه من))/iu.test(text);
   const calendarAction = /(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|قرار\s+بده(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|بنداز|\b(?:put|add|place|schedule|book)\b)/iu.test(text);
   // Natural Persian placement often omits the literal word "calendar":
   // «برای فردا ساعت ۱۵ تا ۱۶ زمان مطالعه بگذار». This is still an explicit
@@ -284,8 +287,20 @@ export function parseCalendarWindow(
   }
 
   let dateParts = fallbackDate ? localDate(fallbackDate, timezone) : localDate(now, timezone);
-  const dateReferences = [...value.matchAll(/(20\d{2}-\d{2}-\d{2}|\bday after tomorrow\b|\btomorrow\b|\btoday\b|پس\s*فردا|فردا|امروز)/giu)];
+  const dateReferencePattern = /(20\d{2}-\d{2}-\d{2}|\bday after tomorrow\b|\btomorrow\b|\btoday\b|پس\s*فردا|فردا|امروز|\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b|سه\s*شنبه|یکشنبه|دوشنبه|چهارشنبه|پنجشنبه|جمعه|شنبه)/giu;
+  const dateReferences = [...value.matchAll(dateReferencePattern)];
   const lastDateReference = dateReferences.at(-1)?.[1];
+  const weekdayIndexes: Record<string, number> = {
+    sunday: 0, یکشنبه: 0,
+    monday: 1, دوشنبه: 1,
+    tuesday: 2, "سه شنبه": 2,
+    wednesday: 3, چهارشنبه: 3,
+    thursday: 4, پنجشنبه: 4,
+    friday: 5, جمعه: 5,
+    saturday: 6, شنبه: 6,
+  };
+  const weekdayReference = lastDateReference?.toLocaleLowerCase();
+  const explicitWeekday = weekdayReference !== undefined && weekdayIndexes[weekdayReference] !== undefined;
   if (lastDateReference && /^20\d{2}-/u.test(lastDateReference)) {
     const [year, month, day] = lastDateReference.split("-").map(Number) as [number, number, number];
     dateParts = { year, month, day, weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
@@ -295,12 +310,23 @@ export function parseCalendarWindow(
     dateParts = addDays(localDate(now, timezone), 1);
   } else if (lastDateReference && /(?:today|امروز)/iu.test(lastDateReference)) {
     dateParts = localDate(now, timezone);
+  } else if (explicitWeekday && weekdayReference) {
+    const current = localDate(now, timezone);
+    const daysAhead = (weekdayIndexes[weekdayReference]! - current.weekday + 7) % 7;
+    dateParts = addDays(current, daysAhead);
   } else if (!fallbackDate) {
     return { clarification: "برای ثبت در تقویم، روز موردنظر را هم مشخص کن؛ مثلاً امروز یا فردا." };
   }
 
-  const startsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: startHour, minute: startMinute }, timezone);
-  const endsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: endHour, minute: endMinute }, timezone);
+  let startsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: startHour, minute: startMinute }, timezone);
+  let endsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: endHour, minute: endMinute }, timezone);
+  // A weekday that is today means today if the requested time is still ahead;
+  // otherwise it refers to the next occurrence, not a past calendar slot.
+  if (explicitWeekday && dateParts.weekday === localDate(now, timezone).weekday && startsAt <= now) {
+    dateParts = addDays(dateParts, 7);
+    startsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: startHour, minute: startMinute }, timezone);
+    endsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: endHour, minute: endMinute }, timezone);
+  }
   if (endsAt <= startsAt || toLocalIsoDate(startsAt, timezone) !== toLocalIsoDate(new Date(endsAt.getTime() - 1), timezone)) {
     return { clarification: "این بازه باید در یک روز تقویمی و با پایان بعد از شروع باشد. لطفاً زمان را دوباره مشخص کن." };
   }

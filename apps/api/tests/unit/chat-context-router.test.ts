@@ -33,6 +33,19 @@ describe("chat context routing", () => {
     expect(chatOutputBudget("workspace_insight", 1200, "خلاصه بگو")).toBe(620);
   });
 
+  it("routes a personal agenda request and a terse 'both' follow-up to both tasks and calendar", () => {
+    const messages: ChatMessage[] = [
+      { role: "user", content: "برنامه من چیه؟" },
+      { role: "assistant", content: "منظورت تقویمه یا کارهای انجام‌نشده؟" },
+      { role: "user", content: "هر دو رو بیار" },
+    ];
+    const intent = route(messages);
+    const frame = buildDialogueFrame(messages);
+    const context = buildIntentContextText(messages, frame);
+    expect(intent).toBe("workspace_insight");
+    expect(selectChatToolNames(intent, context)).toEqual(expect.arrayContaining(["list_my_work_tasks", "get_my_work_calendar"]));
+  });
+
   it("uses the selected workspace for generic task lists and My Work for personal cross-workspace lists", () => {
     const messages: ChatMessage[] = [{ role: "user", content: "please list tasks" }];
     expect(route(messages)).toBe("workspace_insight");
@@ -583,6 +596,15 @@ describe("chat context routing", () => {
     const text = "این تسک رو فردا ساعت ۹ تا ۱۰ توی تقویم بزار";
     const tools = selectChatToolNames(route([{ role: "user", content: text }]), text);
     expect(tools).toEqual(expect.arrayContaining(["list_tasks", "get_my_work_calendar", "commit_schedule"]));
+    expect(tools).not.toContain("propose_schedule");
+  });
+
+  it("routes colloquial 'put it in my schedule' wording to an approval-gated calendar write", () => {
+    const text = "من شنبه ساعت 7 تا 8 شب کلاس شنا دارم، بیا توی برنامم بزارش";
+    const intent = route([{ role: "user", content: text }]);
+    const tools = selectChatToolNames(intent, text);
+    expect(intent).toBe("workspace_change");
+    expect(tools).toContain("commit_schedule");
     expect(tools).not.toContain("propose_schedule");
   });
 

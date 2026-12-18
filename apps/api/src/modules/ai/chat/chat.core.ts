@@ -48,6 +48,7 @@ import {
 import { classifySemanticIntent, type SemanticIntentFrame } from "../semantic-intent.js";
 import { extractRequestedAssigneeName, isTaskAssigneeRequest, normalizeCreateTaskAssigneeInput } from "../task-assignee-resolution.js";
 import { isDeterministicRecurringRoutineRequest, shouldPrepareTaskCreationDeterministically } from "../chat-action-guards.js";
+import { parseCalendarScheduleEvents } from "../chat-calendar-schedule.js";
 import { chatOutputBudgetForProfile, chooseChatModelProfile, shouldUseCompactActionPrompt, shouldUseCompactReadPrompt } from "../chat-model-routing.js";
 import { resolveChatLocale } from "../chat-language.js";
 import {
@@ -2558,6 +2559,10 @@ async function completeChat(
   // prepared deterministically when the user explicitly says to put them on
   // the calendar. Task-linked requests above stay on the atomic create_task path.
   if (!selectedNames.includes("create_task") && selectedNames.includes("commit_schedule") && isExplicitCalendarRequest(contextText)) {
+    const multiEventResult = parseCalendarScheduleEvents(contextText, now, user.timezone);
+    if (multiEventResult && "clarification" in multiEventResult) {
+      return { reply: multiEventResult.clarification, toolsUsed: [], pendingActions: [], semanticIntent };
+    }
     const latestUserCalendarTitle = extractCalendarBlockTitle(lastUserText);
     const isDistinctCalendarCreation = isExplicitCalendarRequest(lastUserText) && !isCalendarAttachmentRequest(lastUserText);
     const title = latestNluCalendarTitle
@@ -2567,7 +2572,7 @@ async function completeChat(
           ?? contextualNluCalendarTitle
           ?? extractCalendarBlockTitle(contextText)
           ?? trustedConversationUnderstanding?.slots.calendarTitle?.value);
-    if (!title) {
+    if (!multiEventResult && !title) {
       return {
         reply: chatLocale === "fa" ? "عنوان برنامه‌ای که باید در تقویم ثبت کنم چیست؟" : "What title should I use for the calendar block?",
         toolsUsed: [],
@@ -2575,7 +2580,7 @@ async function completeChat(
         semanticIntent,
       };
     }
-    if (!containsTimeRange(contextText)) {
+    if (!multiEventResult && !containsTimeRange(contextText)) {
       return {
         reply: chatLocale === "fa" ? "برای ثبت در تقویم، روز و بازهٔ دقیق شروع و پایان را مشخص کن؛ مثلاً فردا از ۱۸:۰۰ تا ۱۹:۰۰." : "Please provide the day and exact start/end time range, for example tomorrow from 18:00 to 19:00.",
         toolsUsed: [],
@@ -2583,30 +2588,41 @@ async function completeChat(
         semanticIntent,
       };
     }
-    const parsedWindow = parseCalendarWindow(resolvedCalendarText, now, user.timezone);
-    if (!parsedWindow) {
-      return {
-        reply: chatLocale === "fa" ? "روز و ساعت معتبر را مشخص کن؛ مثلاً فردا ساعت ۱۸:۰۰ تا ۱۹:۰۰." : "Please provide a valid day and time range.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-    if ("clarification" in parsedWindow) {
-      return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: [], semanticIntent };
+    let blocks: Array<{ title: string; startsAt: Date; endsAt: Date }>;
+    if (multiEventResult) {
+      blocks = multiEventResult.events;
+    } else {
+      const parsedWindow = parseCalendarWindow(resolvedCalendarText, now, user.timezone);
+      if (!parsedWindow) {
+        return {
+          reply: chatLocale === "fa" ? "روز و ساعت معتبر را مشخص کن؛ مثلاً فردا ساعت ۱۸:۰۰ تا ۱۹:۰۰." : "Please provide a valid day and time range.",
+          toolsUsed: [],
+          pendingActions: [],
+          semanticIntent,
+        };
+      }
+      if ("clarification" in parsedWindow) {
+        return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: [], semanticIntent };
+      }
+      blocks = [{ title: title!, startsAt: parsedWindow.startsAt, endsAt: parsedWindow.endsAt }];
     }
     const selectedWorkspace = await getWorkspaceAccess(userId, workspaceId);
     const wantsTeamWorkspace = selectedWorkspace.type === "team" && /(?:تیم|گروه|workspace|team|project)/iu.test(contextText);
     const queued = await queuePendingAction(userId, selectedWorkspace.id, "commit_schedule", {
       workspaceTarget: wantsTeamWorkspace ? "selected" : "personal",
-      blocks: [{ title, startsAt: parsedWindow.startsAt, endsAt: parsedWindow.endsAt }],
+      blocks,
     }, now);
     const pendingActions = await loadActions(userId, [queued.action.id], selectedWorkspace.id);
-    const range = formatCalendarRange(parsedWindow.startsAt, parsedWindow.endsAt, chatLocale, user.timezone);
+    const scheduleSummary = blocks.map((block) => `«${block.title}»، ${formatCalendarRange(block.startsAt, block.endsAt, chatLocale, user.timezone)}`).join("؛ ");
+    const reply = blocks.length > 1
+      ? chatLocale === "fa"
+        ? `این برنامه‌ها برای ثبت در تقویم آمادهٔ تأیید هستند: ${scheduleSummary}. همه با یک تأیید ثبت می‌شوند؛ هنوز چیزی تغییر نکرده است.`
+        : `These calendar blocks are ready for approval: ${blocks.map((block) => `"${block.title}" at ${formatCalendarRange(block.startsAt, block.endsAt, chatLocale, user.timezone)}`).join("; ")}. They will be applied together; nothing has changed yet.`
+      : chatLocale === "fa"
+        ? `برنامهٔ «${blocks[0]!.title}» برای ${formatCalendarRange(blocks[0]!.startsAt, blocks[0]!.endsAt, chatLocale, user.timezone)} آمادهٔ تأیید است و منتظر تأیید توست. هنوز در تقویم ثبت نشده؛ «تأیید و اجرا» را بزن.`
+        : `Calendar block "${blocks[0]!.title}" for ${formatCalendarRange(blocks[0]!.startsAt, blocks[0]!.endsAt, chatLocale, user.timezone)} is ready for approval. It has not been added yet; select Approve & apply.`;
     return {
-      reply: chatLocale === "fa"
-        ? `برنامهٔ «${title}» برای ${range} آمادهٔ تأیید است و منتظر تأیید توست. هنوز در تقویم ثبت نشده؛ «تأیید و اجرا» را بزن.`
-        : `Calendar block "${title}" for ${range} is ready for approval. It has not been added yet; select Approve & apply.`,
+      reply,
       toolsUsed: ["commit_schedule"],
       pendingActions,
       semanticIntent,
