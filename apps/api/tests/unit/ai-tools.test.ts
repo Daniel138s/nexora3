@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { getTool, toolDefinitions } from "../../src/modules/ai/ai.tools.js";
+import { getTool, toolDefinitions, validateToolRegistry } from "../../src/modules/ai/ai.tools.js";
 
 describe("AI tool registry", () => {
+  it("attaches mandatory effect policy and keeps persistent drafts out of Prefetch", () => {
+    expect(() => validateToolRegistry()).not.toThrow();
+    for (const name of ["propose_goal_plan", "propose_schedule", "propose_reschedule"]) {
+      expect(getTool(name)?.policy).toMatchObject({ dispatch: "draft", prefetch: false, approval: "review" });
+      expect(getTool(name)?.policy.effects).toContain("draft_persistence");
+    }
+    for (const name of ["create_task", "commit_schedule", "delete_task"]) {
+      expect(getTool(name)?.policy).toMatchObject({ dispatch: "approval_write", prefetch: false, approval: "required" });
+    }
+    expect(getTool("list_tasks")?.policy).toMatchObject({ dispatch: "query", prefetch: true, approval: "none" });
+  });
   it("exposes context tools for goals, projects, routines, calendar, and focus history", () => {
     const names = toolDefinitions().map((tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining([

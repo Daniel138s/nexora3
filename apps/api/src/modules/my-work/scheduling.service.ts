@@ -10,7 +10,6 @@ import { buildAdaptiveSchedulingOptions, type AdaptiveScheduleScenarioId, type A
 import { buildAdaptiveReschedulingSummary, recoveryContextExplanation } from "../schedule/adaptive-rescheduling.js";
 import { buildNextActionBriefing } from "../ai/decision-core.js";
 import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, assertUserCalendarConnectionsFresh, loadSchedulePolicyContext } from "../schedule/schedule-policy.js";
-import { sweepMissed as sweepElapsedScheduleBlocks } from "../schedule/schedule.service.js";
 import type { PlannerInput } from "../schedule/planner.js";
 import type { BlockInput } from "../schedule/schedule.schema.js";
 import {
@@ -696,12 +695,8 @@ export async function proposeMyWorkSchedule(
  * original deadline can still be met.
  */
 export async function proposeMyWorkReschedule(userId: string, input: ProposeMyWorkRescheduleInput, now = new Date()) {
-  // Match the calendar's existing housekeeping behavior so My Work can recover
-  // elapsed blocks even when the user has not opened the Calendar page first.
-  const sweepMembership = await prisma.workspaceMember.findFirst({ where: { userId, workspace: { type: "personal", ownerId: userId } }, select: { workspaceId: true } });
-  const sweepResult = sweepMembership
-    ? await sweepElapsedScheduleBlocks(userId, sweepMembership.workspaceId, now)
-    : { missedCount: 0, taskIds: [] as string[] };
+  // Proposal generation is a pure preview: elapsed-block housekeeping belongs to calendar workflows.
+  const elapsedBlocksMarkedMissed = 0;
   const snapshot = await loadUnifiedSnapshot(prisma, userId, {
     horizonDays: input.horizonDays,
     ...(input.taskIds ? { taskIds: input.taskIds } : {}),
@@ -759,7 +754,7 @@ export async function proposeMyWorkReschedule(userId: string, input: ProposeMyWo
         horizonDays: input.horizonDays,
         ...(input.reason ? { reason: input.reason } : {}),
         ...(input.notes ? { notes: input.notes } : {}),
-        elapsedBlocksMarkedMissed: sweepResult.missedCount,
+        elapsedBlocksMarkedMissed,
       }),
     };
   });
@@ -769,7 +764,7 @@ export async function proposeMyWorkReschedule(userId: string, input: ProposeMyWo
     scenarios: scenarioRecovery,
     rescheduling: {
       ...recommendedRecovery,
-      elapsedBlocksMarkedMissed: sweepResult.missedCount,
+      elapsedBlocksMarkedMissed,
       contextExplanation: recoveryContextExplanation(input.reason),
     },
   };

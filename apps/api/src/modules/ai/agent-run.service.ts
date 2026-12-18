@@ -19,6 +19,8 @@ import { env } from "../../config/env.js";
 import type { ProviderMessage, ToolCall, ToolDefinition } from "./provider.js";
 import { compactAgentHistory } from "./conversation.js";
 import { classifySemanticIntent } from "./semantic-intent.js";
+import { executeAiTool } from "./tool-executor.js";
+import { blocksDraftAuthorization } from "./chat-context-router.js";
 import { agentOutputBudgetForProfile, chooseAgentModelProfile } from "./agent-model-routing.js";
 import { containsTimeRange, extractCalendarBlockTitle, extractTaskTitle, parseCalendarWindow } from "./chat-action-planner.js";
 import { isDeterministicRecurringRoutineRequest } from "./chat-action-guards.js";
@@ -443,23 +445,38 @@ async function processAgentRun(runId: string, userId: string, expectedStatus: "q
             durationMinutes,
             isActive: true,
           };
-          const routineTool = getTool("create_routine");
-          const parsedRoutineArgs = routineTool?.schema.safeParse(routineArgs);
-          if (startDate <= endDate && parsedRoutineArgs?.success) {
+          const routineExecution = await executeAiTool({
+            toolName: "create_routine",
+            input: routineArgs,
+            context: {
+              source: "agent",
+              userId,
+              workspaceId: run.workspaceId,
+              agentRunId: runId,
+              authorization: {
+                intent: classifySemanticIntent(run.objective),
+                requestText: run.objective,
+                blockedByUserRestriction: blocksDraftAuthorization(run.objective),
+              },
+              ...(blocksDraftAuthorization(run.objective) ? { restrictions: { noMutation: true } } : {}),
+            },
+          });
+          if (startDate <= endDate && routineExecution.status === "approval_required") {
+            const approvedRoutineArgs = routineExecution.validatedArgs;
             const callId = randomUUID();
             const nextConversation: ProviderMessage[] = [
               ...conversation,
-              { role: "assistant", toolCalls: [{ id: callId, name: "create_routine", input: parsedRoutineArgs.data }] },
+              { role: "assistant", toolCalls: [{ id: callId, name: "create_routine", input: approvedRoutineArgs }] },
               { role: "tool", results: [{ callId, name: "create_routine", content: "Pending user approval. The recurring routine and calendar occurrences have NOT been created yet." }] },
             ];
-            const expiresAt = await resolvePendingActionExpiry(userId, "create_routine", parsedRoutineArgs.data, runtimeNow, ACTION_TTL_MS);
+            const expiresAt = await resolvePendingActionExpiry(userId, "create_routine", approvedRoutineArgs, runtimeNow, ACTION_TTL_MS);
             const action = await prisma.$transaction(async (tx) => {
               const createdAction = await tx.aiPendingAction.create({
                 data: {
                   userId,
                   workspaceId: run.workspaceId,
                   tool: "create_routine",
-                  args: toInputJson(parsedRoutineArgs.data),
+                  args: toInputJson(approvedRoutineArgs),
                   expiresAt,
                   agentRunId: runId,
                   providerCallId: callId,
@@ -480,7 +497,7 @@ async function processAgentRun(runId: string, userId: string, expectedStatus: "q
                   sequence: firstSequence,
                   kind: "approval",
                   status: "waiting_approval",
-                  title: `Approval required: ${routineTool!.summarize(parsedRoutineArgs.data)}`,
+                  title: `Approval required: ${routineExecution.summary}`,
                   detail: "The recurring routine is prepared, but no routine or calendar occurrence will be created until approval.",
                   payload: toInputJson({ actionId: createdAction.id, tool: "create_routine", round: 1 }),
                 },
@@ -732,47 +749,68 @@ async function processAgentRun(runId: string, userId: string, expectedStatus: "q
           continue;
         }
 
-        const tool = getTool(call.name);
-        if (!tool) {
-          const content = `Unknown tool "${call.name}". This tool is not available in NEXORA.`;
-          results.push({ callId: call.id, name: call.name, content, isError: true });
-          await addStep(runId, { kind: "error", status: "failed", title: `Unavailable tool: ${call.name}`, detail: content, completed: true });
-          continue;
-        }
-
-        const parsed = tool.schema.safeParse(call.input);
-        if (!parsed.success) {
-          const content = `Invalid tool arguments: ${parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")}`;
-          results.push({ callId: call.id, name: call.name, content, isError: true });
-          await addStep(runId, { kind: "error", status: "failed", title: `Invalid arguments for ${tool.name}`, detail: content, completed: true });
-          continue;
-        }
-
-        if (tool.mode === "read" && writeActionCreated) {
+        const registeredTool = getTool(call.name);
+        if (writeActionCreated && registeredTool?.policy.dispatch !== "approval_write") {
           const content = "Deferred until the proposed write is approved. A verification read must run after the actual write result is available.";
           results.push({ callId: call.id, name: call.name, content, isError: true });
-          await addStep(runId, { kind: "system", status: "completed", title: `Verification deferred: ${tool.name}`, detail: content, completed: true });
+          await addStep(runId, { kind: "system", status: "completed", title: `Verification deferred: ${call.name}`, detail: content, completed: true });
           continue;
         }
 
-        if (tool.mode === "read") {
-          try {
-            const value = await tool.execute(userId, parsed.data, run.workspaceId);
-            const content = toolResultText(value);
-            results.push({ callId: call.id, name: call.name, content });
-            await addStep(runId, {
-              kind: "tool",
-              status: "completed",
-              title: tool.summarize(parsed.data),
-              detail: "Read-only workspace data was retrieved. No workspace changes were applied.",
-              payload: { round: round + 1, preview: content.slice(0, STEP_PREVIEW_CHARS), truncated: content.length > STEP_PREVIEW_CHARS },
-              completed: true,
-            });
-          } catch (error) {
-            const content = error instanceof AppError ? error.message : "The read-only tool failed.";
-            results.push({ callId: call.id, name: call.name, content, isError: true });
-            await addStep(runId, { kind: "error", status: "failed", title: `Tool failed: ${tool.name}`, detail: content, completed: true });
-          }
+        const execution = await executeAiTool({
+          toolName: call.name,
+          input: call.input,
+          context: {
+            source: "agent",
+            userId,
+            workspaceId: run.workspaceId,
+            agentRunId: runId,
+            authorization: {
+              intent: semanticIntent,
+              requestText: run.objective,
+              blockedByUserRestriction: blocksDraftAuthorization(run.objective),
+            },
+            ...(blocksDraftAuthorization(run.objective) ? { restrictions: { noMutation: true } } : {}),
+          },
+        });
+
+        if (execution.status === "cancelled") {
+          const content = "The tool execution was cancelled.";
+          results.push({ callId: call.id, name: call.name, content, isError: true });
+          await addStep(runId, { kind: "system", status: "cancelled", title: `Cancelled: ${call.name}`, detail: content, completed: true });
+          continue;
+        }
+        if (execution.status === "invalid_input") {
+          const content = `Invalid tool arguments: ${execution.issues.map((issue) => issue.path || "arguments").join(", ")}`;
+          results.push({ callId: call.id, name: call.name, content, isError: true });
+          await addStep(runId, { kind: "error", status: "failed", title: `Invalid arguments for ${call.name}`, detail: content, completed: true });
+          continue;
+        }
+        if (execution.status === "denied") {
+          const content = execution.code === "POLICY_DENIED"
+            ? "This operation is not authorized by the user's mission. No action was performed."
+            : "This tool is unavailable for the current mission.";
+          results.push({ callId: call.id, name: call.name, content, isError: true });
+          await addStep(runId, { kind: "error", status: "failed", title: `Tool denied: ${call.name}`, detail: content, completed: true });
+          continue;
+        }
+        if (execution.status === "failed") {
+          const content = execution.error.message;
+          results.push({ callId: call.id, name: call.name, content, isError: true });
+          await addStep(runId, { kind: "error", status: "failed", title: `Tool failed: ${call.name}`, detail: content, completed: true });
+          continue;
+        }
+        if (execution.status === "success") {
+          const content = toolResultText(execution.data);
+          results.push({ callId: call.id, name: call.name, content });
+          await addStep(runId, {
+            kind: "tool",
+            status: "completed",
+            title: execution.summary ?? call.name,
+            detail: "Tool execution completed without directly applying an approval-gated mutation.",
+            payload: { round: round + 1, preview: content.slice(0, STEP_PREVIEW_CHARS), truncated: content.length > STEP_PREVIEW_CHARS },
+            completed: true,
+          });
           continue;
         }
 
@@ -782,19 +820,19 @@ async function processAgentRun(runId: string, userId: string, expectedStatus: "q
         if (writeActionCreated) {
           const content = "Deferred until the previous proposed change is approved and its result is verified. This write was not queued.";
           results.push({ callId: call.id, name: call.name, content, isError: true });
-          await addStep(runId, { kind: "system", status: "completed", title: `Write deferred: ${tool.name}`, detail: content, completed: true });
+          await addStep(runId, { kind: "system", status: "completed", title: `Write deferred: ${call.name}`, detail: content, completed: true });
           continue;
         }
 
-        const expiresAt = await resolvePendingActionExpiry(userId, tool.name, parsed.data, new Date(), ACTION_TTL_MS);
+        const expiresAt = await resolvePendingActionExpiry(userId, execution.toolName, execution.validatedArgs, new Date(), ACTION_TTL_MS);
         const action = await prisma.$transaction(async (tx) => {
-          const taskVersion = await captureTaskVersionForAction(tx, userId, tool.name, parsed.data);
+          const taskVersion = await captureTaskVersionForAction(tx, userId, execution.toolName, execution.validatedArgs);
           return tx.aiPendingAction.create({
             data: {
               userId,
               workspaceId: run.workspaceId,
-              tool: tool.name,
-              args: toInputJson(parsed.data),
+              tool: execution.toolName,
+              args: toInputJson(execution.validatedArgs),
               expiresAt,
               ...(taskVersion !== undefined ? { taskVersion } : {}),
               agentRunId: runId,
@@ -815,9 +853,9 @@ async function processAgentRun(runId: string, userId: string, expectedStatus: "q
         await addStep(runId, {
           kind: "approval",
           status: "waiting_approval",
-          title: `Approval required: ${tool.summarize(parsed.data)}`,
+          title: `Approval required: ${execution.summary}`,
           detail: "NEXORA has prepared this change, but it will not run until you explicitly approve it.",
-          payload: { actionId: action.id, tool: tool.name, round: round + 1 },
+          payload: { actionId: action.id, tool: execution.toolName, round: round + 1 },
         });
       }
 

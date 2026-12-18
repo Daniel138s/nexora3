@@ -420,7 +420,8 @@ function selectChatToolNamesInternal(intent: ChatContextIntent, text: string): s
   if (APPLY_PROPOSED_PLAN_CUE.test(text) && !EXPLICIT_NO_WRITE_CUE.test(text)) return ["commit_schedule"];
   if (isExplicitRescheduleCommand(text)) return ["list_my_work_tasks", "get_my_work_calendar", "propose_reschedule"];
   if (intent === "workspace_insight" && GOAL_OVERVIEW_QUERY_CUE.test(text)) return ["list_goals"];
-  if (intent === "workspace_insight" && DIRECT_AGENDA_REQUEST_CUE.test(text)) {
+  if (intent === "workspace_insight" && DIRECT_AGENDA_REQUEST_CUE.test(text)
+    && !GOAL_CUE.test(text) && !TASK_CUE.test(text) && !PROJECT_CUE.test(text) && !DOCUMENT_CUE.test(text) && !ANALYTICS_CUE.test(text)) {
     const personal = MY_WORK_CUE.test(text)
       || /\b(?:my|i have|do i have)\b|دارم|جلسه.{0,20}دارم|(?:برنامه|تقویم)(?:(?:‌|\s*)(?:ام|م))/iu.test(text);
     return [personal ? "get_my_work_calendar" : "get_calendar"];
@@ -625,6 +626,12 @@ function selectChatToolNamesInternal(intent: ChatContextIntent, text: string): s
   // no tools makes the assistant ask a clarifying question instead of exposing
   // broad write capabilities.
   return mergeSemanticTools([...names], intent, text);
+}
+
+/** Explicit prohibitions, hypothetical operations, and how-to questions cannot authorize draft persistence. */
+export function blocksDraftAuthorization(text: string): boolean {
+  const normalized = normalizeDialogueText(text);
+  return EXPLICIT_NO_WRITE_CUE.test(normalized) || HYPOTHETICAL_OPERATION_CUE.test(normalized) || isInstructionalQuestion(normalized);
 }
 
 /** Intent may identify a write, but an explicit user prohibition always wins. */

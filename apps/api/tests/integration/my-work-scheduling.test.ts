@@ -299,21 +299,25 @@ describe("unified My Work scheduling", () => {
     expect(response.status).toBe(200);
     const plan = response.body.data;
     expect(plan.proposal.rescheduling).toMatchObject({
-      tasksReviewed: 4,
-      tasksWithMissedBlocks: 3,
-      missedBlocks: 3,
+      tasksReviewed: 3,
+      tasksWithMissedBlocks: 2,
+      missedBlocks: 2,
       overdueTasks: 1,
       noAutomaticBlockCreation: true,
-      elapsedBlocksMarkedMissed: 1,
+      elapsedBlocksMarkedMissed: 0,
       noTaskDeletion: true,
       noAutomaticDelegation: true,
     });
     expect(plan.proposal.scenarios.every((scenario: { rescheduling?: { taskActions: Array<{ taskId: string }> } }) =>
-      [missedPersonal.id, missedTeam.id, overdueTask.id, stalePlannedTask.id].every((id) => scenario.rescheduling?.taskActions.some((action) => action.taskId === id)),
+      [missedPersonal.id, missedTeam.id, overdueTask.id].every((id) => scenario.rescheduling?.taskActions.some((action) => action.taskId === id)),
+    )).toBe(true);
+    expect(plan.proposal.scenarios.every((scenario: { rescheduling?: { taskActions: Array<{ taskId: string }> } }) =>
+      !scenario.rescheduling?.taskActions.some((action) => action.taskId === stalePlannedTask.id),
     )).toBe(true);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id } })).toBe(3);
-    expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, status: "missed" } })).toBe(3);
-    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "missed" } })).toBe(3);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, status: "missed" } })).toBe(2);
+    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "missed" } })).toBe(2);
+    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "planned" } })).toBe(1);
 
     const commit = await request(app)
       .post(`${API}/my-work/plans/${plan.id}/commit`)
@@ -322,8 +326,8 @@ describe("unified My Work scheduling", () => {
     expect(commit.status).toBe(201);
     expect(commit.body.data.blocks.length).toBeGreaterThan(0);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, status: "planned" } })).toBeGreaterThan(0);
-    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "missed" } })).toBe(3);
-    expect(await prisma.scheduleBlock.count({ where: { taskId: stalePlannedTask.id, status: "missed" } })).toBe(1);
+    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "missed" } })).toBe(2);
+    expect(await prisma.scheduleBlock.count({ where: { taskId: stalePlannedTask.id, status: "planned" } })).toBe(1);
   });
 
   it("exposes the adaptive rescheduler as an AI tool and preserves the approval flow", async () => {

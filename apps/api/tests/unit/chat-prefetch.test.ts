@@ -75,8 +75,8 @@ describe("planPrefetch", () => {
     ]);
   });
 
-  it("never prefetches write tools or unknown names", () => {
-    expect(planPrefetch(["create_task", "update_task", "create_project", "drop_database"], now)).toEqual([]);
+  it("never prefetches writes, persistent drafts, or unknown names", () => {
+    expect(planPrefetch(["create_task", "update_task", "create_project", "propose_schedule", "propose_reschedule", "propose_goal_plan", "drop_database"], now)).toEqual([]);
   });
 
   it("covers every read tool the insight router can safely prefetch", () => {

@@ -26,6 +26,7 @@ import { createRoutineSchema, updateRoutineSchema } from "../routines/routine.sc
 import { searchWorkspace } from "../search/search.service.js";
 import type { ToolDefinition } from "./provider.js";
 import { normalizeDialogueText } from "./dialogue-intelligence.js";
+import { createToolPolicy, isToolPolicyValid, type ToolPolicy } from "./ai-tool-policy.js";
 
 /**
  * Tools the assistant may use. Rules enforced here, not by the model:
@@ -37,7 +38,7 @@ import { normalizeDialogueText } from "./dialogue-intelligence.js";
  *    the user must approve.
  */
 
-export type ToolExecutionContext = {
+export type ToolHandlerOptions = {
   /** Stable across retries of the same approved action. */
   idempotencyKey: string;
   /** Version observed when an update/delete proposal was created. */
@@ -48,20 +49,22 @@ export type Tool<S extends ZodType = ZodType> = {
   name: string;
   description: string;
   mode: "read" | "write";
+  /** Server-owned effect policy; never derived from model arguments. */
+  policy: ToolPolicy;
   schema: S;
   execute: (
     userId: string,
     args: z.output<S>,
     workspaceId?: string,
-    executionContext?: ToolExecutionContext,
+    executionContext?: ToolHandlerOptions,
     signal?: AbortSignal,
   ) => Promise<unknown>;
   /** Human-readable summary shown in the approval prompt. */
   summarize: (args: z.output<S>) => string;
 };
 
-function defineTool<S extends ZodType>(tool: Tool<S>): Tool {
-  return tool as unknown as Tool;
+function defineTool<S extends ZodType>(tool: Omit<Tool<S>, "policy">): Tool {
+  return { ...tool, policy: createToolPolicy(tool) } as unknown as Tool;
 }
 
 const listTasksArgs = z.object({
@@ -295,7 +298,7 @@ export async function captureTaskVersionForAction(
   return task.version;
 }
 
-function taskMutationOptions(executionContext?: ToolExecutionContext) {
+function taskMutationOptions(executionContext?: ToolHandlerOptions) {
   if (!executionContext) return {};
   return {
     idempotencyKey: executionContext.idempotencyKey,
@@ -905,7 +908,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "propose_reschedule",
-    description: "Planning operation (does not create or move calendar blocks): recover open work that has missed schedule blocks or passed deadlines across the user's personal workspace and every team workspace where they have a schedulable assigned task. It runs the existing calendar housekeeping sweep to mark elapsed planned blocks as missed, and reports how many block statuses were normalized. It uses the same unified planning snapshot, existing calendar commitments, deadlines, dependencies and personal capacity. Past deadlines are explicitly marked overdue; any proposed new slot is a recovery plan, not a claim that the original deadline can still be met. Optionally pass exact taskIds when the user named specific tasks and a grounded reason such as too_busy, unexpected_work, low_energy, dependency, unclear or other. Returns a persisted proposalId, task-level recovery actions and scenario comparison. It does not create recovery blocks or change task ownership/status. To apply a scenario, call commit_schedule with only proposalId and scenarioId; user approval is still required.",
+    description: "Planning operation (does not create or move calendar blocks): recover open work that already has missed schedule blocks or passed deadlines across the user's personal workspace and every team workspace where they have a schedulable assigned task. This is a preview/draft operation only: it does not run calendar housekeeping or change block statuses. Run the existing calendar housekeeping sweep separately when elapsed planned blocks need normalization. It uses the same unified planning snapshot, existing calendar commitments, deadlines, dependencies and personal capacity. Past deadlines are explicitly marked overdue; any proposed new slot is a recovery plan, not a claim that the original deadline can still be met. Optionally pass exact taskIds when the user named specific tasks and a grounded reason such as too_busy, unexpected_work, low_energy, dependency, unclear or other. Returns a persisted proposalId, task-level recovery actions and scenario comparison. It does not create recovery blocks or change task ownership/status. To apply a scenario, call commit_schedule with only proposalId and scenarioId; user approval is still required.",
     mode: "read",
     schema: proposeRescheduleArgs,
     summarize: () => "Prepare an adaptive recovery plan for missed work",
@@ -1196,6 +1199,16 @@ const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 export function getTool(name: string): Tool | undefined {
   return BY_NAME.get(name);
 }
+
+/** Registry-wide invariant: metadata is attached to every tool and agrees with legacy mode. */
+export function validateToolRegistry(): void {
+  if (BY_NAME.size !== TOOLS.length) throw new Error("Duplicate AI tool names are not allowed");
+  for (const tool of TOOLS) {
+    if (!isToolPolicyValid(tool)) throw new Error(`Invalid mandatory tool policy for ${tool.name}`);
+  }
+}
+
+validateToolRegistry();
 
 const TOOL_DEFINITION_CACHE = new Map<string, ToolDefinition[]>();
 
