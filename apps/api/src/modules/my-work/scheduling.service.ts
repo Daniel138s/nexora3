@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { AppError } from "../../common/errors/app-error.js";
 import { lockUserMutation } from "../../common/utils/lock-user.js";
-import { localDate, planningHorizonEnd, zonedTimeToUtc } from "../../common/utils/time.js";
+import { localDate, plannerHorizonOffsetForCalendarDayCount, planningHorizonEnd, zonedTimeToUtc } from "../../common/utils/time.js";
 import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import { availabilitySchema, DEFAULT_AVAILABILITY, type AvailabilityWindow } from "../users/availability.js";
 import { buildAdaptiveProfile, applyDurationCalibration, type AdaptiveProfile } from "../adaptive/adaptive-learning.js";
@@ -576,7 +576,15 @@ export async function getMyWorkNextActions(
   input: ProposeMyWorkScheduleInput,
   now = new Date(),
 ) {
-  const { snapshot, enriched } = await buildMyWorkSchedulePreview(userId, input, now, { reviewBufferMinutes: 0 });
+  // The public next-actions horizon is an inclusive count of local calendar
+  // dates (1 means today only). The shared planner keeps its legacy maximum
+  // day-offset semantics, so convert at this API boundary rather than changing
+  // existing scheduling/proposal contracts.
+  const plannerInput = {
+    ...input,
+    horizonDays: plannerHorizonOffsetForCalendarDayCount(input.horizonDays),
+  };
+  const { snapshot, enriched } = await buildMyWorkSchedulePreview(userId, plannerInput, now, { reviewBufferMinutes: 0 });
   const selected = enriched.scenarios.find((scenario) => scenario.id === enriched.recommendedScenarioId);
   if (!selected) throw AppError.conflict("The planner did not return its recommended scenario", "PLAN_SCENARIO_MISSING");
 

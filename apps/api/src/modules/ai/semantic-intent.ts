@@ -39,6 +39,7 @@ const DOMAIN_SIGNALS: Record<Exclude<SemanticDomain, "mixed" | "general">, reado
     { phrase: "تسک", weight: 1.2, evidence: "تسک" }, { phrase: "وظیفه", weight: 1.2, evidence: "وظیفه" },
     { phrase: "وظایف", weight: 1.2, evidence: "وظایف" }, { phrase: "کارهای من", weight: 1.1, evidence: "کارهای من" },
     { phrase: "کارام", weight: 1, evidence: "کارام" }, { phrase: "کارهای", weight: 0.9, evidence: "کارهای" },
+    { phrase: "کارای", weight: 0.9, evidence: "کارای" },
   ],
   calendar: [
     { phrase: "calendar", weight: 1.2, evidence: "calendar" }, { phrase: "meeting", weight: 1.1, evidence: "meeting" },
@@ -109,6 +110,9 @@ const ACTION_SIGNALS: Record<Exclude<SemanticAction, "unknown">, readonly Phrase
     { phrase: "catch up", weight: 1.2, evidence: "catch up" }, { phrase: "جبران عقب افتادگی", weight: 1.5, evidence: "جبران عقب افتادگی" },
     { phrase: "دوباره بچین", weight: 1.5, evidence: "دوباره بچین" }, { phrase: "بازبرنامه ریزی", weight: 1.5, evidence: "بازبرنامه ریزی" },
     { phrase: "دوباره برنامه ریزی", weight: 1.4, evidence: "دوباره برنامه ریزی" },
+    { phrase: "بازچینی", weight: 1.4, evidence: "بازچینی" }, { phrase: "ری پلن", weight: 1.4, evidence: "ری پلن" },
+    { phrase: "ریپلن", weight: 1.4, evidence: "ریپلن" }, { phrase: "کارای عقب افتاده", weight: 1.3, evidence: "کارای عقب افتاده" },
+    { phrase: "کارهای عقب افتاده", weight: 1.3, evidence: "کارهای عقب افتاده" },
     { phrase: "بزارش برای", weight: 1.8, evidence: "بزارش برای" },
     { phrase: "بذارش برای", weight: 1.8, evidence: "بذارش برای" },
     { phrase: "برای پس فردا بزارش", weight: 2, evidence: "برای پس فردا بزارش" },
