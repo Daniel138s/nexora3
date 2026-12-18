@@ -7,7 +7,6 @@ import { listMyWorkQuerySchema } from "./my-work.schema.js";
 import { commitMyWorkScheduleSchema, myWorkNextActionsQuerySchema, proposeMyWorkRescheduleSchema, proposeMyWorkScheduleSchema } from "./scheduling.schema.js";
 import * as myWorkService from "./my-work.service.js";
 import * as schedulingService from "./scheduling.service.js";
-import * as replanService from "../schedule/schedule-replan.service.js";
 
 export const overview: RequestHandler = async (req, res) => {
   ok(res, await myWorkService.getMyWorkOverview(requireUserId(req)));
@@ -48,32 +47,4 @@ export const commitSchedulePlan: RequestHandler = async (req, res) => {
 export const rejectSchedulePlan: RequestHandler = async (req, res) => {
   const { id } = parse(idParamSchema, req.params);
   ok(res, await schedulingService.rejectMyWorkSchedulePlan(requireUserId(req), id));
-};
-
-export const requestScheduleReplan: RequestHandler = async (req, res) => {
-  const result = await replanService.enqueueManualScheduleReplan(requireUserId(req));
-  created(res, result);
-};
-
-export const listScheduleReplans: RequestHandler = async (req, res) => {
-  ok(res, await replanService.listScheduleChangeSets(requireUserId(req)));
-};
-
-export const applyScheduleReplan: RequestHandler = async (req, res) => {
-  const { id } = parse(idParamSchema, req.params);
-  ok(res, await replanService.applyScheduleChangeSetProposal(requireUserId(req), id));
-};
-
-export const rejectScheduleReplan: RequestHandler = async (req, res) => {
-  const { id } = parse(idParamSchema, req.params);
-  ok(res, await replanService.rejectScheduleChangeSet(requireUserId(req), id));
-};
-
-export const undoScheduleReplan: RequestHandler = async (req, res) => {
-  const { id } = parse(idParamSchema, req.params);
-  ok(res, await replanService.undoScheduleChangeSet(requireUserId(req), id));
-};
-
-export const scheduleReplanMetrics: RequestHandler = async (req, res) => {
-  ok(res, await replanService.getScheduleReplanMetrics(requireUserId(req)));
 };

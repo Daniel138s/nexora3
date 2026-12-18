@@ -61,7 +61,6 @@ type UnifiedTask = {
   priority: "low" | "medium" | "high" | "urgent";
   startAt: Date | null;
   dueAt: Date | null;
-  deadlineType: "hard" | "soft";
   estimatedMinutes: number | null;
   originalEstimatedMinutes: number | null;
   estimateAdjustmentFactor: number;
@@ -200,7 +199,6 @@ async function loadUnifiedSnapshot(
             priority: true,
             startAt: true,
             dueAt: true,
-            deadlineType: true,
             estimatedMinutes: true,
             energyRequirement: true,
             focusRequirement: true,
@@ -342,7 +340,6 @@ async function loadUnifiedSnapshot(
       priority: task.priority,
       startAt: task.startAt,
       dueAt: task.dueAt,
-      deadlineType: task.deadlineType,
       estimatedMinutes: calibrated.minutes,
       originalEstimatedMinutes: task.estimatedMinutes,
       estimateAdjustmentFactor: calibrated.factor,
@@ -497,7 +494,6 @@ function buildPlannerInput(
       priority: task.priority,
       startAt: task.startAt,
       dueAt: options.allowPastDueForRecovery && task.dueAt && task.dueAt.getTime() < now.getTime() ? null : task.dueAt,
-      deadlineType: task.deadlineType,
       estimatedMinutes: task.estimatedMinutes,
       originalEstimatedMinutes: task.originalEstimatedMinutes,
       estimateAdjustmentFactor: task.estimateAdjustmentFactor,

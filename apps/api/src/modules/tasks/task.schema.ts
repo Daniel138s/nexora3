@@ -30,7 +30,7 @@ export const createTaskSchema = z.object({
   priority: taskPrioritySchema.default("medium"),
   startAt: instantSchema.optional(),
   dueAt: instantSchema.optional(),
-  deadlineType: taskDeadlineTypeSchema.default("hard"),
+  deadlineType: taskDeadlineTypeSchema.default("soft"),
   estimatedMinutes: estimatedMinutesSchema.optional(),
   assigneeId: z.uuid().optional(),
   parentTaskId: z.uuid().optional(),

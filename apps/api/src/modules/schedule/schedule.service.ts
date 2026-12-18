@@ -593,7 +593,7 @@ export async function updateBlock(
         endsAt,
         status,
         ...(input.title !== undefined ? { title: input.title } : {}),
-        ...(input.lockedByUser !== undefined ? { lockedByUser: input.lockedByUser } : timesChanged ? { lockedByUser: true, createdByAI: false } : {}),
+        ...((timesChanged || input.title !== undefined || input.status !== undefined) ? { lockedByUser: true, createdByAI: false } : {}),
       },
     });
 

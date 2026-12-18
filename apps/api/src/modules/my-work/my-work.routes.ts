@@ -13,11 +13,5 @@ router.post("/reschedule/propose", controller.proposeReschedule);
 router.get("/plans/:id", controller.getSchedulePlan);
 router.post("/plans/:id/commit", controller.commitSchedulePlan);
 router.post("/plans/:id/reject", controller.rejectSchedulePlan);
-router.post("/schedule-replans", controller.requestScheduleReplan);
-router.get("/schedule-replans", controller.listScheduleReplans);
-router.post("/schedule-replans/:id/apply", controller.applyScheduleReplan);
-router.post("/schedule-replans/:id/reject", controller.rejectScheduleReplan);
-router.post("/schedule-replans/:id/undo", controller.undoScheduleReplan);
-router.get("/schedule-replan-metrics", controller.scheduleReplanMetrics);
 
 export default router;

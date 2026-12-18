@@ -640,7 +640,7 @@ model Task {
   priority         TaskPriority @default(medium)
   startAt          DateTime?
   dueAt            DateTime?
-  deadlineType     TaskDeadlineType @default(hard)
+  deadlineType     TaskDeadlineType @default(soft)
   estimatedMinutes Int?
   position         Int          @default(0)
   completedAt      DateTime?
@@ -852,15 +852,11 @@ model ScheduleTrigger {
   payload     Json                @default("{}")
   createdAt   DateTime            @default(now())
   processedAt DateTime?
-  attempts    Int                 @default(0)
-  lastError   String?             @db.VarChar(500)
-  nextAttemptAt DateTime?
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([userId, processedAt, createdAt])
-  @@index([processedAt, nextAttemptAt, createdAt])
   @@index([workspaceId, type, createdAt])
 }
 

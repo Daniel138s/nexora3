@@ -28,12 +28,6 @@ import {
   useProposeMyWorkReschedule,
   useCommitMyWorkPlan,
   useRejectMyWorkPlan,
-  useScheduleReplans,
-  useScheduleReplanMetrics,
-  useRequestScheduleReplan,
-  useApplyScheduleReplan,
-  useRejectScheduleReplan,
-  useUndoScheduleReplan,
   type MyWorkItem,
   type MyWorkScenario,
   type MyWorkPlan,
@@ -410,12 +404,6 @@ export default function MyWorkPage() {
   const proposeReschedule = useProposeMyWorkReschedule();
   const commit = useCommitMyWorkPlan();
   const reject = useRejectMyWorkPlan();
-  const scheduleReplans = useScheduleReplans();
-  const replanMetrics = useScheduleReplanMetrics();
-  const requestScheduleReplan = useRequestScheduleReplan();
-  const applyScheduleReplan = useApplyScheduleReplan();
-  const rejectScheduleReplan = useRejectScheduleReplan();
-  const undoScheduleReplan = useUndoScheduleReplan();
   const updateTask = useUpdateTask();
 
   const stats = overview.data?.tasks;
@@ -541,74 +529,6 @@ export default function MyWorkPage() {
       {loadError && <ErrorState error={loadError} onRetry={() => { void items.refetch(); void overview.refetch(); }} />}
       {propose.isError && <div className="mw-action-error" role="alert">{propose.error.message || t("ساخت پیشنهاد ناموفق بود.", "Could not create a planning proposal.")}</div>}
       {proposeReschedule.isError && <div className="mw-action-error" role="alert">{proposeReschedule.error.message || t("بازبرنامه‌ریزی انجام نشد.", "Could not create a recovery proposal.")}</div>}
-
-      <section className="mw-work-panel space-y-4 p-4" aria-labelledby="schedule-replans-title">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 id="schedule-replans-title" className="text-base font-semibold">{t("بازچینی برنامه", "Schedule replanning")}</h2>
-            <p className="mt-1 text-sm text-muted">{t("تغییرهای مهم برنامه را مرور کن؛ پیشنهادها تا زمان تأیید هیچ بلوکی را تغییر نمی‌دهند.", "Review schedule changes. Proposals do not change any blocks until you approve them.")}</p>
-            {replanMetrics.data && <p className="mt-1 text-xs text-muted">
-              {t(
-                `${replanMetrics.data.replans} بازچینی در ۳۰ روز · میانگین ${replanMetrics.data.averageMovedBlocks} بلوک جابه‌جا · ${replanMetrics.data.tasksWithoutSlotPercent}% بدون زمان`,
-                `${replanMetrics.data.replans} replans in 30 days · ${replanMetrics.data.averageMovedBlocks} average blocks moved · ${replanMetrics.data.tasksWithoutSlotPercent}% without a slot`,
-              )}
-            </p>}
-          </div>
-          <button
-            type="button"
-            className="mw-btn mw-btn-secondary"
-            disabled={requestScheduleReplan.isPending}
-            onClick={() => requestScheduleReplan.mutate()}
-          >
-            {requestScheduleReplan.isPending ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />}
-            {t("بازچینی اکنون", "Replan now")}
-          </button>
-        </div>
-        {requestScheduleReplan.isError && <p className="mw-action-error" role="alert">{requestScheduleReplan.error.message}</p>}
-        {scheduleReplans.isError && <p className="mw-action-error" role="alert">{scheduleReplans.error.message}</p>}
-        {scheduleReplans.isPending ? <p className="text-sm text-muted">{t("در حال بارگذاری پیشنهادها…", "Loading proposals…")}</p> : (scheduleReplans.data ?? []).filter((item) => item.status === "proposed" || item.status === "applied").slice(0, 5).length === 0 ? (
-          <p className="rounded-lg border border-line p-3 text-sm text-muted">{t("هنوز بازچینی تازه‌ای وجود ندارد.", "No recent replans yet.")}</p>
-        ) : (
-          <div className="space-y-3">
-            {(scheduleReplans.data ?? []).filter((item) => item.status === "proposed" || item.status === "applied").slice(0, 5).map((item) => {
-              const isProposal = item.status === "proposed";
-              const added = item.changeSet.added ?? [];
-              const moved = item.changeSet.moved ?? [];
-              const removed = item.changeSet.removed ?? [];
-              const overflow = item.changeSet.overflow ?? [];
-              return (
-                <article key={item.id} className="rounded-xl border border-line p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-sm font-medium">
-                      {isProposal ? <Clock3 size={15} className="text-warning" /> : <CheckCircle2 size={15} className="text-success" />}
-                      <span>{isProposal ? t("پیشنهاد برای بررسی", "Proposal to review") : item.automatic ? t("اعمال خودکار", "Automatically applied") : t("اعمال‌شده", "Applied")}</span>
-                      <span className="text-xs text-muted">{formatDateTime(item.createdAt, typedLocale, timezone)}</span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {isProposal && <>
-                        {(added.length + moved.length + removed.length) > 0 && <button type="button" className="mw-btn mw-btn-primary" disabled={applyScheduleReplan.isPending} onClick={() => applyScheduleReplan.mutate(item.id)}><Check size={14} />{t("اعمال پیشنهاد", "Apply proposal")}</button>}
-                        <button type="button" className="mw-btn mw-btn-secondary" disabled={rejectScheduleReplan.isPending} onClick={() => rejectScheduleReplan.mutate(item.id)}><X size={14} />{t("رد", "Reject")}</button>
-                      </>}
-                      {item.status === "applied" && <button type="button" className="mw-btn mw-btn-secondary" disabled={undoScheduleReplan.isPending} onClick={() => undoScheduleReplan.mutate(item.id)}><RefreshCw size={14} />{t("برگرداندن", "Undo")}</button>}
-                    </div>
-                  </div>
-                  <p className="mt-2 text-sm text-muted">{t(`${added.length} بلوک جدید، ${moved.length} جابه‌جایی، ${removed.length} حذف`, `${added.length} added, ${moved.length} moved, ${removed.length} removed`)}</p>
-                  {(added.length + moved.length + removed.length) > 0 && <ul className="mt-2 space-y-1 text-sm">
-                    {added.map((change, index) => <li key={`added-${change.taskId}-${index}`}><span className="text-success">+ </span><strong>{change.title}</strong> · {formatDateTime(change.startsAt, typedLocale, timezone)}</li>)}
-                    {moved.map((change) => <li key={`moved-${change.blockId}`}><span className="text-warning">↔ </span><strong>{change.title}</strong> · {formatDateTime(change.fromStart, typedLocale, timezone)} → {formatDateTime(change.toStart, typedLocale, timezone)}</li>)}
-                    {removed.map((change) => <li key={`removed-${change.blockId}`}><span className="text-danger">− </span><strong>{change.title}</strong> · {formatDateTime(change.startsAt, typedLocale, timezone)}</li>)}
-                  </ul>}
-                  {item.changeSet.directApplyBlockedReason && isProposal && <p className="mt-1 text-xs text-muted">{item.changeSet.directApplyBlockedReason}</p>}
-                  {overflow.length > 0 && <ul className="mt-2 space-y-1 rounded-lg bg-surface p-3 text-sm">
-                    {overflow.map((task) => <li key={task.taskId}><strong>{task.title}:</strong> {typedLocale === "fa" ? task.reasonFa : task.reason}<div className="mt-1 text-xs text-muted">{(typedLocale === "fa" ? task.options.fa : task.options.en).join(" · ")}</div></li>)}
-                  </ul>}
-                </article>
-              );
-            })}
-          </div>
-        )}
-        {(applyScheduleReplan.isError || rejectScheduleReplan.isError || undoScheduleReplan.isError) && <p className="mw-action-error" role="alert">{(applyScheduleReplan.error ?? rejectScheduleReplan.error ?? undoScheduleReplan.error)?.message}</p>}
-      </section>
 
       <section className="mw-v18-workspace">
         <div className="mw-work-panel mw-v18-list-panel">

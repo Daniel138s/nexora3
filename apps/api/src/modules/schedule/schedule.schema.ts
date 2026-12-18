@@ -33,7 +33,6 @@ export const updateBlockSchema = z
     startsAt: instantSchema,
     endsAt: instantSchema,
     status: z.enum(["planned", "completed", "missed", "cancelled"]),
-    lockedByUser: z.boolean(),
   })
   .partial()
   .strict();

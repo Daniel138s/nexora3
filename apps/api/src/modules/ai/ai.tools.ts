@@ -975,7 +975,6 @@ const TOOLS: Tool[] = [
         };
       }
       const manualOptions = {
-        acceptedProposal: true,
         // Manual exact-time blocks are explicit user choices. Preserve that
         // choice outside default work hours while still enforcing conflicts,
         // future-time and daily-capacity policy.
@@ -1019,7 +1018,7 @@ const TOOLS: Tool[] = [
         title: args.title,
         status: "todo" as const,
         priority: args.priority ?? "medium",
-        deadlineType: args.deadlineType ?? "hard",
+        deadlineType: args.deadlineType ?? "soft",
         energyRequirement: "medium" as const,
         focusRequirement: "medium" as const,
         splitAllowed: true,

@@ -4,7 +4,9 @@ CREATE TYPE "ScheduleTriggerType" AS ENUM ('task_created', 'task_updated', 'task
 CREATE TYPE "ScheduleChangeSetStatus" AS ENUM ('proposed', 'applied', 'undone', 'rejected', 'expired');
 
 ALTER TABLE "Task"
-  ADD COLUMN "deadlineType" "TaskDeadlineType" NOT NULL DEFAULT 'hard';
+  ADD COLUMN "deadlineType" "TaskDeadlineType" NOT NULL DEFAULT 'soft';
+-- Existing due dates behaved as hard deadlines before this field existed.
+UPDATE "Task" SET "deadlineType" = 'hard' WHERE "dueAt" IS NOT NULL;
 ALTER TABLE "ScheduleBlock"
   ADD COLUMN "lockedByUser" BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN "createdByAI" BOOLEAN NOT NULL DEFAULT false;
@@ -21,9 +23,6 @@ CREATE TABLE "ScheduleTrigger" (
   "payload" JSONB NOT NULL DEFAULT '{}',
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "processedAt" TIMESTAMP(3),
-  "attempts" INTEGER NOT NULL DEFAULT 0,
-  "lastError" VARCHAR(500),
-  "nextAttemptAt" TIMESTAMP(3),
   CONSTRAINT "ScheduleTrigger_pkey" PRIMARY KEY ("id")
 );
 
@@ -49,7 +48,6 @@ CREATE TABLE "ScheduleChangeSet" (
 );
 
 CREATE INDEX "ScheduleTrigger_userId_processedAt_createdAt_idx" ON "ScheduleTrigger"("userId", "processedAt", "createdAt");
-CREATE INDEX "ScheduleTrigger_processedAt_nextAttemptAt_createdAt_idx" ON "ScheduleTrigger"("processedAt", "nextAttemptAt", "createdAt");
 CREATE INDEX "ScheduleTrigger_workspaceId_type_createdAt_idx" ON "ScheduleTrigger"("workspaceId", "type", "createdAt");
 CREATE INDEX "ScheduleChangeSet_userId_status_createdAt_idx" ON "ScheduleChangeSet"("userId", "status", "createdAt");
 CREATE INDEX "ScheduleChangeSet_userId_createdAt_idx" ON "ScheduleChangeSet"("userId", "createdAt");
