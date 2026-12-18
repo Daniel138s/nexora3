@@ -1,6 +1,7 @@
 import { AppError } from "../../common/errors/app-error.js";
 import { addDays, localDate, toLocalIsoDate, zonedTimeToUtc } from "../../common/utils/time.js";
 import type { Prisma } from "../../infrastructure/prisma.js";
+import { assertCalendarConnectionsFresh } from "../calendar/calendar-freshness.js";
 import { availabilitySchema, DEFAULT_AVAILABILITY, type AvailabilityWindow } from "../users/availability.js";
 
 const MINUTE_MS = 60_000;
@@ -149,6 +150,23 @@ export function assertScheduleBlocksWithinPolicy(
   }
 }
 
+/**
+ * Fail closed when a provider calendar may have changed since its last sync.
+ * Revoked connections are intentionally excluded; reauthorization-required
+ * connections remain relevant because their last known busy events still count.
+ */
+export async function assertUserCalendarConnectionsFresh(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  now = new Date(),
+): Promise<void> {
+  const connections = await tx.calendarConnection.findMany({
+    where: { userId, status: { not: "revoked" } },
+    select: { status: true, lastSyncedAt: true, lastError: true, syncLockedAt: true },
+  });
+  assertCalendarConnectionsFresh(connections, now);
+}
+
 /** Load the user's current policy and all calendar commitments for the days being changed. */
 export async function loadSchedulePolicyContext(
   tx: Prisma.TransactionClient,
@@ -156,6 +174,7 @@ export async function loadSchedulePolicyContext(
   blocks: SchedulePolicyBlock[],
   options: { excludeBlockId?: string } = {},
 ): Promise<SchedulePolicyContext> {
+  await assertUserCalendarConnectionsFresh(tx, userId);
   const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
   const preferences = await tx.userPreference.findUnique({ where: { userId }, select: { maxDailyWorkMinutes: true, availability: true } });
   const parsedAvailability = availabilitySchema.safeParse(preferences?.availability);

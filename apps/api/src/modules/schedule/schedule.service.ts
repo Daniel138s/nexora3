@@ -10,7 +10,7 @@ import type { BehavioralLearningProfile } from "../adaptive/behavior-learning.js
 import { getAdaptiveProfile, getBehavioralLearningProfile, getPredictiveIntelligence } from "../adaptive/adaptive.service.js";
 import { getWorkspaceAccess } from "../workspaces/workspace-access.js";
 import { enqueueWorkspaceEvent } from "../workflows/workspace-events.js";
-import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, loadSchedulePolicyContext } from "./schedule-policy.js";
+import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, assertUserCalendarConnectionsFresh, loadSchedulePolicyContext } from "./schedule-policy.js";
 import type {
   BlockInput,
   CalendarFeedQuery,
@@ -44,6 +44,7 @@ async function prepareSchedule(
   requestedWorkspaceId?: string,
 ): Promise<PreparedSchedule> {
   const workspace = await getWorkspaceAccess(userId, requestedWorkspaceId);
+  await assertUserCalendarConnectionsFresh(prisma, userId, now);
   const workspaceId = workspace.id;
   const isTeamWorkspace = workspace.type === "team";
   const [user, preferences] = await Promise.all([

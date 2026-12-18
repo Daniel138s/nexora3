@@ -158,7 +158,7 @@ function isCalendarAttachmentRequest(text: string): boolean {
   const value = normalizeDialogueText(text);
   return isExplicitCalendarRequest(value)
     || isCalendarMissingReport(value)
-    || /(?:توی|داخل|به|در)\s*تقویم.{0,120}(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن)|(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن).{0,120}(?:توی|داخل|به|در)\s*تقویم|(?:calendar).{0,80}(?:too|also|as well|put|add|place)|(?:put|add|place).{0,80}(?:on|in|to)\s+(?:the|my)\s+calendar|\bschedule\s+(?:it|this|that|the task)\b/iu.test(value);
+    || /(?:توی|داخل|به|در)\s*(?:تقویم|برنامه(?:م|‌م|ام|‌ام|\s+من)?).{0,120}(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن)|(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن).{0,120}(?:توی|داخل|به|در)\s*(?:تقویم|برنامه(?:م|‌م|ام|‌ام|\s+من)?)|(?:calendar).{0,80}(?:too|also|as well|put|add|place)|(?:put|add|place).{0,80}(?:on|in|to)\s+(?:the|my)\s+calendar|\bschedule\s+(?:it|this|that|the task)\b/iu.test(value);
 }
 
 function isTaskReference(text: string): boolean {
@@ -1423,6 +1423,30 @@ async function completeChat(
   else if (goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0) {
     selectedNames = ["propose_schedule", "commit_schedule"];
   } else if (goalContextRelevant) selectedNames = [];
+  // A one-off, explicitly requested calendar block must not be swallowed by
+  // an unrelated active learning-goal context or routed as plan execution.
+  const standaloneCalendarRequest = isExplicitCalendarRequest(latestTurnText)
+    && !isTaskCreationCommand(latestTurnText)
+    && !isGoalExecutionRequest(latestTurnText);
+  if (standaloneCalendarRequest) {
+    intent = "workspace_change";
+    semanticIntent = {
+      ...semanticIntent,
+      route: "workspace_change",
+      domain: "calendar",
+      domains: ["calendar"],
+      action: "schedule",
+      actions: ["schedule"],
+      operation: "write",
+      explicitMutation: true,
+      requiresClarification: false,
+      confidence: Math.max(semanticIntent.confidence, 0.92),
+      evidence: [...semanticIntent.evidence, "explicit_standalone_calendar_request"],
+    };
+    modelBlocksUnconfirmedWrite = false;
+    trustedConversationUnderstanding = null;
+    selectedNames = ["commit_schedule"];
+  }
   if (isCompletedTaskReadFollowUp) {
     logger.info({
       feature: "chat",
@@ -2565,13 +2589,13 @@ async function completeChat(
     }
     const latestUserCalendarTitle = extractCalendarBlockTitle(lastUserText);
     const isDistinctCalendarCreation = isExplicitCalendarRequest(lastUserText) && !isCalendarAttachmentRequest(lastUserText);
-    const title = latestNluCalendarTitle
-      ?? (isDistinctCalendarCreation
-        ? latestUserCalendarTitle
-        : persistedDialogueState?.slots.calendarTitle?.value
-          ?? contextualNluCalendarTitle
-          ?? extractCalendarBlockTitle(contextText)
-          ?? trustedConversationUnderstanding?.slots.calendarTitle?.value);
+    const isAcknowledgementTitle = (value: string | undefined) => Boolean(value
+      && /^(?:آره|اره|بله|باشه|خوبه|اوکی|اوکیه|حتما|حتماً|موافقم|درسته|yes|yeah|yep|sure|ok|okay)$/iu.test(normalizeDialogueText(value)));
+    const titleCandidates = isDistinctCalendarCreation
+      ? [latestNluCalendarTitle, latestUserCalendarTitle]
+      : [latestNluCalendarTitle, persistedDialogueState?.slots.calendarTitle?.value, contextualNluCalendarTitle,
+        extractCalendarBlockTitle(contextText), trustedConversationUnderstanding?.slots.calendarTitle?.value];
+    const title = titleCandidates.find((candidate): candidate is string => Boolean(candidate) && !isAcknowledgementTitle(candidate));
     if (!multiEventResult && !title) {
       return {
         reply: chatLocale === "fa" ? "عنوان برنامه‌ای که باید در تقویم ثبت کنم چیست؟" : "What title should I use for the calendar block?",

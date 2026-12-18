@@ -40,6 +40,33 @@ function collectingTaskState(): DialogueState {
 }
 
 describe("persistent dialogue state", () => {
+  it("does not turn an affirmative title approval such as 'خوبه' into the title slot", () => {
+    const first = deriveDialogueState({
+      ...baseInput,
+      previous: null,
+      messages: [
+        { role: "user", content: "برای تقویم یک برنامه بساز" },
+        { role: "assistant", content: "عنوان برنامه چی باشه؟" },
+      ],
+      assistantMessage: "عنوان برنامه چی باشه؟",
+      phase: "final",
+    });
+    const approved = deriveDialogueState({
+      ...baseInput,
+      previous: first,
+      messages: [
+        { role: "user", content: "برای تقویم یک برنامه بساز" },
+        { role: "assistant", content: "عنوان برنامه چی باشه؟" },
+        { role: "user", content: "خوبه" },
+        { role: "assistant", content: "عنوان «مطالعه Deep Learning» مورد تأیید است." },
+      ],
+      assistantMessage: "عنوان «مطالعه Deep Learning» مورد تأیید است.",
+      phase: "final",
+    });
+
+    expect(approved.slots.title).toBeUndefined();
+  });
+
   it("persists model-grounded task title and date/time expressions across a day-part clarification", () => {
     const originalRequest = "برای فردا یک تسک به اسم «فیزیک 4 - تست تقویم» بساز، از ساعت ۶ تا ۸";
     const understanding: ConversationUnderstanding = {

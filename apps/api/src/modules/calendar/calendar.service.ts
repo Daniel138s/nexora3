@@ -6,6 +6,7 @@ import { prisma } from "../../infrastructure/prisma.js";
 import { getWorkspaceAccess } from "../workspaces/workspace-access.js";
 import { toLocalIsoDate, zonedTimeToUtc } from "../../common/utils/time.js";
 import { createPkcePair, decryptIntegrationSecret, encryptIntegrationSecret, hashOAuthState } from "./calendar-crypto.js";
+import { assertCalendarSyncPaginationComplete } from "./calendar-pagination.js";
 import type { CalendarEventInput, CalendarEventPatch, CalendarProviderName } from "./calendar.schema.js";
 
 type ProviderConfig = { clientId: string; clientSecret: string; tokenUrl: string; authorizeUrl: string; scopes: string[] };
@@ -58,7 +59,7 @@ function callbackUri(provider: CalendarProviderName): string {
 }
 
 function redirectResult(status: "connected" | "error", provider: CalendarProviderName, reason?: string): string {
-  const url = new URL("/settings/integrations", env.PUBLIC_APP_URL);
+  const url = new URL("/settings", env.PUBLIC_APP_URL);
   url.searchParams.set("calendar", status);
   url.searchParams.set("provider", provider);
   if (reason) url.searchParams.set("reason", reason);
@@ -102,6 +103,9 @@ function normalizeGoogleEvent(item: Record<string, unknown>, calendarId: string,
   if (typeof item.id !== "string") return null;
   const start = item.start && typeof item.start === "object" ? item.start as Record<string, unknown> : {};
   const end = item.end && typeof item.end === "object" ? item.end as Record<string, unknown> : {};
+  const hasStart = typeof start.date === "string" || typeof start.dateTime === "string";
+  const hasEnd = typeof end.date === "string" || typeof end.dateTime === "string";
+  if (item.status === "cancelled" && (!hasStart || !hasEnd)) return null;
   const isAllDay = typeof start.date === "string";
   const startAt = isAllDay && typeof start.date === "string"
     ? localAllDayBoundary(start.date, timezone)
@@ -131,6 +135,7 @@ function normalizeMicrosoftEvent(item: Record<string, unknown>, calendarId: stri
   const end = item.end && typeof item.end === "object" ? item.end as Record<string, unknown> : {};
   const location = item.location && typeof item.location === "object" ? item.location as Record<string, unknown> : {};
   const isAllDay = item.isAllDay === true;
+  if (item.isCancelled === true && (typeof start.dateTime !== "string" || typeof end.dateTime !== "string")) return null;
   const rawStart = typeof start.dateTime === "string" ? asDate(start.dateTime) : null;
   const rawEnd = typeof end.dateTime === "string" ? asDate(end.dateTime) : null;
   const startAt = isAllDay && rawStart ? localAllDayBoundary(toLocalIsoDate(rawStart, timezone), timezone) : rawStart;
@@ -356,6 +361,7 @@ async function fetchGoogleEvents(accessToken: string, calendarId: string, timezo
     pageToken = result.nextPageToken;
     if (!pageToken) break;
   }
+  assertCalendarSyncPaginationComplete("google", Boolean(pageToken));
   return items;
 }
 
@@ -379,6 +385,7 @@ async function fetchMicrosoftEvents(accessToken: string, calendarId: string, tim
     }
     nextUrl = result["@odata.nextLink"];
   }
+  assertCalendarSyncPaginationComplete("microsoft", Boolean(nextUrl));
   return items;
 }
 
@@ -422,16 +429,34 @@ export async function syncCalendarConnection(
     const events = connection.provider === "google"
       ? await fetchGoogleEvents(accessToken, connection.calendarId, freshConnection.workspace.timezone, from, to)
       : await fetchMicrosoftEvents(accessToken, connection.calendarId, freshConnection.workspace.timezone, from, to);
+    // Upserts are individually idempotent. Do not mark missing events cancelled
+    // until every complete provider page has been applied successfully.
     let upserted = 0;
     for (const event of events) {
       await upsertExternalEvent(connectionId, event);
       upserted += 1;
     }
-    await prisma.calendarConnection.update({
-      where: { id: connectionId },
-      data: { lastSyncedAt: new Date(), nextSyncAt: new Date(Date.now() + 15 * 60 * 1000), syncLockedAt: null, lastError: null },
+    const syncedAt = new Date();
+    const fetchedProviderIds = events.map((event) => event.providerEventId);
+    const absentEvents = await prisma.$transaction(async (tx) => {
+      const missing = await tx.calendarExternalEvent.updateMany({
+        where: {
+          connectionId,
+          calendarId: connection.calendarId,
+          status: { not: "cancelled" },
+          startAt: { lt: to },
+          endAt: { gt: from },
+          ...(fetchedProviderIds.length ? { providerEventId: { notIn: fetchedProviderIds } } : {}),
+        },
+        data: { status: "cancelled", syncedAt },
+      });
+      await tx.calendarConnection.update({
+        where: { id: connectionId },
+        data: { lastSyncedAt: syncedAt, nextSyncAt: new Date(syncedAt.getTime() + 15 * 60 * 1000), syncLockedAt: null, lastError: null },
+      });
+      return missing;
     });
-    return { connectionId, provider: connection.provider, fetched: events.length, upserted, from, to, syncedAt: new Date() };
+    return { connectionId, provider: connection.provider, fetched: events.length, upserted, cancelled: absentEvents.count, from, to, syncedAt };
   } catch (error) {
     const providerError = error as ProviderError;
     await prisma.calendarConnection.update({

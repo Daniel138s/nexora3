@@ -1611,6 +1611,68 @@ describe("assistant chat and tools", () => {
     expect(block.endsAt.toISOString()).toBe(endsAt);
   });
 
+  it("preserves a Persian calendar request across title, time and date turns through approval", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-18T12:00:00.000Z"), toFake: ["Date"] });
+    const { token, user } = await signUp();
+    await prisma.user.update({ where: { id: user.id }, data: { timezone: "Europe/Berlin" } });
+    const workspace = await prisma.workspace.findFirstOrThrow({ where: { ownerId: user.id, type: "personal" } });
+    const conversation = await prisma.aiConversation.create({ data: { userId: user.id, workspaceId: workspace.id, title: "Deep Learning study" } });
+    const history = [
+      ["user", "هدفم اینه دیپ‌لرنینگ رو کامل یاد بگیرم تا آخر بهمن ماه"],
+      ["assistant", "عنوان پیشنهادی: مطالعه Deep Learning. خوبه؟"],
+      ["user", "خوبه"],
+      ["assistant", "منظورت همین موضوع قبلی است؟ چه زمانی؟"],
+      ["user", "همین موضوع قبلی"],
+      ["assistant", "عنوان را متوجه شدم؛ چه بازه‌ای؟"],
+      ["user", "دیپ لرنینگ رو بزار دیگه"],
+      ["assistant", "ساعت شروع و پایان را بگو."],
+      ["user", "9 تا 10.30 شب"],
+      ["assistant", "برای چه روزی؟"],
+      ["user", "برای فردا بزارش"],
+      ["assistant", "فردا شنبه ۱۹ دسامبر است؛ در تقویمت بگذارم؟"],
+    ] as const;
+    const messageBase = Date.now() - history.length * 1_000;
+    await prisma.aiConversationMessage.createMany({ data: history.map(([role, content], index) => ({
+      conversationId: conversation.id,
+      role,
+      content,
+      createdAt: new Date(messageBase + index * 1_000),
+    })) });
+    const provider = new ScriptedProvider([], []);
+    setAiProviderForTests(provider);
+
+    const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      conversationId: conversation.id,
+      message: "اولا فردا شنبه هست دوما بزارش توي برنامم",
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.data.toolsUsed).toContain("commit_schedule");
+    expect(response.body.data.pendingActions).toHaveLength(1);
+    expect(response.body.data.pendingActions[0]).toMatchObject({
+      tool: "commit_schedule",
+      status: "pending",
+      args: {
+        workspaceTarget: "personal",
+        blocks: [{
+          title: "دیپ لرنینگ",
+          startsAt: "2026-12-19T20:00:00.000Z",
+          endsAt: "2026-12-19T21:30:00.000Z",
+        }],
+      },
+    });
+    expect(response.body.data.reply).toContain("هنوز در تقویم ثبت نشده");
+    expect(provider.requests).toHaveLength(0);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
+
+    const approval = await request(app).post(`${API}/ai/actions/${response.body.data.pendingActions[0].id}/approve`).set(bearer(token));
+    expect(approval.status, JSON.stringify(approval.body)).toBe(200);
+    expect(approval.body.data.status).toBe("executed");
+    const savedBlock = await prisma.scheduleBlock.findFirstOrThrow({ where: { userId: user.id, title: "دیپ لرنینگ" } });
+    expect(savedBlock.startsAt.toISOString()).toBe("2026-12-19T20:00:00.000Z");
+    expect(savedBlock.endsAt.toISOString()).toBe("2026-12-19T21:30:00.000Z");
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(1);
+  });
+
   it("moves a referenced calendar block through deterministic lookup and natural-language approval", async () => {
     const { token, user } = await signUp();
     const workspace = await prisma.workspace.findFirstOrThrow({ where: { ownerId: user.id, type: "personal" } });

@@ -6,7 +6,7 @@ const PERSIAN_TASK_NOUN = /(?:تسک|وظیفه|کار(?:ها|های)?)/iu;
 const PERSIAN_BAZAN_TASK = /(?:(?:یه|یک)\s+(?:تسک|وظیفه|کار)\s+(?:(?:برام|واسم)\s+)?بزن(?:ی|ید)?|(?:برام|واسم)\s+(?:یه|یک)\s+(?:تسک|وظیفه|کار)\s+بزن(?:ی|ید)?)/iu;
 const ENGLISH_CREATE_VERB = /\b(?:create|make|add|set\s+up)\b/iu;
 const ENGLISH_PUT_TASK_IN = /\bput\s+(?:(?:a|an|new)\s+)?task\s+in\b/iu;
-const AFFIRMATIVE = /^(?:آره|اره|بله|باشه|حتما|حتماً|اوکی|اوکیه|تایید|تأیید|تأیید کن|تایید کن|موافقم|yes|yeah|yep|sure|ok|okay|yes do it|go ahead)$/iu;
+const AFFIRMATIVE = /^(?:آره|اره|بله|باشه|خوبه(?:\s+همین)?|حتما|حتماً|اوکی|اوکیه|تایید|تأیید|تأیید کن|تایید کن|موافقم|yes|yeah|yep|sure|ok|okay|yes do it|go ahead)$/iu;
 
 function preserveCaseNormalize(value: string): string {
   return value
@@ -27,8 +27,8 @@ function cleanTitle(candidate: string): string | undefined {
   value = value.replace(/\s+(?:in|on|to)\s+(?:the|my)\s+calendar\s*$/iu, "");
   value = value.replace(/\s+(?:and\s+)?(?:schedule|put|add|place)\s+(?:it\s+)?(?:on\s+)?(?:the\s+)?calendar\s*$/iu, "");
   value = value.replace(/\s+(?:برای\s+)?(?:امروز|فردا|پس\s*فردا|امشب|امروز|today|tomorrow|tonight)\b.*$/iu, "");
-  value = value.replace(/\s+(?:از\s*)?ساعت\s*[0-9۰-۹٠-٩]{1,2}(?::[0-9۰-۹٠-٩]{2})?.*$/iu, "");
-  value = value.replace(/\s+(?:at|from)\s+[0-9۰-۹٠-٩]{1,2}(?::[0-9۰-۹٠-٩]{2})?.*$/iu, "");
+  value = value.replace(/\s+(?:از\s*)?ساعت\s*[0-9۰-۹٠-٩]{1,2}(?:[:.][0-9۰-۹٠-٩]{2})?.*$/iu, "");
+  value = value.replace(/\s+(?:at|from)\s+[0-9۰-۹٠-٩]{1,2}(?:[:.][0-9۰-۹٠-٩]{2})?.*$/iu, "");
   value = value.replace(/\s+/g, " ").trim();
   if (!value || value.length > 120 || AFFIRMATIVE.test(normalizeDialogueText(value))) return undefined;
   if (/^(?:me|myself|something|anything|a task|the task|new task|امروز|فردا|پس\s*فردا|today|tomorrow|tonight|صبح|ظهر|عصر|شب|morning|afternoon|evening|night)$/iu.test(normalizeDialogueText(value))) return undefined;
@@ -155,7 +155,8 @@ export function extractCalendarBlockTitle(input: string): string | undefined {
     /(?:برنامه\s+)?(ناهار|صبحانه|شام|میان.?وعده|وعده\s+غذایی|lunch|breakfast|dinner|snack)\s*(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|\b(?:schedule|add|put|book)\b)/iu,
     /(?:با\s*(?:موضوع|عنوان)|موضوع|عنوان|به\s*نام|به\s*اسم|اسم(?:ش)?)\s*[:：]?\s*["'«“]?(.+?)["'»”]?\s*(?=$|\s+(?:بذار|بزار|بگذار|ثبت\s+کن|اضافه\s+کن))/iu,
     /\b(?:put|add|schedule|place)\s+(.+?)\s+(?:on|in|to)\s+(?:my|the)?\s*calendar\b/iu,
-    /(?<![\p{L}\p{N}-])(?:ساعت\s*)?[0-9۰-۹٠-٩]{1,2}(?::[0-9۰-۹٠-٩]{2})?\s*(?:am|pm|صبح|بامداد|ظهر|عصر|شب)?\s*(?:تا|الی|to|until|[-–—])\s*[0-9۰-۹٠-٩]{1,2}(?::[0-9۰-۹٠-٩]{2})?\s*(?:am|pm|صبح|بامداد|ظهر|عصر|شب)?\s+(.+?)\s*(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)\s*$/iu,
+    /(.+?)\s+(?:رو|را)\s*(?:بذار|بزار|بگذار|قرار\s+بده|ثبت\s+کن|اضافه\s+کن)(?:\s+دیگه)?\s*$/iu,
+    /(?<![\p{L}\p{N}-])(?:ساعت\s*)?[0-9۰-۹٠-٩]{1,2}(?:[:.][0-9۰-۹٠-٩]{2})?\s*(?:am|pm|صبح|بامداد|ظهر|عصر|شب)?\s*(?:تا|الی|to|until|[-–—])\s*[0-9۰-۹٠-٩]{1,2}(?:[:.][0-9۰-۹٠-٩]{2})?\s*(?:am|pm|صبح|بامداد|ظهر|عصر|شب)?\s+(.+?)\s*(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)\s*$/iu,
   ];
   for (const line of [...lines].reverse()) {
     for (const pattern of patterns) {
@@ -184,7 +185,7 @@ export function applyCalendarDayPartClarification(input: string, answer: string)
 
   const dayPartPattern = "(?:morning|afternoon|evening|night|صبح|بامداد|ظهر|بعد\\s*از\\s*ظهر|عصر|شب)";
   const rangePattern = new RegExp(
-    `(?<![\\p{L}\\p{N}-])([0-9۰-۹٠-٩]{1,2})(?::([0-9۰-۹٠-٩]{2}))?\\s*(am|pm)?\\s*(${dayPartPattern})?\\s*(?:to|until|تا|الی|[-–—])\\s*([0-9۰-۹٠-٩]{1,2})(?::([0-9۰-۹٠-٩]{2}))?\\s*(am|pm)?\\s*(${dayPartPattern})?(?![\\p{L}\\p{N}])`,
+    `(?<![\\p{L}\\p{N}-])([0-9۰-۹٠-٩]{1,2})(?:[:.]([0-9۰-۹٠-٩]{2}))?\\s*(am|pm)?\\s*(${dayPartPattern})?\\s*(?:to|until|تا|الی|[-–—])\\s*([0-9۰-۹٠-٩]{1,2})(?:[:.]([0-9۰-۹٠-٩]{2}))?\\s*(am|pm)?\\s*(${dayPartPattern})?(?![\\p{L}\\p{N}])`,
     "giu",
   );
   const matches = [...normalizedInput.matchAll(rangePattern)];
@@ -204,9 +205,9 @@ export function applyCalendarDayPartClarification(input: string, answer: string)
 export function containsTimeRange(input: string): boolean {
   const text = normalizeDialogueText(input);
   const dayPart = "(?:morning|afternoon|evening|night|صبح|بامداد|ظهر|بعد\\s*از\\s*ظهر|عصر|شب)";
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}-])\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?\\s*${dayPart}?\\s*(?:to|until|تا|الی|[-–—])\\s*\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?\\s*${dayPart}?(?![\\p{L}\\p{N}])`, "iu");
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}-])\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm)?\\s*${dayPart}?\\s*(?:to|until|تا|الی|[-–—])\\s*\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm)?\\s*${dayPart}?(?![\\p{L}\\p{N}])`, "iu");
   const hasTimeContext = /(?:ساعت|از\s*ساعت|\b(?:at|from|between|today|tomorrow|tonight|am|pm)\b|امروز|فردا|پس\s*فردا|امشب|صبح|بامداد|ظهر|عصر|شب)/iu.test(text);
-  const hasExplicitClock = /\d{1,2}:\d{2}/u.test(text);
+  const hasExplicitClock = /\d{1,2}[:.]\d{2}/u.test(text);
   return pattern.test(text) && (hasTimeContext || hasExplicitClock);
 }
 
@@ -219,7 +220,7 @@ export function parseCalendarWindow(
   const value = normalizeDialogueText(input);
   const dayPart = "(?:morning|afternoon|evening|night|صبح|بامداد|ظهر|بعد\\s*از\\s*ظهر|عصر|شب)";
   const rangePattern = new RegExp(
-    `(?<![\\p{L}\\p{N}-])(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\s*(${dayPart})?\\s*(?:to|until|تا|الی|[-–—])\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\s*(${dayPart})?(?![\\p{L}\\p{N}])`,
+    `(?<![\\p{L}\\p{N}-])(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?\\s*(${dayPart})?\\s*(?:to|until|تا|الی|[-–—])\\s*(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?\\s*(${dayPart})?(?![\\p{L}\\p{N}])`,
     "giu",
   );
   const match = [...value.matchAll(rangePattern)].at(-1);

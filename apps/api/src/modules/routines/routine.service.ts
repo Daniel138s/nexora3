@@ -5,6 +5,7 @@ import { assertPlanCapacity } from "../billing/entitlements.js";
 import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import { getUserTimezone } from "../users/user.service.js";
 import { getPersonalWorkspaceId } from "../workspaces/workspace-access.js";
+import { assertUserCalendarConnectionsFresh } from "../schedule/schedule-policy.js";
 import { calculateRoutineProgress } from "./routine-progress.js";
 import { generateOccurrenceDates, isoDate, type RoutineRule } from "./routine-recurrence.js";
 import type {
@@ -80,57 +81,65 @@ async function ensureCalendarBlocks(
   if (candidates.length === 0) return;
 
   const workspaceId = await getPersonalWorkspaceId(userId);
-  await prisma.$transaction(async (tx) => {
-    await lockUserMutation(tx, userId);
-    const earliest = candidates[0]!.startsAt!;
-    const latest = candidates.reduce((max, item) => item.endsAt! > max ? item.endsAt! : max, candidates[0]!.endsAt!);
-    // Prisma interactive transactions use one PostgreSQL connection. Keep its
-    // queries sequential instead of concurrently calling client.query() on it.
-    const busy = await tx.scheduleBlock.findMany({
-      where: {
-        userId,
-        status: { in: ["planned", "completed"] },
-        startsAt: { lt: latest },
-        endsAt: { gt: earliest },
-      },
-      select: { startsAt: true, endsAt: true },
-    });
-    const externalEvents = await tx.calendarExternalEvent.findMany({
-      where: { connection: { userId, status: "active" }, status: { not: "cancelled" }, startAt: { lt: latest }, endAt: { gt: earliest } },
-      select: { startAt: true, endAt: true },
-    });
-    const occupied = [
-      ...busy.map((item) => ({ start: item.startsAt, end: item.endsAt })),
-      ...externalEvents.map((event) => ({ start: event.startAt, end: event.endAt })),
-    ];
-
-    for (const item of candidates) {
-      const start = item.startsAt!;
-      const end = item.endsAt!;
-      // The candidate list was read before the transaction. Recheck it after
-      // acquiring the user lock so a concurrent skip/archive/reschedule cannot
-      // create a calendar block for an occurrence that is no longer eligible.
-      const current = await tx.routineOccurrence.findFirst({
-        where: { id: item.id, userId, status: "planned", startsAt: start, endsAt: end },
-        select: { id: true, routine: { select: { title: true, isActive: true } } },
-      });
-      if (!current || !current.routine.isActive) continue;
-      if (occupied.some((block) => start < block.end && end > block.start)) continue;
-      const alreadyLinked = await tx.scheduleBlock.findUnique({ where: { routineOccurrenceId: item.id }, select: { id: true } });
-      if (alreadyLinked) continue;
-      await tx.scheduleBlock.create({
-        data: {
-          workspaceId,
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockUserMutation(tx, userId);
+      await assertUserCalendarConnectionsFresh(tx, userId, now);
+      const earliest = candidates[0]!.startsAt!;
+      const latest = candidates.reduce((max, item) => item.endsAt! > max ? item.endsAt! : max, candidates[0]!.endsAt!);
+      // Prisma interactive transactions use one PostgreSQL connection. Keep its
+      // queries sequential instead of concurrently calling client.query() on it.
+      const busy = await tx.scheduleBlock.findMany({
+        where: {
           userId,
-          title: current.routine.title,
-          startsAt: start,
-          endsAt: end,
-          routineOccurrenceId: item.id,
+          status: { in: ["planned", "completed"] },
+          startsAt: { lt: latest },
+          endsAt: { gt: earliest },
         },
+        select: { startsAt: true, endsAt: true },
       });
-      occupied.push({ start, end });
-    }
-  });
+      const externalEvents = await tx.calendarExternalEvent.findMany({
+        where: { connection: { userId, status: "active" }, status: { not: "cancelled" }, startAt: { lt: latest }, endAt: { gt: earliest } },
+        select: { startAt: true, endAt: true },
+      });
+      const occupied = [
+        ...busy.map((item) => ({ start: item.startsAt, end: item.endsAt })),
+        ...externalEvents.map((event) => ({ start: event.startAt, end: event.endAt })),
+      ];
+
+      for (const item of candidates) {
+        const start = item.startsAt!;
+        const end = item.endsAt!;
+        // The candidate list was read before the transaction. Recheck it after
+        // acquiring the user lock so a concurrent skip/archive/reschedule cannot
+        // create a calendar block for an occurrence that is no longer eligible.
+        const current = await tx.routineOccurrence.findFirst({
+          where: { id: item.id, userId, status: "planned", startsAt: start, endsAt: end },
+          select: { id: true, routine: { select: { title: true, isActive: true } } },
+        });
+        if (!current || !current.routine.isActive) continue;
+        if (occupied.some((block) => start < block.end && end > block.start)) continue;
+        const alreadyLinked = await tx.scheduleBlock.findUnique({ where: { routineOccurrenceId: item.id }, select: { id: true } });
+        if (alreadyLinked) continue;
+        await tx.scheduleBlock.create({
+          data: {
+            workspaceId,
+            userId,
+            title: current.routine.title,
+            startsAt: start,
+            endsAt: end,
+            routineOccurrenceId: item.id,
+          },
+        });
+        occupied.push({ start, end });
+      }
+    });
+  } catch (error) {
+    // Routine occurrences remain visible as unscheduled/conflicted until the
+    // user restores calendar sync; never create blocks from stale busy-time data.
+    if (error instanceof AppError && error.code === "CALENDAR_SYNC_REQUIRED") return;
+    throw error;
+  }
 }
 
 async function markOverdueOccurrencesInTransaction(
@@ -254,6 +263,7 @@ function statsFor(occurrences: { occurrenceDate: Date; status: "planned" | "comp
 }
 
 export async function createRoutine(userId: string, input: CreateRoutineInput) {
+  if (input.timeOfDay) await assertUserCalendarConnectionsFresh(prisma, userId);
   const routine = await prisma.$transaction(async (tx) => {
     await lockUserMutation(tx, userId);
     const activeCount = await tx.routine.count({ where: { userId, isActive: true } });
@@ -391,6 +401,9 @@ export async function updateRoutine(userId: string, id: string, input: UpdateRou
     input.frequency, input.interval, input.weekdays, input.dayOfMonth, input.startDate,
     input.endDate, input.timeOfDay, input.durationMinutes, input.isActive,
   ].some((value) => value !== undefined);
+  const nextTimeOfDay = input.timeOfDay !== undefined ? input.timeOfDay : existing.timeOfDay;
+  const nextIsActive = input.isActive ?? existing.isActive;
+  if (scheduleChanged && nextIsActive && nextTimeOfDay) await assertUserCalendarConnectionsFresh(prisma, userId, now);
   await prisma.$transaction(async (tx) => {
     await lockUserMutation(tx, userId);
     const current = await tx.routine.findFirst({ where: { id, userId }, select: { id: true, isActive: true } });
@@ -491,6 +504,7 @@ export async function setRoutineOccurrenceStatus(
     if (!occurrence) throw AppError.notFound("Routine occurrence");
 
     if (input.status === "planned" && occurrence.scheduleBlock) {
+      await assertUserCalendarConnectionsFresh(tx, userId, now);
       const block = occurrence.scheduleBlock;
       const conflicts = await tx.scheduleBlock.findMany({
         where: {

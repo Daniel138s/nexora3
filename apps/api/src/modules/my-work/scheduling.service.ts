@@ -9,7 +9,7 @@ import { buildBehavioralLearningProfile, type BehavioralLearningProfile } from "
 import { buildAdaptiveSchedulingOptions, type AdaptiveScheduleScenarioId, type AdaptiveSchedulingResult } from "../schedule/adaptive-scheduling.js";
 import { buildAdaptiveReschedulingSummary, recoveryContextExplanation } from "../schedule/adaptive-rescheduling.js";
 import { buildNextActionBriefing } from "../ai/decision-core.js";
-import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, loadSchedulePolicyContext } from "../schedule/schedule-policy.js";
+import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, assertUserCalendarConnectionsFresh, loadSchedulePolicyContext } from "../schedule/schedule-policy.js";
 import { sweepMissed as sweepElapsedScheduleBlocks } from "../schedule/schedule.service.js";
 import type { PlannerInput } from "../schedule/planner.js";
 import type { BlockInput } from "../schedule/schedule.schema.js";
@@ -147,6 +147,7 @@ async function loadUnifiedSnapshot(
   referenceTime: Date,
   options: { allowMissingRequestedTasks?: boolean } = {},
 ): Promise<UnifiedSnapshot> {
+  await assertUserCalendarConnectionsFresh(db, userId, referenceTime);
   const memberships = await db.workspaceMember.findMany({
     where: { userId },
     select: {

@@ -6,6 +6,7 @@ import { readFormError, type FormError } from "@/components/layout/auth-form-hel
 import { AvailabilityEditor } from "@/components/settings/availability-editor";
 import { PushNotificationSettings } from "@/components/settings/push-notification-settings";
 import { AiMemorySettings } from "@/components/settings/ai-memory-settings";
+import { CalendarConnectionsSettings } from "@/components/settings/calendar-connections-settings";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorState, LoadingBlock, PageHeader } from "@/components/ui/feedback";
 import { Select, Switch } from "@/components/ui/form";
@@ -197,6 +198,8 @@ export default function SettingsPage() {
           </div>
         )}
       </Section>
+
+      <CalendarConnectionsSettings />
 
       <Section title={t("دستیار روزانه", "Daily assistant")} description={t("زمان تهیهٔ برنامهٔ صبحگاهی و مرور عصرگاهی را در منطقهٔ زمانی خودت مشخص کن.", "Choose when NEXORA should prepare a personal morning plan and an evening review in your timezone.")}>
         {prefs.isPending ? (
