@@ -291,8 +291,13 @@ export function resolveChatContextIntent(messages: ChatMessage[], frame: Dialogu
   const latest = messages.at(-1)?.content ?? "";
   if (isInstructionalQuestion(latest)) return "general_assistance";
   if (isRecommendationRequest(latest)) return "workspace_insight";
+  // Asking for help to rebuild missed work is an advisory recovery plan. Keep
+  // it read/proposal-scoped; the reschedule proposal tool itself never commits
+  // calendar changes without the separate approval action.
   if (RESCHEDULE_CUE.test(latest) && TASK_CUE.test(latest)
-    && !/(?:help me catch up|catch up on|rebuild.{0,20}schedule)/iu.test(latest)) return "workspace_change";
+    && /\brebuild.{0,20}schedule\b/iu.test(latest)) return "workspace_insight";
+  if (RESCHEDULE_CUE.test(latest) && TASK_CUE.test(latest)
+    && !/(?:help me catch up|catch up on)/iu.test(latest)) return "workspace_change";
   if (CALENDAR_BLOCK_TITLE_UPDATE_CUE.test(latest)) return "workspace_change";
   if (SCHEDULE_PROPOSAL_CUE.test(latest) && SCHEDULE_CUE.test(latest)
     && !CALENDAR_WRITE_CUE.test(latest) && !CREATE_TASK_CUE.test(latest)) return "planning";

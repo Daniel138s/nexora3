@@ -124,14 +124,17 @@ const TIME_NOUNS = new Set([
 const MAX_WEAK_REFERENCE_WORDS = 5;
 
 const HOW_TO_QUESTION = /^(?:(?:how\s+to\b|how\s+(?:do|can|should)\s+i\b|how\s+(?:does|do)\s+(?:someone|you|we)\b|can\s+you\s+(?:show|explain)(?:\s+me)?\s+how\b|could\s+you\s+explain\s+how\b|(?:please\s+)?tell\s+me\s+how\b|explain\s+how\b)|(?:توضیح\s+بده|راهنمایی\s+کن)(?:\s|،)|برای\s+.{1,60}\s+باید\s+چیکار\s+کنم|(?:(?:می\s*شه|میشه|می\s*تونی|میتونی)(?:\s+(?:بهم|به\s+من))?\s+(?:بگی|بگید|توضیح\s+بدی|توضیح\s+بدید|راهنمایی\s+کنی)\s+)?(?:چطور|چگونه|چطوری|چجوری|چه\s+طور)(?:\s|$)|روش\s+(?:ساخت|ایجاد|مدیریت|انجام|برنامه.?ریزی)(?![\p{L}\p{N}])|نحوه\s+(?:ساخت|ایجاد|مدیریت|انجام|برنامه.?ریزی)(?![\p{L}\p{N}]))/iu;
-const GENERIC_DEFINITION_QUESTION = /^(?:what\s+(?:is|are|does)\b.{0,80}(?:mean|work|refer to)?|define\b|explain\b|چیست|یعنی چه|تعریف چیست)/iu;
+const PERSIAN_WORK_HOW_TO = /(?:تسک|وظیفه|کار)[^.!؟?]{0,40}(?:چطور|چگونه|چطوری|چجوری|چه\s+طور)/iu;
+const GENERIC_DEFINITION_QUESTION = /^(?:what\s+(?:is|are|does)\b.{0,80}(?:mean|work|refer to)?|define\b|explain\b|چیست|چیه|یعنی چه|تعریف چیست|فرق\s+.{1,80}(?:چیست|چیه))/iu;
 const SPECIFIC_WORKSPACE_FACT_QUESTION = /(?:\b(?:status|progress|deadline|due date|delivery date|completion date|health|risk|capacity)\b.{0,35}\b(?:the|my|our)\s+(?:project|task|goal|team)\b|\b(?:the|my|our)\s+(?:project|task|goal|team)\b.{0,35}\b(?:status|progress|deadline|due date|delivery date|completion date|health|risk|capacity)\b|\b(?:project|task|goal|team)\b.{0,30}\b(?:status|progress|deadline|due date|delivery date|completion date|health|risk|capacity)\b|project delivery date|delivery date|deadline.{0,20}project|when.{0,20}project.{0,25}(?:finish|complete|end|deliver)|تاریخ.{0,20}تحویل.{0,15}پروژه|زمان اتمام پروژه|وضعیت.{0,20}پروژه|پروژه.{0,30}وضعیت)/iu;
 const PERSONALIZED_WORKSPACE_ADVICE = /(?:\b(?:prioriti[sz]e|organize|manage|finish|complete|catch up on|plan)\b.{0,45}\bmy\b.{0,20}\b(?:tasks?|projects?|goals?|deadlines?|workload)\b|\bmy\b.{0,20}\b(?:tasks?|projects?|goals?|deadlines?|workload)\b.{0,45}\b(?:prioriti[sz]e|organize|manage|finish|complete|catch up|plan)\b|کارهای?.{0,45}من.{0,45}(?:اولویت|مدیریت|جبران|برنامه)|(?:اولویت.?بندی|مدیریت|جبران).{0,35}(?:کارهای? من|تسک(?:های)? من|وظایف من))/iu;
 
 export function isInstructionalQuestion(text: string): boolean {
   const normalized = normalizeDialogueText(text);
   const personalized = /(?:\b(?:my|our|mine|for me|to me)\b|من|برای من|کارهای من|تسک من)/iu.test(normalized);
-  return (HOW_TO_QUESTION.test(normalized) || (GENERIC_DEFINITION_QUESTION.test(normalized) && !personalized && !SPECIFIC_WORKSPACE_FACT_QUESTION.test(normalized))) && !PERSONALIZED_WORKSPACE_ADVICE.test(normalized);
+  return (HOW_TO_QUESTION.test(normalized) || PERSIAN_WORK_HOW_TO.test(normalized)
+    || (GENERIC_DEFINITION_QUESTION.test(normalized) && !personalized && !SPECIFIC_WORKSPACE_FACT_QUESTION.test(normalized)))
+    && !PERSONALIZED_WORKSPACE_ADVICE.test(normalized);
 }
 
 const WORKSPACE_CHANGE = phrase(

@@ -199,7 +199,8 @@ const ACTION_SIGNALS: Record<Exclude<SemanticAction, "unknown">, readonly Phrase
   ],
 };
 
-const INSTRUCTIONAL = /^(?:how do i|how can i|how to|explain|what is (?:a|an)\s|what are (?:tasks?|goals?|projects?)\b|what is the meaning of|چطور|چگونه|چطوری|روش ساخت|روش ایجاد|فرق .* چیست)/iu;
+const INSTRUCTIONAL = /^(?:how do i|how can i|how to|explain|what is (?:a|an)\s|what are (?:tasks?|goals?|projects?)\b|what is the meaning of|چطور|چگونه|چطوری|روش ساخت|روش ایجاد|فرق .* (?:چیست|چیه))/iu;
+const PERSIAN_WORK_HOW_TO = /(?:تسک|وظیفه|کار)[^.!؟?]{0,40}(?:چطور|چگونه|چطوری|چجوری|چه\s+طور)/iu;
 const TEMPORAL = /(?:\b(?:today|tomorrow|tonight|next week|next month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b20\d{2}-\d{2}-\d{2}\b|\b\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b|امروز|فردا|پس فردا|هفته بعد|ماه بعد|شنبه|یکشنبه|دوشنبه|سه شنبه|چهارشنبه|پنجشنبه|جمعه|ساعت\s*\d)/iu;
 const HAS_EXPLICIT_TASK_TITLE = /(?:task\s+(?:called|named|to|for)|task\s*[:：-]|(?:تسک|وظیفه|کار)\s*[:：-]|(?:برای|با عنوان|به نام|به اسم|اسمش)\s*[\p{L}\p{N}]{2,})/iu;
 
@@ -226,7 +227,7 @@ export function classifySemanticIntent(input: string): SemanticIntentFrame {
     .map((entry) => ({ action: entry.action, score: entry.matches.reduce((sum, item) => sum + item.weight, 0), evidence: entry.matches.map((item) => item.evidence) }))
     .sort((a, b) => b.score - a.score);
 
-  const instructional = INSTRUCTIONAL.test(text);
+  const instructional = INSTRUCTIONAL.test(text) || PERSIAN_WORK_HOW_TO.test(text);
   const hasTaskDomain = domains.includes("task");
   const hasGoalCreate = domains.includes("goal") && !hasTaskDomain && actionMatches.some((entry) => entry.action === "create");
   const hasGoalPlanSignal = domains.includes("goal") && (hasGoalCreate || (actionMatches.some((entry) => entry.action === "plan") && !actionMatches.some((entry) => ["inspect", "analyze", "explain"].includes(entry.action))));
