@@ -21,6 +21,7 @@ export async function buildWorkspaceContext(
   preferences: WorkspaceContextPreferences,
   now = new Date(),
   requestedWorkspaceId?: string,
+  options: { includeCalendar?: boolean } = {},
 ) {
   const horizonEnd = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
   const workspaceId = requestedWorkspaceId ?? await getPersonalWorkspaceId(userId);
@@ -67,7 +68,9 @@ export async function buildWorkspaceContext(
       take: 6,
       select: { id: true, name: true, description: true, _count: { select: { tasks: true } } },
     }),
-    prisma.scheduleBlock.findMany({
+    options.includeCalendar === false
+      ? Promise.resolve([] as Awaited<ReturnType<typeof prisma.scheduleBlock.findMany>>)
+      : prisma.scheduleBlock.findMany({
       where: {
         userId,
         workspaceId,
@@ -85,7 +88,9 @@ export async function buildWorkspaceContext(
         task: { select: { title: true, status: true } },
       },
     }),
-    prisma.calendarExternalEvent.findMany({
+    options.includeCalendar === false
+      ? Promise.resolve([] as Awaited<ReturnType<typeof prisma.calendarExternalEvent.findMany>>)
+      : prisma.calendarExternalEvent.findMany({
       where: {
         connection: { userId, workspaceId, status: "active" },
         status: { not: "cancelled" },

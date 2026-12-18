@@ -75,13 +75,20 @@ const progressArgs = z.object({ goalId: z.uuid().optional() });
 const goalIntelligenceArgs = z.object({ goalId: z.uuid() }).strict();
 const proposeGoalPlanArgs = z.object({
   goal: z.string().trim().min(5).max(2000),
-  deadline: isoDateSchema,
+  deadline: isoDateSchema.optional(),
+  targetDurationDays: z.number().int().min(1).max(3650).optional(),
+  milestoneWeeks: z.number().int().min(1).max(12).optional(),
+  goalContextId: z.uuid().optional(),
   currentLevel: z.string().trim().max(500).optional(),
   constraints: z.string().trim().max(2000).optional(),
   weeklyHours: z.number().min(1).max(100).optional(),
   period: z.enum(["weekly", "monthly", "quarterly", "yearly", "custom"]).optional(),
   answers: z.array(z.object({ question: z.string().trim().max(500), answer: z.string().trim().max(1000) })).max(5).optional(),
-}).strict();
+}).strict().superRefine((args, ctx) => {
+  if (!args.deadline && !args.targetDurationDays && !args.milestoneWeeks) {
+    ctx.addIssue({ code: "custom", path: ["deadline"], message: "Use only a user-stated deadline or duration; do not invent one." });
+  }
+});
 
 const nextActionsArgs = z.object({
   horizonDays: z.number().int().min(1).max(14).optional(),
@@ -758,22 +765,33 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "propose_goal_plan",
-    description: "Prepare a reviewable AI goal plan draft in the selected workspace. Requires a clear goal and a future deadline. It creates only a draft containing measurable Key Results, milestones and suggested tasks; it does not create the actual goal or tasks until the user reviews and applies the draft in Planner.",
+    description: "Prepare a reviewable goal plan draft in the selected workspace. Requires a user-stated future deadline or duration; never invent a deadline. It creates only a draft of measurable Key Results, milestones and suggested tasks. The actual goal/tasks are created only after the user reviews and applies the draft in Planner." ,
     mode: "read",
     schema: proposeGoalPlanArgs,
     summarize: (args) => `Prepare a reviewable plan for: ${args.goal.slice(0, 80)}`,
     execute: async (userId, args, workspaceId) => {
-      const draft = await createGoalPlanDraft(userId, args, new Date(), workspaceId);
-      const plan = draft.plan as { title?: string; keyResults?: unknown[]; milestones?: Array<{ tasks?: unknown[] }> };
+      const now = new Date();
+      const selectedWorkspaceId = workspaceId ?? await getPersonalWorkspaceId(userId);
+      const access = await getWorkspaceAccess(userId, selectedWorkspaceId);
+      const today = formatIsoDate(localDate(now, access.timezone));
+      const durationDays = args.targetDurationDays ?? (args.milestoneWeeks ? args.milestoneWeeks * 7
+        : args.deadline ? Math.max(1, Math.round((Date.parse(args.deadline) - Date.parse(today)) / 86_400_000)) : null);
+      if (!args.deadline && !durationDays) throw AppError.badRequest("Specify a deadline or duration before planning.");
+      const deadline = args.deadline ?? formatIsoDate(addDays(localDate(now, access.timezone), durationDays!));
+      const draft = await createGoalPlanDraft(userId, { ...args, deadline }, now, selectedWorkspaceId);
+      const plan = draft.plan as Record<string, unknown> & { title?: string; keyResults?: unknown[]; milestones?: Array<{ tasks?: unknown[] }> };
       return {
         draftId: draft.id,
+        goalContextId: args.goalContextId ?? null,
         status: draft.status,
+        plan,
         title: plan.title,
         keyResults: plan.keyResults?.length ?? 0,
         milestones: plan.milestones?.length ?? 0,
         tasks: plan.milestones?.reduce((sum, milestone) => sum + (milestone.tasks?.length ?? 0), 0) ?? 0,
         warnings: draft.warnings,
-        nextStep: "Open Planner, review the draft, then apply it to create the goal, Key Results, milestones and tasks.",
+        approval: "review_required",
+        nextStep: "Review this draft in Planner. Applying it creates the goal, milestones and tasks; no calendar blocks are created until a separate schedule proposal is reviewed and approved.",
       };
     },
   }),

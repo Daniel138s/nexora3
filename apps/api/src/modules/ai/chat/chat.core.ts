@@ -50,6 +50,18 @@ import { extractRequestedAssigneeName, isTaskAssigneeRequest, normalizeCreateTas
 import { isDeterministicRecurringRoutineRequest, shouldPrepareTaskCreationDeterministically } from "../chat-action-guards.js";
 import { chatOutputBudgetForProfile, chooseChatModelProfile, shouldUseCompactActionPrompt, shouldUseCompactReadPrompt } from "../chat-model-routing.js";
 import { resolveChatLocale } from "../chat-language.js";
+import {
+  extractDailyCapacityMinutes,
+  extractGoalDuration,
+  goalContextFromPlanDraft,
+  isGoalExecutionRequest,
+  isGoalPlanningFollowUp,
+  isLearningPlanRequest,
+  mentionsGoalSubject,
+  referencesActiveGoal,
+  resolveActiveGoalReference,
+  type PersistedGoalContext,
+} from "../goal-context.js";
 import { buildChatContextBudget, buildPromptAttribution, fitChatHistoryWithinBudget, type PromptSegment } from "../chat-context-budget.js";
 import { buildDecisionBriefing } from "../decision-core.js";
 import { formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
@@ -588,6 +600,8 @@ type ChatTurnAnalysis = {
   memorySaved: boolean;
   memorySupersededCount: number;
   conversationUnderstanding: ConversationUnderstanding | null;
+  activeGoalPlan?: { goalId: string; draftId: string; plan: Record<string, unknown> };
+  activeGoalExecution?: { goalContextId: string; goalId: string; taskIds: string[]; scheduleProposalId?: string };
 };
 
 export type ChatRequest =
@@ -838,12 +852,15 @@ async function processConversationTurn(input: {
     timezone: userContext.user.timezone,
     now,
     phase: "processing",
+    conversationId: conversation.id,
   });
   await saveDialogueState(conversation.id, leaseToken, preState);
 
   let assistantPersistenceAttempted = false;
+  let turnAnalysisForFailure: ChatTurnAnalysis | undefined;
   try {
     const turnAnalysis: ChatTurnAnalysis = { conversationUnderstanding: null, conversationId: conversation.id, memorySaved, memorySupersededCount };
+    turnAnalysisForFailure = turnAnalysis;
     const result = await completeChat(
       userId,
       history,
@@ -875,11 +892,14 @@ async function processConversationTurn(input: {
       ...( "verifiedEntities" in result && result.verifiedEntities ? { verifiedEntities: result.verifiedEntities } : {}),
       understanding: turnAnalysis.conversationUnderstanding,
       toolsUsed: result.toolsUsed,
+      ...(turnAnalysis.activeGoalPlan ? { activeGoalPlan: turnAnalysis.activeGoalPlan } : {}),
+      ...(turnAnalysis.activeGoalExecution ? { activeGoalExecution: turnAnalysis.activeGoalExecution } : {}),
       workspaceId: workspace.id,
       workspaceScope: workspace.type,
       timezone: userContext.user.timezone,
       now: new Date(),
       phase: "final",
+      conversationId: conversation.id,
     });
 
     assistantPersistenceAttempted = true;
@@ -899,11 +919,14 @@ async function processConversationTurn(input: {
         previous: preState,
         messages: history,
         pendingActions: previousActionSnapshots,
+        ...(turnAnalysisForFailure?.activeGoalPlan ? { activeGoalPlan: turnAnalysisForFailure.activeGoalPlan } : {}),
+        ...(turnAnalysisForFailure?.activeGoalExecution ? { activeGoalExecution: turnAnalysisForFailure.activeGoalExecution } : {}),
         workspaceId: workspace.id,
         workspaceScope: workspace.type,
         timezone: userContext.user.timezone,
         now: new Date(),
         phase: "failed",
+        conversationId: conversation.id,
       });
       try {
         await saveDialogueState(conversation.id, leaseToken, failedState);
@@ -1093,13 +1116,88 @@ async function completeChat(
     && (currentTurnSemanticIntent.operation === "read" || isTaskRecallQuestion)
     && !isTaskCreationCommand(latestTurnText),
   );
-  const routingContextText = isCompletedTaskReadFollowUp ? latestTurnText : contextText;
-  const deterministicIntent = isCompletedTaskReadFollowUp
+  let routingContextText = isCompletedTaskReadFollowUp ? latestTurnText : contextText;
+  let deterministicIntent = isCompletedTaskReadFollowUp
     ? resolveChatContextIntent(
         [{ role: "user", content: latestTurnText }],
         buildDialogueFrame([{ role: "user", content: latestTurnText }]),
       )
     : resolveChatContextIntent(boundedHistory, dialogueFrame);
+  let scopedGoals = persistedDialogueState
+    && persistedDialogueState.entities.workspaceId === workspaceId
+    ? persistedDialogueState.activeGoals ?? []
+    : [];
+  const goalRelatedTurn = isLearningPlanRequest(latestTurnText) || isGoalPlanningFollowUp(latestTurnText)
+    || isGoalExecutionRequest(latestTurnText) || referencesActiveGoal(latestTurnText)
+    || extractDailyCapacityMinutes(latestTurnText) !== null || extractGoalDuration(latestTurnText) !== null;
+  if (workspaceId && goalRelatedTurn) {
+    const draftRows = await prisma.aiDraft.findMany({
+      where: { userId, kind: "goal_plan", status: { in: ["draft", "applied"] } },
+      orderBy: { createdAt: "desc" },
+      take: 30,
+      select: { id: true, status: true, goalId: true, input: true, plan: true, createdAt: true },
+    });
+    const persistedGoals = draftRows
+      .filter((row) => isRecord(row.input) && row.input.workspaceId === workspaceId)
+      .map((row) => goalContextFromPlanDraft(row))
+      .filter((goal): goal is PersistedGoalContext => Boolean(goal));
+    for (const stored of persistedGoals) {
+      const local = scopedGoals.find((goal) => normalizeDialogueText(goal.subject) === normalizeDialogueText(stored.subject));
+      if (!local) {
+        scopedGoals = [...scopedGoals, stored].slice(-5);
+        continue;
+      }
+      const constraintsChanged = Boolean((local.targetDurationDays && stored.targetDurationDays && local.targetDurationDays !== stored.targetDurationDays)
+        || (local.availableDailyMinutes && stored.availableDailyMinutes && local.availableDailyMinutes !== stored.availableDailyMinutes));
+      scopedGoals = scopedGoals.map((goal) => goal.id !== local.id ? goal : {
+        ...stored,
+        ...local,
+        id: stored.id,
+        targetDurationDays: local.targetDurationDays ?? stored.targetDurationDays,
+        planWeeks: local.planWeeks ?? stored.planWeeks,
+        targetDate: local.targetDate ?? stored.targetDate,
+        availableDailyMinutes: local.availableDailyMinutes ?? stored.availableDailyMinutes,
+        currentSkillLevel: local.currentSkillLevel ?? stored.currentSkillLevel,
+        constraints: local.constraints.length ? local.constraints : stored.constraints,
+        plan: stored.plan,
+        planDraftId: stored.planDraftId,
+        appliedGoalId: stored.appliedGoalId,
+        scheduleProposalId: stored.scheduleProposalId,
+        planStatus: constraintsChanged ? "stale" : stored.planStatus,
+        ...(constraintsChanged ? { updatedAt: now.toISOString() } : {}),
+      });
+    }
+  }
+  const goalResolution = resolveActiveGoalReference(scopedGoals, latestTurnText);
+  let activeGoalForTurn: PersistedGoalContext | undefined = goalResolution.goal ?? undefined;
+  const previousUserTurns = boundedHistory.filter((message) => message.role === "user").slice(0, -1);
+  const goalExecutionRequest = isGoalExecutionRequest(latestTurnText)
+    || (referencesActiveGoal(latestTurnText) && previousUserTurns.some((message) => isGoalExecutionRequest(message.content)));
+  const goalPlanNeedsRefresh = Boolean(activeGoalForTurn
+    && (activeGoalForTurn.planStatus === "not_generated" || activeGoalForTurn.planStatus === "stale"));
+  const goalPlanRequest = Boolean(activeGoalForTurn && goalPlanNeedsRefresh
+    && (isLearningPlanRequest(latestTurnText)
+      || isGoalPlanningFollowUp(latestTurnText)
+      || activeGoalForTurn.planStatus === "stale"
+      || (previousUserTurns.length > 0 && extractGoalDuration(latestTurnText) !== null)));
+  const goalContextRelevant = Boolean(activeGoalForTurn && (
+    goalPlanRequest || goalExecutionRequest || referencesActiveGoal(latestTurnText)
+      || isGoalPlanningFollowUp(latestTurnText) || isLearningPlanRequest(latestTurnText)
+      || mentionsGoalSubject(activeGoalForTurn, latestTurnText)
+      || extractDailyCapacityMinutes(latestTurnText) !== null
+      || extractGoalDuration(latestTurnText) !== null
+  ));
+  if (goalContextRelevant && activeGoalForTurn) {
+    routingContextText = [
+      latestTurnText,
+      `Persisted active goal: ${activeGoalForTurn.title}. Subject: ${activeGoalForTurn.subject}.`,
+      ...(activeGoalForTurn.targetDate ? [`User-stated target date: ${activeGoalForTurn.targetDate.slice(0, 10)}.`] : []),
+      ...(activeGoalForTurn.planWeeks ? [`Plan duration: ${activeGoalForTurn.planWeeks} weeks.`] : []),
+      ...(activeGoalForTurn.availableDailyMinutes ? [`User-stated daily capacity: ${activeGoalForTurn.availableDailyMinutes} minutes.`] : []),
+      `Plan status: ${activeGoalForTurn.planStatus}.`,
+    ].join("\n");
+    deterministicIntent = goalPlanRequest ? "planning" : goalExecutionRequest ? "workspace_change" : "planning";
+  }
   const deterministicSemanticIntent = classifySemanticIntent(routingContextText);
   const baseModelHistory = selectModelHistory(boundedHistory, dialogueFrame);
   const { user, preferences } = await (preloadedUserContext ?? loadChatUserContext(userId));
@@ -1120,6 +1218,74 @@ async function completeChat(
   const latestAssistantForRouting = [...boundedHistory].reverse().find((message) => message.role === "assistant");
   const chatLocale = resolveChatLocale(latestUserTurnText, preferences.locale, latestAssistantForRouting?.content ?? "");
   const latestAssistantActionScope = latestAssistantForRouting?.pendingActionIds ?? [];
+  if (goalResolution.ambiguous) {
+    const choices = scopedGoals.map((goal) => `“${goal.title}”`).join(chatLocale === "fa" ? " یا " : " or ");
+    return {
+      reply: chatLocale === "fa" ? `منظورت کدام هدف است: ${choices}؟` : `Which goal do you mean: ${choices}?`,
+      toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
+    };
+  }
+  if (goalPlanRequest && activeGoalForTurn && !activeGoalForTurn.targetDurationDays && !activeGoalForTurn.targetDate) {
+    return {
+      reply: chatLocale === "fa"
+        ? `برنامهٔ «${activeGoalForTurn.title}» چند هفته باشد؟ مثلاً هشت هفته.`
+        : `How many weeks should the plan for “${activeGoalForTurn.title}” cover? For example, eight weeks.`,
+      toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
+    };
+  }
+  if (goalExecutionRequest && activeGoalForTurn
+    && (activeGoalForTurn.planStatus === "draft" || (activeGoalForTurn.planStatus === "applied" && activeGoalForTurn.appliedGoalId))) {
+    let appliedGoalId = activeGoalForTurn.appliedGoalId;
+    if (activeGoalForTurn.planStatus === "draft" && activeGoalForTurn.planDraftId) {
+      const appliedDraft = await prisma.aiDraft.findFirst({
+        where: { id: activeGoalForTurn.planDraftId, userId, kind: "goal_plan", status: "applied", goalId: { not: null } },
+        select: { goalId: true, input: true },
+      });
+      const draftInput = appliedDraft && isRecord(appliedDraft.input) ? appliedDraft.input : null;
+      if (workspaceId && draftInput?.workspaceId === workspaceId) appliedGoalId = appliedDraft?.goalId ?? null;
+    }
+    const verifiedGoal = appliedGoalId && workspaceId ? await prisma.goal.findFirst({
+      where: { id: appliedGoalId, userId, workspaceId },
+      select: { id: true, tasks: { where: { status: { in: ["todo", "in_progress"] } }, select: { id: true } } },
+    }) : null;
+    if (verifiedGoal && activeGoalForTurn) {
+      const taskIds = verifiedGoal.tasks.map((task) => task.id);
+      activeGoalForTurn = { ...activeGoalForTurn, appliedGoalId: verifiedGoal.id, planStatus: "applied", associatedTasks: taskIds, stage: "scheduling", userApprovalStatus: "approved" };
+      if (activeGoalForTurn.planDraftId) {
+        try {
+          await persistGoalScheduleMetadata({
+            userId, workspaceId, draftId: activeGoalForTurn.planDraftId,
+            patch: { associatedTasks: taskIds },
+          });
+        } catch (error) {
+          logger.warn({ err: error, draftId: activeGoalForTurn.planDraftId }, "Could not persist verified goal task links");
+        }
+      }
+      if (turnAnalysis) turnAnalysis.activeGoalExecution = { goalContextId: activeGoalForTurn.id, goalId: verifiedGoal.id, taskIds };
+    }
+  }
+  if (goalExecutionRequest && activeGoalForTurn?.planStatus === "not_generated") {
+    return {
+      reply: chatLocale === "fa" ? `برای تبدیل «${activeGoalForTurn.title}» به task، ابتدا برنامهٔ هدف را آماده و در Planner تأیید کن. هنوز چیزی ساخته یا زمان‌بندی نشده است.`
+        : `First prepare and apply a goal-plan draft for “${activeGoalForTurn.title}” in Planner. No tasks or calendar events have been created or scheduled.`,
+      toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
+    };
+  }
+  if (goalExecutionRequest && activeGoalForTurn?.planStatus === "draft" && activeGoalForTurn.associatedTasks.length === 0) {
+    return {
+      reply: chatLocale === "fa"
+        ? `پیش‌نویس برنامهٔ ${activeGoalForTurn.planWeeks ?? "چند"} هفته‌ای برای «${activeGoalForTurn.title}» آمادهٔ بازبینی است. ابتدا آن را در Planner بررسی و اعمال کن؛ تا آن زمان هیچ تسکی یا رویدادی ساخته نمی‌شود.`
+        : `The plan for “${activeGoalForTurn.title}” is still a review draft. Review and apply it in Planner first; no tasks or calendar events have been created.`,
+      toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
+    };
+  }
+  if (goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length === 0) {
+    return {
+      reply: chatLocale === "fa" ? `تسک بازِ قابل‌زمان‌بندی برای «${activeGoalForTurn.title}» پیدا نکردم؛ تقویم را تغییر ندادم.`
+        : `I could not verify any open tasks for “${activeGoalForTurn.title}”; I have not changed your calendar.`,
+      toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
+    };
+  }
   const hasSameTimeCue = /(?:همین\s*ساعت|همون\s*ساعت|همان\s*ساعت|same\s+time|same\s+hour)/iu.test(normalizedLatestTurnText);
   const priorTimedTaskCandidates = conversationPendingActions
     .filter((action) => action.tool === "create_task" && (action.status === "pending" || action.status === "executed") && action.expiresAt > now)
@@ -1188,7 +1354,8 @@ async function completeChat(
   );
   const deterministicRecurringScheduleRequest = isDeterministicRecurringRoutineRequest(routingContextText)
     && containsTimeRange(routingContextText);
-  const useConversationUnderstanding = !isCompletedTaskReadFollowUp
+  const useConversationUnderstanding = !goalContextRelevant
+    && !isCompletedTaskReadFollowUp
     && !deterministicActionFollowUp
     && !deterministicRecurringScheduleRequest
     && shouldUseConversationUnderstanding({
@@ -1223,15 +1390,37 @@ async function completeChat(
     deterministicSemanticIntent,
     understanding: conversationUnderstanding,
   });
-  const {
+  let {
     intent,
     semanticIntent,
     blocksUnconfirmedWrite: modelBlocksUnconfirmedWrite,
     trustedUnderstanding: trustedConversationUnderstanding,
   } = conversationPlan;
-  const selectedNames = isCompletedTaskReadFollowUp
+  if (goalContextRelevant && activeGoalForTurn) {
+    intent = goalPlanRequest ? "planning" : goalExecutionRequest ? "workspace_change" : "planning";
+    semanticIntent = {
+      ...semanticIntent,
+      route: intent,
+      domain: goalExecutionRequest ? "mixed" : "goal",
+      domains: goalExecutionRequest ? ["goal", "task", "calendar"] : ["goal"],
+      action: goalExecutionRequest ? "create" : goalPlanRequest ? "plan" : "inspect",
+      actions: goalExecutionRequest ? ["create", "schedule"] : [goalPlanRequest ? "plan" : "inspect"],
+      operation: goalExecutionRequest ? "mixed" : goalPlanRequest ? "planning" : "read",
+      explicitMutation: false,
+      requiresClarification: false,
+      confidence: Math.max(semanticIntent.confidence, activeGoalForTurn.confidence),
+      evidence: [...semanticIntent.evidence, "persisted_active_goal_context"],
+    };
+    modelBlocksUnconfirmedWrite = false;
+    trustedConversationUnderstanding = null;
+  }
+  let selectedNames = isCompletedTaskReadFollowUp
     ? conversationPlan.selectedToolNames.filter((name) => getTool(name)?.mode === "read")
     : conversationPlan.selectedToolNames;
+  if (goalPlanRequest) selectedNames = ["propose_goal_plan"];
+  else if (goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0) {
+    selectedNames = ["propose_schedule", "commit_schedule"];
+  } else if (goalContextRelevant) selectedNames = [];
   if (isCompletedTaskReadFollowUp) {
     logger.info({
       feature: "chat",
@@ -2427,13 +2616,13 @@ async function completeChat(
   // Prefetched planning facts replace the larger workspace snapshot. Keep the
   // snapshot only when prefetch is disabled or a deterministic priority briefing
   // is explicitly required.
-  const needsWorkspace = needsDecision || (intent === "planning" && !usePrefetch);
+  const needsWorkspace = !goalContextRelevant && (needsDecision || (intent === "planning" && !usePrefetch));
   const recall = recallKind(latestTurnText);
-  const needsSituation = shouldLoadSituation(intent, routingContextText) || recall === "episodes" || recall === "behavioral";
+  const needsSituation = !goalContextRelevant && (shouldLoadSituation(intent, routingContextText) || recall === "episodes" || recall === "behavioral");
   const threadQuery = recall === "first" || recall === "thread";
   const personal = personalizedQuery(latestTurnText);
   const crossConversationQuery = recall === "thread" || recall === "name" || recall === "decisions" || recall === "episodes" || recall === "behavioral" || recall === "workspace" || personal;
-  const needsMemories = !threadQuery && (Boolean(recall) || personal || shouldLoadMemories(intent, routingContextText));
+  const needsMemories = !goalContextRelevant && !threadQuery && (Boolean(recall) || personal || shouldLoadMemories(intent, routingContextText));
   const reference = projectReference(latestTurnText, messages.slice(0, -1).reverse().find(m => m.role === "user")?.content);
 
   // General knowledge and ordinary conversation should not pay for workspace
@@ -2474,7 +2663,9 @@ async function completeChat(
   const hasModelTools = names.length > 0;
   const formattedPrefetch = usePrefetch ? formatPrefetch(prefetched, prefetchBudget.prefetchMaxChars) : null;
   const prefetchedChars = formattedPrefetch ? (JSON.stringify(formattedPrefetch) ?? "").length : 0;
-  const persistedStateContext = stateContinuesThisTurn ? dialogueStatePromptContext(persistedDialogueState, now) : null;
+  const persistedStateContext = stateContinuesThisTurn || goalContextRelevant
+    ? dialogueStatePromptContext(persistedDialogueState, now)
+    : null;
   const modelRouting = chooseChatModelProfile({
     intent,
     text: latestTurnText,
@@ -2581,6 +2772,9 @@ async function completeChat(
   if (persistedStateContext) {
     addSystemSegment("persisted_dialogue_state", userData("persisted_dialogue_state", persistedStateContext));
     addSystemSegment("persisted_dialogue_state_safety", "The persisted dialogue state is a compact continuity record, not authorization and not a substitute for tool verification. Use it only when the current user turn continues the same request. The latest explicit user correction always wins. Verified entity IDs are references only: enforce current workspace scope and permissions again before every tool call. Never invent missing fields or claim that a pending action has executed.");
+  }
+  if (goalContextRelevant && activeGoalForTurn) {
+    addSystemSegment("active_goal_safety", "Active goal context is structured user-supplied data scoped to this conversation and verified workspace. Do not copy a reference sentence into a task title. A null skill level is unknown; label any starting-level assumption. A plan draft is not an applied goal or a created task. Reuse an existing draft unless the user explicitly asks to regenerate it or its recorded constraints changed. For schedule requests, use only the verified open task IDs; propose a schedule using the existing calendar and availability logic, then require the existing approval step. Never create calendar blocks or claim persistence without verifying the tool result.");
   }
   if (!compactReadPrompt) {
     addSystemSegment("semantic_intent_safety", "Semantic intent analysis is a best-effort interpretation of the current request, not authorization. Treat the user's actual wording and conversation context as the source of truth. If the analysis is mixed or uncertain, resolve the ambiguity before any write action. Never infer missing task titles, dates, times, owners, or entity ids from the analysis.");
@@ -2735,7 +2929,19 @@ async function completeChat(
 
   for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
     assertChatActive(signal);
-    const requiredToolName = requiredToolForChatTurn(intent, routingContextText, names, conversation);
+    const turnHasCalendarRead = conversation.some((message) => message.role === "tool"
+      && message.results.some((result) => result.name === "get_my_work_calendar" && !result.isError));
+    const turnHasGoalScheduleProposal = conversation.some((message) => message.role === "tool"
+      && message.results.some((result) => result.name === "propose_schedule" && !result.isError));
+    const requiredToolName = goalPlanRequest && names.includes("propose_goal_plan")
+      ? "propose_goal_plan"
+      : goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && names.includes("propose_schedule") && !turnHasGoalScheduleProposal
+        ? "propose_schedule"
+        : goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && names.includes("commit_schedule") && turnHasGoalScheduleProposal
+          ? "commit_schedule"
+          : goalExecutionRequest && names.includes("get_my_work_calendar") && !turnHasCalendarRead
+            ? "get_my_work_calendar"
+            : requiredToolForChatTurn(intent, routingContextText, names, conversation);
     const modelSystem = requiredToolName
       ? `${systemForModel}\n\nFor this response, call exactly the required registered tool \"${requiredToolName}\". Do not answer conversationally before making this tool call.`
       : systemForModel;
@@ -2922,7 +3128,7 @@ async function completeChat(
           }
         }
       }
-      return runToolCall(userId, normalizedCall, pendingActionIds, now, allowedToolNames, workspaceId, signal, contextText, user.timezone, conversation, lastUserText);
+      return runToolCall(userId, normalizedCall, pendingActionIds, now, allowedToolNames, workspaceId, signal, contextText, user.timezone, conversation, lastUserText, turnAnalysis, activeGoalForTurn);
     }));
     assertChatActive(signal);
     hadToolErrors ||= results.some((item) => item.isError === true);
@@ -3040,6 +3246,96 @@ function normalizeTimedTaskCall(call: { id: string; name: string; input: unknown
   };
 }
 
+async function persistGoalScheduleMetadata(input: {
+  userId: string;
+  workspaceId?: string | undefined;
+  draftId: string;
+  patch: Record<string, unknown>;
+}): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    await lockUserMutation(tx, input.userId);
+    const draft = await tx.aiDraft.findFirst({
+      where: { id: input.draftId, userId: input.userId, kind: "goal_plan", status: "applied" },
+      select: { id: true, input: true },
+    });
+    if (!draft || !isRecord(draft.input)
+      || (input.workspaceId && draft.input.workspaceId !== input.workspaceId)) return false;
+    await tx.aiDraft.update({
+      where: { id: draft.id },
+      data: { input: { ...draft.input, ...input.patch } as Prisma.InputJsonValue },
+    });
+    return true;
+  });
+}
+
+async function persistGoalScheduleByProposal(input: {
+  userId: string;
+  workspaceId?: string | undefined;
+  proposalId: string;
+  patch: Record<string, unknown>;
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockUserMutation(tx, input.userId);
+    const drafts = await tx.aiDraft.findMany({
+      where: { userId: input.userId, kind: "goal_plan", status: "applied" },
+      select: { id: true, input: true },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+    });
+    const draft = drafts.find((item) => isRecord(item.input)
+      && item.input.scheduleProposalId === input.proposalId
+      && (!input.workspaceId || item.input.workspaceId === input.workspaceId));
+    if (!draft || !isRecord(draft.input)) return;
+    await tx.aiDraft.update({
+      where: { id: draft.id },
+      data: { input: { ...draft.input, ...input.patch } as Prisma.InputJsonValue },
+    });
+  });
+}
+
+async function persistScheduleExecutionResult(input: {
+  userId: string;
+  workspaceId?: string | undefined;
+  proposalId: string;
+  result: unknown;
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockUserMutation(tx, input.userId);
+    const drafts = await tx.aiDraft.findMany({
+      where: { userId: input.userId, kind: "goal_plan", status: "applied" },
+      select: { id: true, input: true },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+    });
+    const draft = drafts.find((item) => isRecord(item.input)
+      && item.input.scheduleProposalId === input.proposalId
+      && (!input.workspaceId || item.input.workspaceId === input.workspaceId));
+    if (!draft || !isRecord(draft.input)) return;
+    const result = isRecord(input.result) ? input.result : {};
+    const blocks = Array.isArray(result.blocks) ? result.blocks.filter(isRecord) : [];
+    const eventIds = blocks.map((block) => block.id).filter((id): id is string => typeof id === "string");
+    const scheduledTasks = new Set(blocks.map((block) => block.taskId).filter((id): id is string => typeof id === "string"));
+    const tasks = Array.isArray(draft.input.associatedTasks)
+      ? draft.input.associatedTasks.filter((id): id is string => typeof id === "string") : [];
+    const matchedTasks = tasks.filter((id) => scheduledTasks.has(id)).length;
+    const schedulingStatus = tasks.length > 0 && matchedTasks >= tasks.length
+      ? "scheduled" : matchedTasks > 0 ? "partially_scheduled" : "proposal_ready";
+    await tx.aiDraft.update({
+      where: { id: draft.id },
+      data: { input: {
+        ...draft.input,
+        associatedCalendarEvents: [...new Set([
+          ...(Array.isArray(draft.input.associatedCalendarEvents)
+            ? draft.input.associatedCalendarEvents.filter((id): id is string => typeof id === "string") : []),
+          ...eventIds,
+        ])].slice(-100),
+        schedulingStatus,
+        userApprovalStatus: "approved",
+      } as Prisma.InputJsonValue },
+    });
+  });
+}
+
 async function runToolCall(
   userId: string,
   call: { id: string; name: string; input: unknown },
@@ -3052,6 +3348,8 @@ async function runToolCall(
   timezone = "UTC",
   conversation: ProviderMessage[] = [],
   lastUserText = "",
+  turnAnalysis?: ChatTurnAnalysis,
+  activeGoal?: PersistedGoalContext,
 ) {
   assertChatActive(signal);
   if (!allowedToolNames.has(call.name)) {
@@ -3067,6 +3365,41 @@ async function runToolCall(
     return { callId: call.id, name: call.name, content: resolvedCalendarCall.error, isError: true };
   }
   let effectiveCall = normalizeTimedTaskCall(resolvedCalendarCall.call ?? call);
+  if (effectiveCall.name === "propose_goal_plan" && activeGoal) {
+    const raw = isRecord(effectiveCall.input) ? effectiveCall.input : {};
+    effectiveCall = {
+      ...effectiveCall,
+      input: {
+        ...raw,
+        goal: activeGoal.description,
+        ...(activeGoal.targetDate ? { deadline: activeGoal.targetDate.slice(0, 10) } : {}),
+        ...(activeGoal.targetDurationDays ? { targetDurationDays: activeGoal.targetDurationDays } : {}),
+        ...(activeGoal.planWeeks ? { milestoneWeeks: activeGoal.planWeeks } : {}),
+        goalContextId: activeGoal.id,
+        ...(activeGoal.availableDailyMinutes ? { weeklyHours: activeGoal.availableDailyMinutes * 7 / 60 } : {}),
+        ...(activeGoal.currentSkillLevel ? { currentLevel: activeGoal.currentSkillLevel } : {}),
+      },
+    };
+  }
+  if (effectiveCall.name === "propose_schedule" && activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0) {
+    const raw = isRecord(effectiveCall.input) ? effectiveCall.input : {};
+    effectiveCall = { ...effectiveCall, input: { ...raw, taskIds: activeGoal.associatedTasks } };
+  }
+  if (effectiveCall.name === "commit_schedule" && activeGoal?.planStatus === "applied") {
+    const proposalResult = [...conversation].reverse().flatMap((message) => message.role === "tool" ? message.results : [])
+      .reverse().find((result) => result.name === "propose_schedule" && !result.isError);
+    let proposal: unknown = null;
+    if (proposalResult) {
+      try { proposal = JSON.parse(proposalResult.content) as unknown; } catch { proposal = null; }
+    }
+    if (!isRecord(proposal) || typeof proposal.proposalId !== "string" || typeof proposal.recommendedScenarioId !== "string") {
+      return { callId: call.id, name: call.name, content: "No verified schedule proposal is available to approve.", isError: true };
+    }
+    effectiveCall = {
+      ...effectiveCall,
+      input: { proposalId: proposal.proposalId, scenarioId: proposal.recommendedScenarioId },
+    };
+  }
   if (effectiveCall.name === "list_workspace_members") {
     const assignmentText = isTaskAssigneeRequest(lastUserText) ? lastUserText : contextText;
     const requestedAssigneeName = isTaskAssigneeRequest(assignmentText) ? extractRequestedAssigneeName(assignmentText) : undefined;
@@ -3097,6 +3430,25 @@ async function runToolCall(
     if (tool.mode === "read") {
       const data = await tool.execute(userId, parsed.data, workspaceId);
       assertChatActive(signal);
+      if (tool.name === "propose_goal_plan" && activeGoal && isRecord(data)
+        && typeof data.draftId === "string" && isRecord(data.plan) && turnAnalysis) {
+        turnAnalysis.activeGoalPlan = { goalId: activeGoal.id, draftId: data.draftId, plan: data.plan };
+      }
+      if (tool.name === "propose_schedule" && activeGoal && isRecord(data)
+        && typeof data.proposalId === "string" && turnAnalysis?.activeGoalExecution) {
+        turnAnalysis.activeGoalExecution.scheduleProposalId = data.proposalId;
+        activeGoal.scheduleProposalId = data.proposalId;
+        if (activeGoal.planDraftId) {
+          try {
+            await persistGoalScheduleMetadata({
+              userId, workspaceId, draftId: activeGoal.planDraftId,
+              patch: { scheduleProposalId: data.proposalId, schedulingStatus: "proposal_ready", userApprovalStatus: "calendar_review", associatedTasks: activeGoal.associatedTasks },
+            });
+          } catch (error) {
+            logger.warn({ err: error, draftId: activeGoal.planDraftId }, "Could not persist schedule proposal link on the goal draft");
+          }
+        }
+      }
       const text = JSON.stringify(data);
       return {
         callId: call.id,
@@ -3116,6 +3468,16 @@ async function runToolCall(
         });
       }
       assertChatActive(signal);
+    }
+    if (tool.name === "commit_schedule" && activeGoal?.planDraftId && activeGoal.scheduleProposalId) {
+      try {
+        await persistGoalScheduleMetadata({
+          userId, workspaceId, draftId: activeGoal.planDraftId,
+          patch: { schedulingStatus: "awaiting_confirmation", userApprovalStatus: "calendar_review" },
+        });
+      } catch (error) {
+        logger.warn({ err: error, draftId: activeGoal.planDraftId, actionId: action.id }, "Could not persist pending schedule approval on the goal draft");
+      }
     }
     pendingActionIds.push(action.id);
     return {
@@ -3586,6 +3948,16 @@ export async function approveAction(userId: string, id: string, requestedWorkspa
       data: { status: "failed", result: { error: message }, resolvedAt: now },
     });
     await recordAudit({ userId, action: "ai.action_failed", entity: "AiPendingAction", entityId: id, metadata: { tool: tool.name } });
+    if (tool.name === "commit_schedule" && isRecord(args) && typeof args.proposalId === "string") {
+      try {
+        await persistGoalScheduleByProposal({
+          userId, workspaceId: action.workspaceId, proposalId: args.proposalId,
+          patch: { schedulingStatus: "proposal_ready", userApprovalStatus: "calendar_review" },
+        });
+      } catch (metadataError) {
+        logger.error({ err: metadataError, actionId: id, proposalId: args.proposalId }, "Could not persist failed schedule execution state");
+      }
+    }
     if (error instanceof AppError && error.statusCode === 409) throw error;
     return await toActionDto(await getOwnedAction(userId, id, action.workspaceId));
   }
@@ -3596,6 +3968,13 @@ export async function approveAction(userId: string, id: string, requestedWorkspa
     where: { id },
     data: { status: "executed", result: executionResult as Prisma.InputJsonValue, resolvedAt: now },
   });
+  if (action.tool === "commit_schedule" && isRecord(args) && typeof args.proposalId === "string") {
+    try {
+      await persistScheduleExecutionResult({ userId, workspaceId: action.workspaceId, proposalId: args.proposalId, result: executionResult });
+    } catch (error) {
+      logger.error({ err: error, actionId: id, proposalId: args.proposalId }, "Schedule succeeded but goal schedule metadata could not be persisted");
+    }
+  }
   await recordAudit({ userId, action: "ai.action_executed", entity: "AiPendingAction", entityId: id, metadata: { tool: tool.name } });
 
   return await toActionDto(await getOwnedAction(userId, id, action.workspaceId));
@@ -3608,5 +3987,15 @@ export async function rejectAction(userId: string, id: string, requestedWorkspac
     data: { status: "rejected", resolvedAt: now },
   });
   if (result.count !== 1) throw AppError.conflict("This action was already resolved", "ACTION_CLOSED");
+  if (action.tool === "commit_schedule" && isRecord(action.args) && typeof action.args.proposalId === "string") {
+    try {
+      await persistGoalScheduleByProposal({
+        userId, workspaceId: action.workspaceId, proposalId: action.args.proposalId,
+        patch: { schedulingStatus: "proposal_ready", userApprovalStatus: "rejected" },
+      });
+    } catch (error) {
+      logger.error({ err: error, actionId: id, proposalId: action.args.proposalId }, "Could not persist rejected schedule proposal state");
+    }
+  }
   return await toActionDto(await getOwnedAction(userId, id, action.workspaceId));
 }
