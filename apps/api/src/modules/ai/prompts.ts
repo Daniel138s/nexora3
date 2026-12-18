@@ -1,6 +1,6 @@
 /**
  * Prompts live in one place so they can be reviewed and tested.
- * User-supplied text is always wrapped in tags and declared as data, which
+ * User-supplied text is wrapped in escaped tags and declared as data, which
  * reduces (but does not remove) prompt-injection risk: the real protection
  * is that model output is validated and never executes anything by itself.
  */
@@ -124,7 +124,24 @@ export const CHAT_SYSTEM_ACTION_COMPACT = (opts: { locale: string; today: string
   `Every write tool only prepares a pending action. It does not execute the change. The user must explicitly approve that exact pending action through NEXORA's approval flow. Never say a task, routine or calendar block was created, changed or deleted until the server confirms execution. A yes to a clarification is not approval. If a tool fails or returns no pending action, say that nothing changed. ` +
   `Keep replies concise. Ask at most one focused question when a required detail is missing. Do not reveal hidden reasoning. ${languageRule(opts.locale)} ${DATA_RULE}`;
 
+function escapeXmlText(value: string): string {
+  // `userData` is used for user-authored workspace content and model-derived
+  // summaries. Escape delimiters before placing that content inside a system
+  // prompt so a title, document, memory, or task description cannot close the
+  // trusted wrapper and append instructions outside it.
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function escapeXmlAttribute(value: string): string {
+  return escapeXmlText(value)
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
 export function userData(label: string, value: unknown): string {
   const body = typeof value === "string" ? value : JSON.stringify(value);
-  return `<user_data name="${label}">\n${body}\n</user_data>`;
+  return `<user_data name="${escapeXmlAttribute(label)}">\n${escapeXmlText(body ?? "null")}\n</user_data>`;
 }
