@@ -54,7 +54,7 @@ export type PreferencesDto = {
   maxDailyWorkMinutes: number;
   bufferMinutes: number;
   autoScheduleNewTasks: boolean;
-  automationLevel: "manual" | "suggest" | "auto_reschedule";
+  automationLevel: "manual" | "suggest" | "auto_schedule" | "auto_reschedule";
   shareAvailabilityWithWorkspace: boolean;
   availability: AvailabilityWindow[];
 };
@@ -89,7 +89,7 @@ function toPreferencesDto(
     maxDailyWorkMinutes: number;
     bufferMinutes: number;
     autoScheduleNewTasks: boolean;
-    automationLevel: "manual" | "suggest" | "auto_reschedule";
+    automationLevel: "manual" | "suggest" | "auto_schedule" | "auto_reschedule";
     shareAvailabilityWithWorkspace: boolean;
     availability: unknown;
   },

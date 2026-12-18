@@ -639,7 +639,7 @@ export async function updateTask(userId: string, id: string, input: UpdateTaskIn
     if (finishing || assigneeChanged) {
       await tx.scheduleBlock.updateMany({
         where: { workspaceId: workspace.id, taskId: id, status: "planned", startsAt: { gt: new Date() } },
-        data: { status: "cancelled" },
+        data: { status: "cancelled", version: { increment: 1 } },
       });
     }
     if (finishing) {

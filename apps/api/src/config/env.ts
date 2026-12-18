@@ -47,6 +47,10 @@ const envSchema = z
     MICROSOFT_CALENDAR_TENANT_ID: z.string().min(1).default("common"),
     CALENDAR_WEBHOOK_PUBLIC_URL: z.string().url().optional(),
     CALENDAR_PUSH_ENABLED: boolFromString.default(false),
+    SCHEDULE_REPLAN_DEBOUNCE_MS: z.coerce.number().int().min(1000).max(300000).default(45000),
+    SCHEDULE_FROZEN_WINDOW_MINUTES: z.coerce.number().int().min(0).max(360).default(60),
+    SCHEDULE_AUTO_MAX_CHANGED_BLOCKS: z.coerce.number().int().min(0).max(50).default(3),
+    SCHEDULE_AUTO_REPLAN_MAX_PER_HOUR: z.coerce.number().int().min(0).max(100).default(3),
     /** Dedicated 32-byte key for OAuth access/refresh tokens. Never reuse the JWT secret. */
     INTEGRATION_TOKEN_ENCRYPTION_KEY: z.string().optional(),
     EMAIL_VERIFICATION_TTL_MINUTES: z.coerce.number().int().min(10).max(1440).default(60),

@@ -1,6 +1,7 @@
 import type { Prisma } from "../../infrastructure/prisma.js";
+import { env } from "../../config/env.js";
 
-const COALESCE_WINDOW_MS = 45_000;
+const COALESCE_WINDOW_MS = env.SCHEDULE_REPLAN_DEBOUNCE_MS;
 const MAX_COALESCED_EVENTS = 100;
 
 export type ScheduleTriggerType =

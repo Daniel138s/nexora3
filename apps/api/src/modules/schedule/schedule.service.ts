@@ -593,7 +593,9 @@ export async function updateBlock(
         endsAt,
         status,
         ...(input.title !== undefined ? { title: input.title } : {}),
-        ...((timesChanged || input.title !== undefined || input.status !== undefined) ? { lockedByUser: true, createdByAI: false } : {}),
+        lockedByUser: true,
+        createdByAI: false,
+        version: { increment: 1 },
       },
     });
 
@@ -703,7 +705,7 @@ export async function sweepMissed(userId: string, workspaceId: string, now = new
       for (const block of overdue) {
         const updated = await tx.scheduleBlock.updateMany({
           where: { id: block.id, userId, status: "planned" },
-          data: { status: "missed" },
+          data: { status: "missed", version: { increment: 1 } },
         });
         if (updated.count !== 1) continue;
         await enqueueScheduleTrigger(tx, {

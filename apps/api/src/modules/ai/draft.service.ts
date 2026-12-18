@@ -2,6 +2,7 @@ import { AppError } from "../../common/errors/app-error.js";
 import { pageMeta } from "../../common/http/schemas.js";
 import { recordAudit } from "../../common/utils/audit.js";
 import { lockUserMutation } from "../../common/utils/lock-user.js";
+import { enqueueScheduleTrigger } from "../schedule/schedule-trigger.service.js";
 import { endOfLocalDay, startOfLocalDay, toLocalIsoDate } from "../../common/utils/time.js";
 import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import { getPreferences } from "../users/user.service.js";
@@ -485,7 +486,8 @@ export async function applyDraft(userId: string, id: string, now = new Date()) {
         });
 
         for (const task of milestonePlan.tasks) {
-          await tx.task.create({
+          const dueAt = endOfLocalDay(task.dueDate ?? milestonePlan.dueDate, timezone);
+          const createdTask = await tx.task.create({
             data: {
               userId,
               workspaceId,
@@ -494,10 +496,19 @@ export async function applyDraft(userId: string, id: string, now = new Date()) {
               title: task.title,
               priority: task.priority,
               estimatedMinutes: task.estimatedMinutes,
-              dueAt: endOfLocalDay(task.dueDate ?? milestonePlan.dueDate, timezone),
+              dueAt,
               ...(task.description ? { description: task.description } : {}),
             },
           });
+          if (selectedWorkspace.type === "personal") {
+            await enqueueScheduleTrigger(tx, {
+              userId,
+              workspaceId,
+              type: "task_created",
+              scopeEnd: dueAt,
+              payload: { taskId: createdTask.id, workspaceType: "personal", source: "ai_goal_plan" },
+            });
+          }
           taskCount++;
         }
       }

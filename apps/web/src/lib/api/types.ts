@@ -285,7 +285,7 @@ export type Preferences = {
   maxDailyWorkMinutes: number;
   bufferMinutes: number;
   autoScheduleNewTasks: boolean;
-  automationLevel: "manual" | "suggest" | "auto_reschedule";
+  automationLevel: "manual" | "suggest" | "auto_schedule" | "auto_reschedule";
   shareAvailabilityWithWorkspace: boolean;
   availability: AvailabilityWindow[];
 };

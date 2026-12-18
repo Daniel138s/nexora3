@@ -349,7 +349,7 @@ export async function removeMember(userId: string, workspaceId: string, memberId
     const assignedTasks = await tx.task.findMany({ where: { workspaceId, assigneeId: memberId }, select: { id: true } });
     const assignedTaskIds = assignedTasks.map((task) => task.id);
     if (assignedTaskIds.length) {
-      await tx.scheduleBlock.updateMany({ where: { workspaceId, userId: memberId, taskId: { in: assignedTaskIds }, status: "planned" }, data: { status: "cancelled" } });
+      await tx.scheduleBlock.updateMany({ where: { workspaceId, userId: memberId, taskId: { in: assignedTaskIds }, status: "planned" }, data: { status: "cancelled", version: { increment: 1 } } });
       await tx.reminder.updateMany({ where: { userId: memberId, workspaceId, taskId: { in: assignedTaskIds }, status: "scheduled" }, data: { status: "cancelled" } });
     }
     await tx.task.updateMany({ where: { workspaceId, assigneeId: memberId }, data: { assigneeId: null, version: { increment: 1 } } });
@@ -392,7 +392,7 @@ export async function deleteWorkspace(userId: string, workspaceId: string, confi
     const tasks = await tx.task.findMany({ where: { workspaceId }, select: { id: true } });
     const taskIds = tasks.map((task) => task.id);
     if (taskIds.length) {
-      await tx.scheduleBlock.updateMany({ where: { workspaceId, taskId: { in: taskIds }, status: "planned" }, data: { status: "cancelled" } });
+      await tx.scheduleBlock.updateMany({ where: { workspaceId, taskId: { in: taskIds }, status: "planned" }, data: { status: "cancelled", version: { increment: 1 } } });
     }
     await tx.workspace.delete({ where: { id: workspaceId } });
   });

@@ -25,5 +25,6 @@ router.post("/adaptive/propose", controller.adaptivePropose);
 router.post("/commit", controller.commit);
 router.post("/adaptive-commit", controller.adaptiveCommit);
 router.post("/sweep-missed", controller.sweep);
+router.post("/changesets/:id/revert", controller.revertChangeSet);
 
 export default router;

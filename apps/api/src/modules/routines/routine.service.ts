@@ -172,7 +172,7 @@ async function markOverdueOccurrencesInTransaction(
   if (claimed.count === 0) return;
   await tx.scheduleBlock.updateMany({
     where: { userId, routineOccurrenceId: { in: ids }, status: "planned" },
-    data: { status: "missed" },
+    data: { status: "missed", version: { increment: 1 } },
   });
 }
 
@@ -428,7 +428,7 @@ export async function updateRoutine(userId: string, id: string, input: UpdateRou
     if (input.title !== undefined) {
       await tx.scheduleBlock.updateMany({
         where: { userId, routineOccurrence: { routineId: id, status: "planned" }, status: "planned" },
-        data: { title: result.title },
+        data: { title: result.title, version: { increment: 1 } },
       });
     }
     return result;
@@ -525,7 +525,7 @@ export async function setRoutineOccurrenceStatus(
           code: "SCHEDULE_CONFLICT",
         });
       }
-      await tx.scheduleBlock.update({ where: { id: block.id }, data: { status: "planned" } });
+      await tx.scheduleBlock.update({ where: { id: block.id }, data: { status: "planned", version: { increment: 1 }, lockedByUser: true, createdByAI: false } });
     } else if (input.status === "planned" && occurrence.startsAt && occurrence.endsAt) {
       shouldEnsureBlock = true;
     }
@@ -549,6 +549,9 @@ export async function setRoutineOccurrenceStatus(
             : input.status === "skipped"
               ? "cancelled"
               : "missed",
+          version: { increment: 1 },
+          lockedByUser: true,
+          createdByAI: false,
         },
       });
     }

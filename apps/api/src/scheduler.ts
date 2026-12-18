@@ -7,6 +7,7 @@ import { pruneExpiredRateLimitBuckets } from "./infrastructure/rate-limit-cleanu
 import { expireSubscriptions } from "./modules/billing/billing.service.js";
 import { pruneEmailOutbox, startAuthEmailOutboxWorker } from "./modules/auth/email-outbox.worker.js";
 import { startCalendarSyncWorker } from "./modules/calendar/calendar.worker.js";
+import { startScheduleReplanWorker } from "./modules/schedule/schedule-replan.worker.js";
 import { pruneExpiredCalendarOAuthStates, pruneOldCalendarEvents } from "./modules/calendar/calendar.service.js";
 import { pruneWorkflowHistory } from "./modules/workflows/workflow.worker.js";
 import { pruneOldReadNotifications } from "./modules/notifications/notification.service.js";
@@ -18,6 +19,7 @@ import { expireStaleSchedulePlanProposals } from "./modules/my-work/scheduling.s
 const stopAssistantScheduler = startAssistantScheduler();
 const stopAuthEmailOutboxWorker = startAuthEmailOutboxWorker();
 const stopCalendarSyncWorker = startCalendarSyncWorker();
+const stopScheduleReplanWorker = startScheduleReplanWorker();
 const stopTaskRecurrenceWorker = startTaskRecurrenceWorker();
 let shuttingDown = false;
 let usageCleanupRunning = false;
@@ -137,6 +139,7 @@ async function shutdown(signal: string) {
     await stopAssistantScheduler();
     await stopAuthEmailOutboxWorker();
     await stopCalendarSyncWorker();
+    await stopScheduleReplanWorker();
     await stopTaskRecurrenceWorker();
     await prisma.$disconnect();
     clearTimeout(forceExit);

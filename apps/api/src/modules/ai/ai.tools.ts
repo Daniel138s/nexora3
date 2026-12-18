@@ -1193,6 +1193,30 @@ const TOOLS: Tool[] = [
       return { projectId: project.id };
     },
   }),
+  defineTool({
+    name: "get_recent_auto_changes",
+    description: "Read the authenticated user's latest automatically applied schedule changes, including the change summary, apply time and whether Undo is still available. This tool is read-only; use the schedule changeset revert endpoint only when the user explicitly asks to undo.",
+    mode: "read",
+    schema: z.object({ limit: z.number().int().min(1).max(20).default(5) }),
+    summarize: () => "Read recent automatic schedule changes",
+    execute: async (userId, args) => {
+      const changes = await prisma.scheduleChangeSet.findMany({
+        where: { userId, automatic: true, actor: "ai_auto" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: args.limit,
+        select: { id: true, status: true, createdAt: true, appliedAt: true, undoneAt: true, changeSet: true },
+      });
+      return changes.map((change) => ({
+        id: change.id,
+        status: change.status,
+        appliedAt: change.appliedAt?.toISOString() ?? null,
+        createdAt: change.createdAt.toISOString(),
+        undoneAt: change.undoneAt?.toISOString() ?? null,
+        undoAvailable: change.status === "applied",
+        changes: change.changeSet,
+      }));
+    },
+  }),
 ];
 
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

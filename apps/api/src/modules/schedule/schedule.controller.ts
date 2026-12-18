@@ -5,6 +5,7 @@ import { idParamSchema } from "../../common/http/schemas.js";
 import { requireUserId } from "../../common/http/auth-user.js";
 import { requireWorkspace } from "../workspaces/workspace-context.js";
 import * as scheduleService from "./schedule.service.js";
+import { undoScheduleChangeSet } from "./schedule-replan.service.js";
 import {
   adaptiveCommitSchema,
   blockInputSchema,
@@ -70,4 +71,9 @@ export const removeBlock: RequestHandler = async (req, res) => {
 
 export const sweep: RequestHandler = async (req, res) => {
   ok(res, await scheduleService.sweepMissed(requireUserId(req), requireWorkspace(req).id));
+};
+
+export const revertChangeSet: RequestHandler = async (req, res) => {
+  const { id } = parse(idParamSchema, req.params);
+  ok(res, await undoScheduleChangeSet(requireUserId(req), id));
 };

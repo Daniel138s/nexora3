@@ -86,6 +86,7 @@ enum TaskDeadlineType {
 enum ScheduleAutomationLevel {
   manual
   suggest
+  auto_schedule
   auto_reschedule
 }
 
@@ -828,6 +829,7 @@ model ScheduleBlock {
   routineOccurrenceId String?             @unique @db.Uuid
   lockedByUser        Boolean             @default(false)
   createdByAI         Boolean             @default(false)
+  version             Int                 @default(1)
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
 
@@ -852,11 +854,15 @@ model ScheduleTrigger {
   payload     Json                @default("{}")
   createdAt   DateTime            @default(now())
   processedAt DateTime?
+  attempts   Int      @default(0)
+  lastError  String?  @db.VarChar(500)
+  nextAttemptAt DateTime?
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([userId, processedAt, createdAt])
+  @@index([processedAt, nextAttemptAt, createdAt])
   @@index([workspaceId, type, createdAt])
 }
 
@@ -866,6 +872,7 @@ model ScheduleChangeSet {
   workspaceId        String?                 @db.Uuid
   status             ScheduleChangeSetStatus @default(proposed)
   automatic          Boolean                 @default(false)
+  actor              String                  @default("user") @db.VarChar(24)
   triggerIds         String[]                @default([])
   changeSet          Json
   beforeSnapshot     Json?
@@ -1166,6 +1173,7 @@ model AgentRunStep {
 model AuditLog {
   id        String   @id @default(uuid(7)) @db.Uuid
   userId    String?  @db.Uuid
+  actor     String   @default("user") @db.VarChar(24)
   action    String
   entity    String?
   entityId  String?
