@@ -89,6 +89,8 @@ export const clarifyRequestSchema = z.object({
 export const planRequestSchema = z.object({
   goal: z.string().trim().min(5).max(2000),
   deadline: isoDateSchema,
+  milestoneWeeks: z.number().int().min(1).max(12).optional(),
+  goalContextId: z.uuid().optional(),
   currentLevel: z.string().trim().max(1000).optional(),
   constraints: z.string().trim().max(1000).optional(),
   weeklyHours: z.number().min(1).max(100).optional(),

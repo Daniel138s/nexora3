@@ -21,6 +21,7 @@ import { buildWorkspaceContext } from "./workspace-context.js";
 import { canManageWorkspace, getPersonalWorkspaceId, getWorkspaceAccess } from "../workspaces/workspace-access.js";
 import { calculateKeyResultProgress } from "../goals/goal-progress.js";
 import { assertPlanCapacity } from "../billing/entitlements.js";
+import { normalizeDialogueText } from "./dialogue-intelligence.js";
 
 async function userContext(userId: string, now = new Date()) {
   const [user, preferences] = await Promise.all([
@@ -72,7 +73,11 @@ export async function createGoalPlanDraft(userId: string, input: PlanRequest, no
   const weeklyCapacityMinutes = input.weeklyHours
     ? Math.round(input.weeklyHours * 60)
     : ctx.weeklyAvailabilityMinutes;
-  const workspace = await buildWorkspaceContext(userId, timezone, ctx.preferences, now, workspaceId);
+  const workspace = await buildWorkspaceContext(userId, timezone, ctx.preferences, now, workspaceId, {
+    // Learning plans are not scheduling requests; calendar data is read only
+    // after the user asks to schedule concrete, approved tasks.
+    includeCalendar: !input.goalContextId,
+  });
 
   const { value, warnings } = await generateValidated({
     userId,
@@ -83,23 +88,55 @@ export async function createGoalPlanDraft(userId: string, input: PlanRequest, no
     prompt:
       `Today is ${today}. The goal deadline is ${input.deadline}. ` +
       `Weekly time available (minutes): ${weeklyCapacityMinutes}. Treat this as the user's maximum ` +
-      `availability, not necessarily free time; review existing commitments before estimating feasibility.\n` +
+      `availability, not necessarily free time; review existing commitments before estimating feasibility. ` +
+      (input.milestoneWeeks
+        ? `Return exactly ${input.milestoneWeeks} consecutive weekly milestones, one per week. ` +
+          `Each milestone must have a measurable deliverable and no more than three substantial tasks. `
+        : "") +
+      `If the user's skill level was not stated, do not present one as fact; label a starting level as an assumption.\n` +
       `${userData("goal", input)}\n${userData("current_workspace", workspace)}`,
     schema: goalPlanSchema,
     context: { goalText: input.goal, today, deadline: input.deadline, locale: ctx.locale },
-    check: (plan) => validateGoalPlan(plan, { today, weeklyCapacityMinutes }),
-  });
-
-  const draft = await prisma.aiDraft.create({
-    data: {
-      userId,
-      kind: "goal_plan",
-      input: { ...input, workspaceId, timezone, today } as Prisma.InputJsonValue,
-      plan: value as Prisma.InputJsonValue,
-      warnings,
+    check: (plan) => {
+      const validation = validateGoalPlan(plan, { today, weeklyCapacityMinutes });
+      if (input.milestoneWeeks && plan.milestones.length !== input.milestoneWeeks) {
+        validation.errors.push(`Expected exactly ${input.milestoneWeeks} weekly milestones.`);
+      }
+      return validation;
     },
   });
-  await recordAudit({ userId, action: "ai.draft_created", entity: "AiDraft", entityId: draft.id });
+
+  const draftInput = { ...input, workspaceId, timezone, today } as Prisma.InputJsonValue;
+  const { draft, updated } = await prisma.$transaction(async (tx) => {
+    // Keep retries/concurrent repeated requests from creating duplicate drafts
+    // for one user and workspace-scoped active goal.
+    await lockUserMutation(tx, userId);
+    if (input.goalContextId) {
+      const candidates = await tx.aiDraft.findMany({
+        where: { userId, kind: "goal_plan", status: "draft" },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      });
+      const existing = candidates.find((candidate) => candidate.input && typeof candidate.input === "object"
+        && !Array.isArray(candidate.input)
+        && (candidate.input as Record<string, unknown>).workspaceId === workspaceId
+        && ((candidate.input as Record<string, unknown>).goalContextId === input.goalContextId
+          || (typeof (candidate.input as Record<string, unknown>).goal === "string"
+            && normalizeDialogueText((candidate.input as Record<string, unknown>).goal as string) === normalizeDialogueText(input.goal))));
+      if (existing) {
+        const draft = await tx.aiDraft.update({
+          where: { id: existing.id },
+          data: { input: draftInput, plan: value as Prisma.InputJsonValue, warnings },
+        });
+        return { draft, updated: true };
+      }
+    }
+    const draft = await tx.aiDraft.create({
+      data: { userId, kind: "goal_plan", input: draftInput, plan: value as Prisma.InputJsonValue, warnings },
+    });
+    return { draft, updated: false };
+  });
+  await recordAudit({ userId, action: updated ? "ai.draft_updated" : "ai.draft_created", entity: "AiDraft", entityId: draft.id });
   return draft;
 }
 

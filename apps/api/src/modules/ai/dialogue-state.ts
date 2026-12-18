@@ -2,6 +2,16 @@ import { containsTimeRange, extractCalendarBlockTitle, extractTaskTitle, parseCa
 import { buildDialogueFrame, normalizeDialogueText, type DialogueMessage } from "./dialogue-intelligence.js";
 import { classifySemanticIntent, type SemanticIntentFrame } from "./semantic-intent.js";
 import type { ConversationUnderstanding } from "./conversation-understanding.js";
+import {
+  createGoalContext,
+  extractDailyCapacityMinutes,
+  extractGoalDuration,
+  parsePersistedGoals,
+  resolveActiveGoalReference,
+  updateGoalDailyCapacity,
+  updateGoalDuration,
+  type PersistedGoalContext,
+} from "./goal-context.js";
 
 export const DIALOGUE_STATE_SCHEMA_VERSION = 1 as const;
 export const DIALOGUE_STATE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -63,6 +73,7 @@ export type DialogueState = {
   turnCount: number;
   updatedAt: string;
   expiresAt: string;
+  activeGoals?: PersistedGoalContext[];
 };
 
 export type DialogueActionSnapshot = {
@@ -87,6 +98,9 @@ export type DeriveDialogueStateInput = {
   timezone: string;
   now: Date;
   phase: "processing" | "final" | "failed";
+  conversationId?: string;
+  activeGoalPlan?: { goalId: string; draftId: string; plan: Record<string, unknown> };
+  activeGoalExecution?: { goalContextId: string; goalId: string; taskIds: string[]; scheduleProposalId?: string };
 };
 
 const VALID_STATUSES = new Set<DialogueStateStatus>([
@@ -109,7 +123,8 @@ function validIsoDate(value: unknown): value is string {
 }
 
 function isContinuableState(state: DialogueState | null, now: Date): state is DialogueState {
-  return Boolean(state && CONTINUABLE_STATUSES.has(state.status) && Date.parse(state.expiresAt) > now.getTime());
+  return Boolean(state && (CONTINUABLE_STATUSES.has(state.status) || (state.status === "idle" && (state.activeGoals?.length ?? 0) > 0))
+    && Date.parse(state.expiresAt) > now.getTime());
 }
 
 function expectedSlot(question: string): string {
@@ -263,6 +278,7 @@ export function parseDialogueState(value: unknown, now = new Date()): DialogueSt
     status: value.status as DialogueStateStatus,
     intent,
     entities,
+    activeGoals: parsePersistedGoals(value.activeGoals),
     slots,
     missingSlots: value.missingSlots.filter((slot): slot is string => typeof slot === "string").slice(0, 12),
     collectedAnswers: answers,
@@ -286,7 +302,7 @@ export function augmentMessagesWithDialogueState(
   state: DialogueState | null,
   now = new Date(),
 ): DialogueMessage[] {
-  if (!isContinuableState(state, now) || messages.length < 1) return messages;
+  if (!isContinuableState(state, now) || !state.intent || messages.length < 1) return messages;
   const current = messages.at(-1);
   if (!current || current.role !== "user" || !state.intent) return messages;
   const frame = buildDialogueFrame(messages);
@@ -322,17 +338,43 @@ export function augmentMessagesWithDialogueState(
 }
 
 export function dialogueStatePromptContext(state: DialogueState | null, now = new Date()): Record<string, unknown> | null {
-  if (!isContinuableState(state, now) || !state.intent) return null;
+  if (!isContinuableState(state, now) || (!state.intent && !(state.activeGoals?.length))) return null;
   return {
     status: state.status,
-    originalRequest: state.intent.originalRequest,
-    intent: {
+    originalRequest: state.intent?.originalRequest ?? null,
+    activeGoals: (state.activeGoals ?? []).map((goal) => ({
+      id: goal.id,
+      title: goal.title,
+      description: goal.description,
+      desiredOutcome: goal.desiredOutcome,
+      subject: goal.subject,
+      targetDurationDays: goal.targetDurationDays,
+      planWeeks: goal.planWeeks,
+      startDate: goal.startDate,
+      targetDate: goal.targetDate,
+      availableDailyMinutes: goal.availableDailyMinutes,
+      currentSkillLevel: goal.currentSkillLevel,
+      constraints: goal.constraints,
+      planStatus: goal.planStatus,
+      planDraftId: goal.planDraftId,
+      appliedGoalId: goal.appliedGoalId,
+      scheduleProposalId: goal.scheduleProposalId,
+      plan: goal.plan,
+      associatedTasks: goal.associatedTasks,
+      associatedCalendarEvents: goal.associatedCalendarEvents,
+      schedulingStatus: goal.schedulingStatus,
+      userApprovalStatus: goal.userApprovalStatus,
+      stage: goal.stage,
+      confidence: goal.confidence,
+      provenance: goal.provenance,
+    })),
+    intent: state.intent ? {
       route: state.intent.route,
       domain: state.intent.domain,
       action: state.intent.action,
       operation: state.intent.operation,
       confidence: state.intent.confidence,
-    },
+    } : null,
     workspace: { id: state.entities.workspaceId, scope: state.entities.workspaceScope },
     verifiedEntities: {
       ...(state.entities.taskId ? { taskId: state.entities.taskId } : {}),
@@ -363,6 +405,64 @@ export function deriveDialogueState(input: DeriveDialogueStateInput): DialogueSt
   const userTurnMessages = messages.slice(0, Math.max(0, messages.map((message) => message.role).lastIndexOf("user") + 1));
   const frame = buildDialogueFrame(userTurnMessages);
   const previous = isContinuableState(input.previous, now) ? input.previous : null;
+  const sameWorkspace = Boolean(previous
+    && previous.entities.workspaceId === workspaceId
+    && previous.entities.workspaceScope === workspaceScope);
+  let activeGoals = sameWorkspace ? [...(previous?.activeGoals ?? [])] : [];
+  const recognizedGoal = createGoalContext({ text: currentUser, now, ...(input.conversationId ? { conversationId: input.conversationId } : {}) });
+  if (recognizedGoal) {
+    const existingIndex = activeGoals.findIndex((goal) => normalizeDialogueText(goal.subject) === normalizeDialogueText(recognizedGoal.subject));
+    if (existingIndex >= 0) {
+      const existing = activeGoals[existingIndex]!;
+      activeGoals[existingIndex] = {
+        ...existing,
+        ...recognizedGoal,
+        id: existing.id,
+        availableDailyMinutes: existing.availableDailyMinutes,
+        plan: null,
+        planDraftId: null,
+        planStatus: "not_generated",
+        associatedTasks: existing.associatedTasks,
+        associatedCalendarEvents: existing.associatedCalendarEvents,
+        updatedAt: now.toISOString(),
+      };
+    } else {
+      activeGoals = [...activeGoals, recognizedGoal].slice(-5);
+    }
+  }
+  const referencedGoal = resolveActiveGoalReference(activeGoals, currentUser).goal;
+  if (referencedGoal && extractGoalDuration(currentUser)) {
+    activeGoals = activeGoals.map((goal) => goal.id === referencedGoal.id ? updateGoalDuration(goal, currentUser, now) : goal);
+  }
+  if (referencedGoal && extractDailyCapacityMinutes(currentUser) !== null) {
+    activeGoals = activeGoals.map((goal) => goal.id === referencedGoal.id
+      ? updateGoalDailyCapacity(goal, currentUser, now)
+      : goal);
+  }
+  if (input.activeGoalPlan) {
+    activeGoals = activeGoals.map((goal) => goal.id === input.activeGoalPlan!.goalId ? {
+      ...goal,
+      plan: input.activeGoalPlan!.plan,
+      planDraftId: input.activeGoalPlan!.draftId,
+      planStatus: "draft",
+      stage: "review",
+      userApprovalStatus: "plan_review",
+      updatedAt: now.toISOString(),
+    } : goal);
+  }
+  if (input.activeGoalExecution) {
+    activeGoals = activeGoals.map((goal) => goal.id === input.activeGoalExecution!.goalContextId ? {
+      ...goal,
+      planStatus: "applied",
+      appliedGoalId: input.activeGoalExecution!.goalId,
+      associatedTasks: input.activeGoalExecution!.taskIds.slice(0, 100),
+      ...(input.activeGoalExecution!.scheduleProposalId ? { scheduleProposalId: input.activeGoalExecution!.scheduleProposalId } : {}),
+      stage: input.activeGoalExecution!.scheduleProposalId ? "scheduling" : "task_decomposition",
+      schedulingStatus: input.activeGoalExecution!.scheduleProposalId ? "proposal_ready" : goal.schedulingStatus,
+      userApprovalStatus: input.activeGoalExecution!.scheduleProposalId ? "calendar_review" : "approved",
+      updatedAt: now.toISOString(),
+    } : goal);
+  }
   const sameRetry = Boolean(previous?.lastUserMessage && normalizeDialogueText(previous.lastUserMessage) === normalizeDialogueText(currentUser)
     && (previous.status === "needs_retry" || previous.status === "processing"));
   const approvalConfirmation = Boolean(previous?.pendingOperation?.status === "pending"
@@ -570,6 +670,38 @@ export function deriveDialogueState(input: DeriveDialogueStateInput): DialogueSt
     : retainExecutedOperation && previous?.pendingOperation
       ? previous.pendingOperation
       : null;
+  if (action?.tool === "commit_schedule" && isRecord(action.args) && typeof action.args.proposalId === "string") {
+    const proposalId = action.args.proposalId;
+    if (action.status === "pending" || action.status === "executing") {
+      activeGoals = activeGoals.map((goal) => goal.scheduleProposalId === proposalId ? {
+        ...goal,
+        schedulingStatus: "awaiting_confirmation",
+        userApprovalStatus: "calendar_review",
+        stage: "scheduling",
+      } : goal);
+    } else if (action.status === "executed") {
+      const result = isRecord(action.result) ? action.result : {};
+      const blocks = Array.isArray(result.blocks) ? result.blocks.filter(isRecord) : [];
+      const eventIds = blocks.map((block) => block.id).filter((id): id is string => typeof id === "string");
+      const scheduledTaskIds = new Set(blocks.map((block) => block.taskId).filter((id): id is string => typeof id === "string"));
+      activeGoals = activeGoals.map((goal) => goal.scheduleProposalId === proposalId ? {
+        ...goal,
+        associatedCalendarEvents: [...new Set([...goal.associatedCalendarEvents, ...eventIds])].slice(-100),
+        schedulingStatus: goal.associatedTasks.length > 0 && scheduledTaskIds.size >= goal.associatedTasks.length ? "scheduled" : "partially_scheduled",
+        userApprovalStatus: "approved",
+        stage: "execution",
+        updatedAt: now.toISOString(),
+      } : goal);
+    } else if (action.status === "failed" || action.status === "rejected") {
+      activeGoals = activeGoals.map((goal) => goal.scheduleProposalId === proposalId ? {
+        ...goal,
+        schedulingStatus: "proposal_ready",
+        userApprovalStatus: action.status === "rejected" ? "rejected" : "calendar_review",
+        stage: "scheduling",
+        updatedAt: now.toISOString(),
+      } : goal);
+    }
+  }
   const entities: DialogueState["entities"] = {
     workspaceId,
     workspaceScope,
@@ -635,6 +767,7 @@ export function deriveDialogueState(input: DeriveDialogueStateInput): DialogueSt
     status,
     intent,
     entities,
+    activeGoals,
     slots,
     missingSlots: missingSlots.slice(0, 12),
     collectedAnswers: collectedAnswers.slice(-8),

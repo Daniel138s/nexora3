@@ -648,6 +648,71 @@ describe("persistent dialogue state", () => {
     expect(completed.entities.taskId).toBe("verified-task-follow-up");
   });
 
+  it("retains a structured ML/DL learning goal across five turns, including capacity and ambiguous execution references", () => {
+    const turns = [
+      "I want to learn the fundamentals of Machine Learning and Deep Learning over the next two months. Tell me what to do and how to organize my learning.",
+      "Let's make a plan for me.",
+      "I have two hours available every day.",
+      "Now create tasks for me and put them into my schedule.",
+      "The same thing I mentioned earlier, Deep Learning.",
+    ];
+    const assistants = ["I can prepare a draft.", "Here is the roadmap.", "I will plan within your daily capacity.", "The schedule needs review."];
+    let state: DialogueState | null = null;
+    const messages: Array<{ role: "user" | "assistant"; content: string }> = [];
+    const snapshots: DialogueState[] = [];
+    for (let index = 0; index < turns.length; index += 1) {
+      if (index > 0) messages.push({ role: "assistant", content: assistants[index - 1]! });
+      messages.push({ role: "user", content: turns[index]! });
+      state = deriveDialogueState({ ...baseInput, previous: state, messages, conversationId: "goal-flow", phase: "final" });
+      snapshots.push(state);
+    }
+    const goal = snapshots[0]!.activeGoals?.[0];
+    expect(goal).toMatchObject({ planWeeks: 8, targetDurationDays: 60, currentSkillLevel: null });
+    expect(snapshots[1]!.activeGoals?.[0]?.id).toBe(goal?.id);
+    expect(snapshots[2]!.activeGoals?.[0]).toMatchObject({ id: goal?.id, availableDailyMinutes: 120 });
+    expect(snapshots[4]!.activeGoals?.[0]?.id).toBe(goal?.id);
+    expect(snapshots[4]!.activeGoals?.[0]?.provenance.availableDailyMinutes?.source).toBe("user");
+    expect(parseDialogueState(snapshots[4]!, now)?.activeGoals?.[0]?.id).toBe(goal?.id);
+    expect(dialogueStatePromptContext(snapshots[4]!, now)?.activeGoals).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: goal?.id, availableDailyMinutes: 120 }),
+    ]));
+    const otherWorkspace = deriveDialogueState({
+      ...baseInput,
+      workspaceId: "workspace-2",
+      previous: snapshots[4]!,
+      messages: [...messages, { role: "assistant", content: "Okay." }, { role: "user", content: "Let's make a plan for me." }],
+      phase: "final",
+    });
+    expect(otherWorkspace.activeGoals).toEqual([]);
+  });
+
+  it("persists applied-goal task ids and schedule-review state", () => {
+    const goalState = deriveDialogueState({
+      ...baseInput,
+      previous: null,
+      messages: [{ role: "user", content: "I want to learn Deep Learning over the next eight weeks." }],
+      phase: "final",
+    });
+    const goalId = goalState.activeGoals?.[0]?.id;
+    const applied = deriveDialogueState({
+      ...baseInput,
+      previous: goalState,
+      messages: [
+        { role: "user", content: "I want to learn Deep Learning over the next eight weeks." },
+        { role: "assistant", content: "The plan draft is ready." },
+        { role: "user", content: "Now schedule those tasks." },
+      ],
+      activeGoalExecution: { goalContextId: goalId!, goalId: "db-goal-a", taskIds: ["task-a", "task-b"], scheduleProposalId: "proposal-a" },
+      phase: "final",
+    });
+    expect(applied.activeGoals?.[0]).toMatchObject({
+      planStatus: "applied",
+      associatedTasks: ["task-a", "task-b"],
+      schedulingStatus: "proposal_ready",
+      userApprovalStatus: "calendar_review",
+    });
+  });
+
   it("ignores expired and unknown-version state payloads", () => {
     const state = firstTaskState();
     expect(parseDialogueState({ ...state, expiresAt: new Date(now.getTime() - 1).toISOString() }, now)).toBeNull();
