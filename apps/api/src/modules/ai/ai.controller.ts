@@ -87,6 +87,8 @@ export const chatStream: RequestHandler = async (req, res) => {
   const input: chatService.ChatRequest = "regenerate" in parsed
     ? { conversationId: parsed.conversationId, regenerate: true, ...(typeof parsed.message === "string" ? { message: parsed.message } : {}) }
     : { message: parsed.message as string, ...(parsed.conversationId ? { conversationId: parsed.conversationId } : {}) };
+  const userId = requireUserId(req);
+  const workspaceId = requireWorkspace(req).id;
   const requestAbort = new AbortController();
   const abortOnRequestClose = () => requestAbort.abort();
   const abortOnResponseClose = () => { if (!res.writableEnded) requestAbort.abort(); };
@@ -109,8 +111,15 @@ export const chatStream: RequestHandler = async (req, res) => {
     start();
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
+  let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   try {
-    const result = await chatService.chat(requireUserId(req), input, new Date(), (text) => send("delta", { text }), requireWorkspace(req).id, requestAbort.signal);
+    // Start the SSE response immediately and keep idle tool/structured-AI
+    // rounds alive through proxies that close silent streams after ~30 seconds.
+    start();
+    heartbeatTimer = setInterval(() => {
+      if (!requestAbort.signal.aborted && !res.destroyed && !res.writableEnded) res.write(": keepalive\n\n");
+    }, 10_000);
+    const result = await chatService.chat(userId, input, new Date(), (text) => send("delta", { text }), workspaceId, requestAbort.signal);
     if (!requestAbort.signal.aborted && !res.destroyed) {
       send("done", result);
       res.end();
@@ -126,6 +135,7 @@ export const chatStream: RequestHandler = async (req, res) => {
     send("error", { message: appError?.message ?? "The assistant could not finish this reply.", code: appError?.code ?? "AI_PROVIDER_ERROR" });
     res.end();
   } finally {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
     req.off("aborted", abortOnRequestClose);
     res.off("close", abortOnResponseClose);
   }

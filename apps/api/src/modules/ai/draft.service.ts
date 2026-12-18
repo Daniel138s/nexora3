@@ -60,7 +60,7 @@ export async function clarifyGoal(userId: string, input: ClarifyRequest) {
 
 export type DraftDto = Awaited<ReturnType<typeof getDraft>>;
 
-export async function createGoalPlanDraft(userId: string, input: PlanRequest, now = new Date(), requestedWorkspaceId?: string) {
+export async function createGoalPlanDraft(userId: string, input: PlanRequest, now = new Date(), requestedWorkspaceId?: string, signal?: AbortSignal) {
   const ctx = await userContext(userId, now);
   const workspaceId = requestedWorkspaceId ?? await getPersonalWorkspaceId(userId);
   const workspaceAccess = await getWorkspaceAccess(userId, workspaceId);
@@ -97,6 +97,8 @@ export async function createGoalPlanDraft(userId: string, input: PlanRequest, no
       `${userData("goal", input)}\n${userData("current_workspace", workspace)}`,
     schema: goalPlanSchema,
     context: { goalText: input.goal, today, deadline: input.deadline, locale: ctx.locale },
+    maxOutputTokens: 2300,
+    ...(signal ? { signal } : {}),
     check: (plan) => {
       const validation = validateGoalPlan(plan, { today, weeklyCapacityMinutes });
       if (input.milestoneWeeks && plan.milestones.length !== input.milestoneWeeks) {
@@ -106,6 +108,7 @@ export async function createGoalPlanDraft(userId: string, input: PlanRequest, no
     },
   });
 
+  if (signal?.aborted) throw new AppError("The AI request was cancelled.", 499, { code: "AI_CANCELLED" });
   const draftInput = { ...input, workspaceId, timezone, today } as Prisma.InputJsonValue;
   const { draft, updated } = await prisma.$transaction(async (tx) => {
     // Keep retries/concurrent repeated requests from creating duplicate drafts

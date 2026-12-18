@@ -3455,7 +3455,7 @@ async function runToolCall(
 
   try {
     if (tool.mode === "read") {
-      const data = await tool.execute(userId, parsed.data, workspaceId);
+      const data = await tool.execute(userId, parsed.data, workspaceId, undefined, signal);
       assertChatActive(signal);
       if (tool.name === "propose_goal_plan" && activeGoal && isRecord(data)
         && typeof data.draftId === "string" && isRecord(data.plan) && turnAnalysis) {

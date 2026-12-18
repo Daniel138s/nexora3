@@ -111,6 +111,24 @@ describe("GapGptProvider", () => {
     expect(result.value).toEqual({ intent: "create_task" });
   });
 
+  it("aborts an in-flight structured request when its parent chat request is cancelled", async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    })) as unknown as typeof fetch;
+    const provider = new GapGptProvider({ apiKey: "test-secret", baseUrl: "https://api.gapgpt.app/v1", model: "gpt-5.6-terra", timeoutMs: 2_000, fetchImpl });
+    const pending = provider.generateStructured({
+      name: "goal_plan",
+      description: "Generate a goal plan",
+      system: "Return a structured plan.",
+      prompt: "Plan deep learning.",
+      schema: z.object({ title: z.string() }),
+      signal: controller.signal,
+    });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ statusCode: 499, code: "AI_CANCELLED" });
+  });
+
   it("streams plain assistant text as deltas without losing whitespace", async () => {
     let requestBody: Record<string, unknown> = {};
     const encoder = new TextEncoder();

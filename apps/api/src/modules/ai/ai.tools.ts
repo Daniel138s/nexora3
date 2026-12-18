@@ -54,6 +54,7 @@ export type Tool<S extends ZodType = ZodType> = {
     args: z.output<S>,
     workspaceId?: string,
     executionContext?: ToolExecutionContext,
+    signal?: AbortSignal,
   ) => Promise<unknown>;
   /** Human-readable summary shown in the approval prompt. */
   summarize: (args: z.output<S>) => string;
@@ -769,7 +770,7 @@ const TOOLS: Tool[] = [
     mode: "read",
     schema: proposeGoalPlanArgs,
     summarize: (args) => `Prepare a reviewable plan for: ${args.goal.slice(0, 80)}`,
-    execute: async (userId, args, workspaceId) => {
+    execute: async (userId, args, workspaceId, _executionContext, signal) => {
       const now = new Date();
       const selectedWorkspaceId = workspaceId ?? await getPersonalWorkspaceId(userId);
       const access = await getWorkspaceAccess(userId, selectedWorkspaceId);
@@ -778,7 +779,7 @@ const TOOLS: Tool[] = [
         : args.deadline ? Math.max(1, Math.round((Date.parse(args.deadline) - Date.parse(today)) / 86_400_000)) : null);
       if (!args.deadline && !durationDays) throw AppError.badRequest("Specify a deadline or duration before planning.");
       const deadline = args.deadline ?? formatIsoDate(addDays(localDate(now, access.timezone), durationDays!));
-      const draft = await createGoalPlanDraft(userId, { ...args, deadline }, now, selectedWorkspaceId);
+      const draft = await createGoalPlanDraft(userId, { ...args, deadline }, now, selectedWorkspaceId, signal);
       const plan = draft.plan as Record<string, unknown> & { title?: string; keyResults?: unknown[]; milestones?: Array<{ tasks?: unknown[] }> };
       return {
         draftId: draft.id,
