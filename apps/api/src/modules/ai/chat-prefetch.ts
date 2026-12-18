@@ -144,17 +144,17 @@ function pick(record: Record<string, unknown>, keys: readonly string[]): Record<
   return Object.fromEntries(keys.filter((key) => record[key] !== undefined).map((key) => [key, record[key]]));
 }
 
-/** Keep facts useful for an answer; omit verbose fields and identifiers not needed for this read-only turn. */
+/** Project read results without dropping record IDs, task permissions, or truncation indicators. */
 export function compactPrefetchValue(tool: string, value: unknown): unknown {
   if (tool === "list_workspace_members" && Array.isArray(value)) {
-    return value.slice(0, 20).map((item) => isRecord(item) ? pick(item, ["id", "name", "role"]) : item);
+    return value.map((item) => isRecord(item) ? pick(item, ["id", "name", "role"]) : item);
   }
   if (!isRecord(value)) return value;
   if (tool === "list_workspace_members" && Array.isArray(value.items)) {
     return {
       total: value.total,
       sampleMayBeTruncated: value.sampleMayBeTruncated,
-      items: value.items.slice(0, 20).map((item) => isRecord(item) ? pick(item, ["id", "name", "role"]) : item),
+      items: value.items.map((item) => isRecord(item) ? pick(item, ["id", "name", "role"]) : item),
     };
   }
   switch (tool) {
@@ -162,22 +162,22 @@ export function compactPrefetchValue(tool: string, value: unknown): unknown {
       return {
         total: value.total,
         sampleMayBeTruncated: value.sampleMayBeTruncated,
-        items: Array.isArray(value.items) ? value.items.slice(0, 12).map((item) => {
+        items: Array.isArray(value.items) ? value.items.map((item) => {
           if (!isRecord(item)) return item;
-          const workspace = isRecord(item.workspace) ? pick(item.workspace, ["name", "role"]) : null;
-          const project = isRecord(item.project) ? pick(item.project, ["name"]) : null;
-          const dependencies = Array.isArray(item.dependencies) ? item.dependencies.slice(0, 5).map((dependency) => isRecord(dependency) ? pick(dependency, ["title", "status"]) : dependency) : [];
-          return { ...pick(item, ["id", "title", "status", "priority", "dueAt", "estimatedMinutes", "source", "scheduledState"]), ...(workspace ? { workspace } : {}), ...(project ? { project } : {}), dependencies };
+          const workspace = isRecord(item.workspace) ? pick(item.workspace, ["id", "name", "role"]) : null;
+          const project = isRecord(item.project) ? pick(item.project, ["id", "name"]) : null;
+          const dependencies = Array.isArray(item.dependencies) ? item.dependencies.map((dependency) => isRecord(dependency) ? pick(dependency, ["id", "title", "status"]) : dependency) : [];
+          return { ...pick(item, ["id", "title", "status", "priority", "dueAt", "estimatedMinutes", "source", "scheduledState", "permissions"]), ...(workspace ? { workspace } : {}), ...(project ? { project } : {}), dependencies };
         }) : [],
       };
     case "list_tasks":
       return {
         total: value.total,
         sampleMayBeTruncated: value.sampleMayBeTruncated,
-        items: Array.isArray(value.items) ? value.items.slice(0, 10).map((item) => {
+        items: Array.isArray(value.items) ? value.items.map((item) => {
           if (!isRecord(item)) return item;
-          const assignee = isRecord(item.assignee) ? pick(item.assignee, ["name"]) : null;
-          const project = isRecord(item.project) ? pick(item.project, ["name"]) : null;
+          const assignee = isRecord(item.assignee) ? pick(item.assignee, ["id", "name"]) : null;
+          const project = isRecord(item.project) ? pick(item.project, ["id", "name"]) : null;
           return { ...pick(item, ["id", "title", "status", "priority", "startAt", "dueAt", "estimatedMinutes"]), ...(assignee ? { assignee } : {}), ...(project ? { project } : {}) };
         }) : [],
       };
@@ -194,16 +194,16 @@ export function compactPrefetchValue(tool: string, value: unknown): unknown {
         items: Array.isArray(value.items) ? value.items.slice(0, 6).map((item) => isRecord(item) ? pick(item, ["id", "name", "status", "priority", "dueAt", "_count"]) : item) : [],
       };
     case "list_routines":
-      return Array.isArray(value.items) ? { items: value.items.slice(0, 8).map((item) => isRecord(item) ? pick(item, ["title", "frequency", "interval", "weekdays", "dayOfMonth", "timeOfDay", "durationMinutes", "isActive"]) : item), sampleMayBeTruncated: value.sampleMayBeTruncated } : value;
+      return Array.isArray(value.items) ? { items: value.items.slice(0, 8).map((item) => isRecord(item) ? pick(item, ["id", "title", "frequency", "interval", "weekdays", "dayOfMonth", "timeOfDay", "durationMinutes", "isActive"]) : item), sampleMayBeTruncated: value.sampleMayBeTruncated } : value;
     case "get_my_work_calendar":
     case "get_calendar":
       return {
         sampleMayBeTruncated: value.sampleMayBeTruncated,
-        items: Array.isArray(value.items) ? value.items.slice(0, 12).map((item) => {
+        items: Array.isArray(value.items) ? value.items.map((item) => {
           if (!isRecord(item)) return item;
-          const task = isRecord(item.task) ? pick(item.task, ["title", "status"]) : null;
-          const workspace = isRecord(item.workspace) ? pick(item.workspace, ["name", "type"]) : null;
-          return { ...pick(item, ["kind", "title", "startsAt", "endsAt", "status", "isAllDay", "provider", "location"]), ...(task ? { task } : {}), ...(workspace ? { workspace } : {}) };
+          const task = isRecord(item.task) ? pick(item.task, ["id", "title", "status"]) : null;
+          const workspace = isRecord(item.workspace) ? pick(item.workspace, ["id", "name", "type"]) : null;
+          return { ...pick(item, ["kind", "id", "title", "startsAt", "endsAt", "status", "isAllDay", "provider", "location"]), ...(task ? { task } : {}), ...(workspace ? { workspace } : {}) };
         }) : [],
       };
     case "get_focus_insights":
@@ -236,7 +236,7 @@ export function compactPrefetchValue(tool: string, value: unknown): unknown {
           },
           sampleMayBeTruncated: members.length > 10,
           members: members.slice(0, 10).map((member) => {
-            const user = isRecord(member.user) ? pick(member.user, ["name", "timezone"]) : undefined;
+            const user = isRecord(member.user) ? pick(member.user, ["id", "name", "timezone"]) : undefined;
             return {
               ...(user ? { user } : {}),
               ...pick(member, ["role", "openTasks", "estimatedMinutes", "unplannedTaskMinutes", "focusSeconds", "scheduledMinutesNext7Days", "calendarBusyMinutesNext7Days", "externalCalendarEventsNext7Days", "availableMinutesNext7Days", "busyMinutesNext7Days", "workloadPercent", "availabilityStatus"]),

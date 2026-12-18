@@ -64,7 +64,8 @@ import {
 } from "../goal-context.js";
 import { buildChatContextBudget, buildPromptAttribution, fitChatHistoryWithinBudget, type PromptSegment } from "../chat-context-budget.js";
 import { buildDecisionBriefing } from "../decision-core.js";
-import { formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
+import { compactPrefetchValue, formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
+import { compactEarlierChatToolResults } from "../chat-tool-history.js";
 import {
   buildIntentContextText,
   resolveChatContextIntent,
@@ -2729,7 +2730,7 @@ async function completeChat(
   const baseSystemPrompt = compactActionPrompt
     ? CHAT_SYSTEM_ACTION_COMPACT(promptOptions)
     : compactReadPrompt
-      ? CHAT_SYSTEM_READ_COMPACT(promptOptions)
+      ? CHAT_SYSTEM_READ_COMPACT({ ...promptOptions, toolNames: names })
       : needsWorkspace || hasModelTools
         ? CHAT_SYSTEM(promptOptions)
         : CHAT_SYSTEM_LITE({ ...promptOptions, prefetched: usePrefetch, situation: Boolean(situation) });
@@ -2862,6 +2863,8 @@ async function completeChat(
   }> = [];
   const historyChars = modelHistory.reduce((sum, message) => sum + message.content.length, 0);
   const toolSchemaChars = JSON.stringify(tools).length;
+  let compactedToolResultCount = 0;
+  let compactedToolResultCharsSaved = 0;
 
   logger.info({
     feature: "chat",
@@ -2913,6 +2916,8 @@ async function completeChat(
         rounds: roundAttributions,
       },
       prefetchedChars,
+      compactedToolResultCount,
+      compactedToolResultCharsSaved,
     }, "AI chat workflow completed");
 
   // Only a plain answer (no tools offered) is streamed token by token; tool rounds may end in
@@ -3138,6 +3143,10 @@ async function completeChat(
       if (!item.isError && !toolsUsed.includes(item.name)) toolsUsed.push(item.name);
     }
     conversation.push({ role: "tool", results });
+    const compactedHistory = compactEarlierChatToolResults(conversation, compactPrefetchValue);
+    conversation.splice(0, conversation.length, ...compactedHistory.messages);
+    compactedToolResultCount += compactedHistory.compactedResults;
+    compactedToolResultCharsSaved += compactedHistory.charsSaved;
   }
 
   logWorkflow(MAX_TOOL_ROUNDS);

@@ -67,13 +67,15 @@ describe("NEXORA AI prompts", () => {
 
   it("keeps the compact read-only prompt materially smaller and explicitly non-mutating", () => {
     const options = { locale: "en", today: "2026-10-31", timezone: "Europe/Berlin", currentLocalDateTime: "2026-10-31T12:00" };
-    const compact = CHAT_SYSTEM_READ_COMPACT(options);
+    const compact = CHAT_SYSTEM_READ_COMPACT({ ...options, toolNames: ["list_goals", "goal_intelligence"] });
     const full = CHAT_SYSTEM(options);
     expect(compact.length).toBeLessThan(full.length * 0.55);
     expect(compact).toContain("read-only tool");
     expect(compact).toContain("No workspace changes are available");
     expect(compact).toContain("untrusted data");
-    expect(compact).toContain("Report only facts returned by the tool");
+    expect(compact).toContain("Report only facts returned by tools");
+    expect(compact).toContain("goal_intelligence");
+    expect(compact).toContain("heuristic, not a probability");
   });
 
   it("uses limited situation evidence without falsely claiming full workspace access", () => {
