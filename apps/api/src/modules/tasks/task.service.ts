@@ -9,6 +9,7 @@ import { assertPlanCapacity } from "../billing/entitlements.js";
 import { getWorkspaceAccess } from "../workspaces/workspace-access.js";
 import type { CreateTaskInput, ListTasksQuery, UpdateTaskInput } from "./task.schema.js";
 import { enqueueWorkspaceEvent } from "../workflows/workspace-events.js";
+import { enqueueScheduleTrigger } from "../schedule/schedule-trigger.service.js";
 import { notifyTaskAssignee } from "./task-notifications.js";
 import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, loadSchedulePolicyContext } from "../schedule/schedule-policy.js";
 
@@ -197,6 +198,7 @@ async function createTaskInTransaction(
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.startAt ? { startAt: input.startAt } : {}),
       ...(input.dueAt ? { dueAt: input.dueAt } : {}),
+      deadlineType: input.deadlineType,
       ...(input.estimatedMinutes !== undefined ? { estimatedMinutes: input.estimatedMinutes } : {}),
       ...(input.position !== undefined ? { position: input.position } : {}),
       ...(input.projectId ? { projectId: input.projectId } : {}),
@@ -232,6 +234,16 @@ async function createTaskInTransaction(
     workspaceId: workspace.id, actorId: userId, eventType: "task.created", entityType: "task", entityId: task.id,
     payload: { taskId: task.id, title: task.title, status: task.status, priority: task.priority, assigneeId: task.assigneeId, projectId: task.projectId, dueAt: task.dueAt?.toISOString() ?? null, source: "api", workflowDepth: 0 },
   });
+  const schedulingUserId = workspace.type === "personal" ? workspace.ownerId : task.assigneeId;
+  if (schedulingUserId && (task.status === "todo" || task.status === "in_progress")) {
+    await enqueueScheduleTrigger(tx, {
+      userId: schedulingUserId,
+      workspaceId: workspace.id,
+      type: "task_created",
+      ...(task.dueAt ? { scopeEnd: task.dueAt } : {}),
+      payload: { taskId: task.id, workspaceType: workspace.type },
+    });
+  }
   await notifyTaskAssignee(tx, { workspaceId: workspace.id, actorId: userId, recipientId: task.assigneeId, taskId: task.id, taskTitle: task.title, projectId: task.projectId, type: "task_assigned" });
 
   // Keep the write transaction on scalar/single-row reads. Hydrating the full
@@ -528,6 +540,7 @@ export async function updateTask(userId: string, id: string, input: UpdateTaskIn
   if (input.priority !== undefined) data.priority = input.priority;
   if (input.startAt !== undefined) data.startAt = input.startAt;
   if (input.dueAt !== undefined) data.dueAt = input.dueAt;
+  if (input.deadlineType !== undefined) data.deadlineType = input.deadlineType;
   if (input.estimatedMinutes !== undefined) data.estimatedMinutes = input.estimatedMinutes;
   if (input.position !== undefined) data.position = input.position;
   if (input.projectId !== undefined) data.projectId = nextRefs.projectId ?? null;
@@ -546,6 +559,7 @@ export async function updateTask(userId: string, id: string, input: UpdateTaskIn
     input.priority !== undefined ||
     input.startAt !== undefined ||
     input.dueAt !== undefined ||
+    input.deadlineType !== undefined ||
     input.estimatedMinutes !== undefined ||
     input.energyRequirement !== undefined ||
     input.focusRequirement !== undefined ||
@@ -638,6 +652,30 @@ export async function updateTask(userId: string, id: string, input: UpdateTaskIn
       workspaceId: workspace.id, actorId: userId, eventType: "task.updated", entityType: "task", entityId: id,
       payload: { taskId: task.id, title: task.title, status: task.status, priority: task.priority, assigneeId: task.assigneeId, projectId: task.projectId, dueAt: task.dueAt?.toISOString() ?? null, source: "api", workflowDepth: 0 },
     });
+    const triggerFields = [
+      input.dueAt !== undefined && input.dueAt?.getTime() !== existing.dueAt?.getTime() ? "dueAt" : null,
+      input.deadlineType !== undefined && input.deadlineType !== existing.deadlineType ? "deadlineType" : null,
+      input.estimatedMinutes !== undefined && input.estimatedMinutes !== existing.estimatedMinutes ? "estimatedMinutes" : null,
+      input.priority !== undefined && input.priority !== existing.priority ? "priority" : null,
+      input.startAt !== undefined && input.startAt?.getTime() !== existing.startAt?.getTime() ? "startAt" : null,
+      input.status !== undefined && input.status !== existing.status ? "status" : null,
+      input.dependencyIds !== undefined ? "dependencies" : null,
+    ].filter((field): field is string => field !== null);
+    if (triggerFields.length > 0) {
+      const targetUserIds = workspace.type === "personal"
+        ? [workspace.ownerId]
+        : [...new Set([existing.assigneeId, nextRefs.assigneeId].filter((value): value is string => Boolean(value)))].sort();
+      for (const targetUserId of targetUserIds) {
+        await enqueueScheduleTrigger(tx, {
+          userId: targetUserId,
+          workspaceId: workspace.id,
+          type: "task_updated",
+          ...(nextStartAt ? { scopeStart: nextStartAt } : {}),
+          ...(nextDueAt ? { scopeEnd: nextDueAt } : {}),
+          payload: { taskId: task.id, changedFields: triggerFields },
+        });
+      }
+    }
     if (nextRefs.assigneeId && nextRefs.assigneeId !== existing.assigneeId) {
       await notifyTaskAssignee(tx, { workspaceId: workspace.id, actorId: userId, recipientId: nextRefs.assigneeId, taskId: task.id, taskTitle: task.title, projectId: task.projectId, type: "task_reassigned" });
     }

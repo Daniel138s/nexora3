@@ -10,7 +10,7 @@ import { commitMyWorkSchedulePlan, createMyWorkScheduleBlocks, getMyWorkNextActi
 import { listMyWorkCalendar, listMyWorkItems } from "../my-work/my-work.service.js";
 import { blockInputSchema } from "../schedule/schedule.schema.js";
 import { createTask, createTaskWithSchedule, deleteTask, listTasks, updateTask } from "../tasks/task.service.js";
-import { taskPrioritySchema, taskStatusSchema } from "../tasks/task.schema.js";
+import { taskDeadlineTypeSchema, taskPrioritySchema, taskStatusSchema } from "../tasks/task.schema.js";
 import { getGoal } from "../goals/goal.service.js";
 import { getDashboard } from "../dashboard/dashboard.service.js";
 import { listMembers } from "../workspaces/workspace.service.js";
@@ -163,6 +163,7 @@ const createTaskArgs = z.object({
   title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(2000).optional(),
   priority: taskPrioritySchema.optional(),
+  deadlineType: taskDeadlineTypeSchema.optional(),
   startAt: instantSchema.optional(),
   dueAt: instantSchema.optional(),
   calendarBlock: z.object({ startsAt: instantSchema, endsAt: instantSchema }).strict().optional(),
@@ -1018,6 +1019,7 @@ const TOOLS: Tool[] = [
         title: args.title,
         status: "todo" as const,
         priority: args.priority ?? "medium",
+        deadlineType: args.deadlineType ?? "hard",
         energyRequirement: "medium" as const,
         focusRequirement: "medium" as const,
         splitAllowed: true,

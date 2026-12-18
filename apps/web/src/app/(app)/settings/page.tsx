@@ -273,7 +273,39 @@ export default function SettingsPage() {
                 </Button>
               </div>
             </form>
-            <div className="mt-5 rounded-xl border border-line p-4">
+            <div className="mt-5 space-y-4 rounded-xl border border-line p-4">
+              <div className="space-y-2">
+                <label htmlFor="schedule-automation-level" className="text-sm font-medium text-foreground">
+                  {t("بازچینی پس از تغییرات برنامه", "Replan after schedule changes")}
+                </label>
+                <select
+                  id="schedule-automation-level"
+                  name="automationLevel"
+                  value={prefs.data.automationLevel}
+                  onChange={(event) => {
+                    const automationLevel = event.target.value as "manual" | "suggest" | "auto_reschedule";
+                    savePrefs(
+                      { automationLevel },
+                      automationLevel === "auto_reschedule"
+                        ? t("اعمال خودکار بازچینی فعال شد", "Automatic re-scheduling enabled")
+                        : t("بازچینی خودکار خاموش شد", "Automatic re-scheduling is off"),
+                    );
+                  }}
+                  className="h-10 w-full rounded-md border border-line bg-surface px-3 text-sm text-foreground sm:max-w-sm"
+                  aria-describedby="schedule-automation-help"
+                >
+                  <option value="manual">{t("فقط دستی", "Manual only")}</option>
+                  <option value="suggest">{t("پیشنهاد بازچینی", "Suggest changes")}</option>
+                  <option value="auto_reschedule">{t("اعمال خودکارِ محدود و ایمن", "Apply safe changes automatically")}</option>
+                </select>
+                <p id="schedule-automation-help" className="max-w-3xl text-xs text-muted">
+                  {t(
+                    "حالت پیش‌فرض فقط پیشنهاد می‌دهد. اعمال خودکار فقط با انتخاب صریح این گزینه فعال می‌شود و اگر سرریز، تغییر بیش از ۳ بلوک، جابه‌جایی بلوک دستی/قفل‌شده، تغییر بیش از یک روز، نقض موعد یا هر ابهامی وجود داشته باشد، فقط پیشنهاد می‌سازد.",
+                    "Suggestions are the default. Automatic changes require this explicit opt-in and fall back to a proposal if there is overflow, more than 3 changed blocks, a pinned/manual block, a shift beyond the same or following day, a deadline violation, or any uncertainty.",
+                  )}
+                </p>
+              </div>
+              <div className="border-t border-line pt-4">
               <Switch
                 checked={prefs.data.autoScheduleNewTasks}
                 onChange={(autoScheduleNewTasks) => savePrefs(
@@ -288,6 +320,7 @@ export default function SettingsPage() {
                   "When enabled, NEXORA places newly created tasks into a safe available slot using your working hours, daily capacity, dependencies and calendar commitments. Existing blocks are never moved. If no safe slot is found, the task stays unscheduled and you receive a notification.",
                 )}
               />
+              </div>
             </div>
           </>
         )}

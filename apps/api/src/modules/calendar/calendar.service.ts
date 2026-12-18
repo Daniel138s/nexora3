@@ -1,5 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { AppError } from "../../common/errors/app-error.js";
+import { lockUserMutation } from "../../common/utils/lock-user.js";
 import { env } from "../../config/env.js";
 import { logger } from "../../infrastructure/logger.js";
 import { prisma } from "../../infrastructure/prisma.js";
@@ -7,6 +8,9 @@ import { getWorkspaceAccess } from "../workspaces/workspace-access.js";
 import { toLocalIsoDate, zonedTimeToUtc } from "../../common/utils/time.js";
 import { createPkcePair, decryptIntegrationSecret, encryptIntegrationSecret, hashOAuthState } from "./calendar-crypto.js";
 import { assertCalendarSyncPaginationComplete } from "./calendar-pagination.js";
+import { googlePushHeaders, hashCalendarPushSecret, isSafeMicrosoftDeltaUrl, parseMicrosoftNotifications, verifyCalendarPushSecret } from "./calendar-push.js";
+import { enqueueWorkspaceEvent } from "../workflows/workspace-events.js";
+import { enqueueScheduleTrigger } from "../schedule/schedule-trigger.service.js";
 import type { CalendarEventInput, CalendarEventPatch, CalendarProviderName } from "./calendar.schema.js";
 
 type ProviderConfig = { clientId: string; clientSecret: string; tokenUrl: string; authorizeUrl: string; scopes: string[] };
@@ -27,6 +31,7 @@ type NormalizedEvent = {
   providerUpdatedAt: Date | null;
 };
 type ProviderError = Error & { status?: number; providerCode?: string };
+type CalendarSyncBatch = { events: NormalizedEvent[]; deletedIds: string[]; cursor: string };
 
 function providerConfig(provider: CalendarProviderName): ProviderConfig {
   if (provider === "google") {
@@ -267,6 +272,13 @@ export async function completeCalendarOAuth(provider: CalendarProviderName, quer
     const connection = existing
       ? await prisma.calendarConnection.update({ where: { id: existing.id }, data })
       : await prisma.calendarConnection.create({ data: { ...data, userId: state.userId, workspaceId: state.workspaceId, provider } });
+    if (calendarPushAvailable()) {
+      try {
+        await registerProviderWatch(await getOwnedConnection(state.userId, state.workspaceId, connection.id));
+      } catch (error) {
+        logger.warn({ provider, connectionId: connection.id, error: error instanceof Error ? error.message : "unknown" }, "Calendar connected but push watch registration failed");
+      }
+    }
     logger.info({ provider, connectionId: connection.id, workspaceId: state.workspaceId }, "Calendar account connected");
     return redirectResult("connected", provider);
   } catch (error) {
@@ -341,52 +353,94 @@ async function refreshAccessToken(connection: Awaited<ReturnType<typeof getOwned
   }
 }
 
-async function fetchGoogleEvents(accessToken: string, calendarId: string, timezone: string, from: Date, to: Date) {
-  const items: NormalizedEvent[] = [];
+async function fetchGoogleEvents(
+  accessToken: string,
+  calendarId: string,
+  timezone: string,
+  syncToken?: string | null,
+  fullSyncRange?: { from: Date; to: Date },
+): Promise<CalendarSyncBatch> {
+  const events: NormalizedEvent[] = [];
+  const deletedIds: string[] = [];
   let pageToken: string | undefined;
+  let nextSyncToken: string | undefined;
   for (let page = 0; page < 8; page += 1) {
     const url = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events`);
-    url.searchParams.set("timeMin", from.toISOString());
-    url.searchParams.set("timeMax", to.toISOString());
+    // Keep the request shape stable between initial and incremental syncs. A
+    // syncToken cannot be combined with timeMin/timeMax/orderBy filters.
     url.searchParams.set("singleEvents", "true");
-    url.searchParams.set("orderBy", "startTime");
     url.searchParams.set("showDeleted", "true");
     url.searchParams.set("maxResults", "250");
+    if (syncToken) url.searchParams.set("syncToken", syncToken);
+    if (!syncToken && fullSyncRange) {
+      url.searchParams.set("timeMin", fullSyncRange.from.toISOString());
+      url.searchParams.set("timeMax", fullSyncRange.to.toISOString());
+    }
     if (pageToken) url.searchParams.set("pageToken", pageToken);
-    const result = await fetchJson<{ items?: Record<string, unknown>[]; nextPageToken?: string }>(url.toString(), { headers: { authorization: `Bearer ${accessToken}` } });
+    const result = await fetchJson<{ items?: Record<string, unknown>[]; nextPageToken?: string; nextSyncToken?: string }>(url.toString(), {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
     for (const raw of result.items ?? []) {
+      if (raw.status === "cancelled" && typeof raw.id === "string") {
+        deletedIds.push(raw.id);
+        continue;
+      }
       const normalized = normalizeGoogleEvent(raw, calendarId, timezone);
-      if (normalized) items.push(normalized);
+      if (normalized) events.push(normalized);
     }
     pageToken = result.nextPageToken;
-    if (!pageToken) break;
+    if (!pageToken) {
+      nextSyncToken = result.nextSyncToken;
+      break;
+    }
   }
   assertCalendarSyncPaginationComplete("google", Boolean(pageToken));
-  return items;
+  if (!nextSyncToken) throw new AppError("Google Calendar did not return a sync cursor", 502, { code: "CALENDAR_SYNC_CURSOR_MISSING" });
+  return { events, deletedIds, cursor: nextSyncToken };
 }
 
-async function fetchMicrosoftEvents(accessToken: string, calendarId: string, timezone: string, from: Date, to: Date) {
-  const items: NormalizedEvent[] = [];
-  let nextUrl: string | undefined = "https://graph.microsoft.com/v1.0/me/calendarView?" + new URLSearchParams({
+async function fetchMicrosoftEvents(
+  accessToken: string,
+  calendarId: string,
+  timezone: string,
+  deltaLink: string | null,
+  from: Date,
+  to: Date,
+): Promise<CalendarSyncBatch> {
+  const events: NormalizedEvent[] = [];
+  const deletedIds: string[] = [];
+  let nextUrl: string | undefined = deltaLink ?? (`https://graph.microsoft.com/v1.0/me/calendarView/delta?${new URLSearchParams({
     startDateTime: from.toISOString(),
     endDateTime: to.toISOString(),
-    "$top": "250",
     "$select": "id,subject,bodyPreview,start,end,isAllDay,isCancelled,showAs,location,webLink,lastModifiedDateTime,@odata.etag",
-  }).toString();
+    "$top": "250",
+  }).toString()}`);
+  let nextDeltaLink: string | undefined;
   for (let page = 0; page < 8 && nextUrl; page += 1) {
-    const providerPageUrl: URL = new URL(nextUrl);
-    if (providerPageUrl.protocol !== "https:" || providerPageUrl.hostname !== "graph.microsoft.com") throw new AppError("Microsoft Graph returned an unexpected pagination URL", 502, { code: "CALENDAR_INVALID_PROVIDER_DATA" });
-    const result: { value?: Record<string, unknown>[]; "@odata.nextLink"?: string } = await fetchJson<{ value?: Record<string, unknown>[]; "@odata.nextLink"?: string }>(providerPageUrl.toString(), {
+    if (!isSafeMicrosoftDeltaUrl(nextUrl)) throw new AppError("Microsoft Graph returned an unexpected delta URL", 502, { code: "CALENDAR_INVALID_PROVIDER_DATA" });
+    const result: { value?: Record<string, unknown>[]; "@odata.nextLink"?: string; "@odata.deltaLink"?: string } = await fetchJson<{ value?: Record<string, unknown>[]; "@odata.nextLink"?: string; "@odata.deltaLink"?: string }>(nextUrl, {
       headers: { authorization: `Bearer ${accessToken}`, Prefer: 'outlook.timezone="UTC"' },
     });
     for (const raw of result.value ?? []) {
+      if (typeof raw.id === "string" && raw["@removed"] && typeof raw["@removed"] === "object") {
+        deletedIds.push(raw.id);
+        continue;
+      }
+      if (raw.isCancelled === true && typeof raw.id === "string") {
+        deletedIds.push(raw.id);
+        continue;
+      }
       const normalized = normalizeMicrosoftEvent(raw, calendarId, timezone);
-      if (normalized) items.push(normalized);
+      if (normalized) events.push(normalized);
     }
     nextUrl = result["@odata.nextLink"];
+    if (!nextUrl) nextDeltaLink = result["@odata.deltaLink"];
   }
   assertCalendarSyncPaginationComplete("microsoft", Boolean(nextUrl));
-  return items;
+  if (!nextDeltaLink || !isSafeMicrosoftDeltaUrl(nextDeltaLink)) {
+    throw new AppError("Microsoft Graph did not return a valid delta cursor", 502, { code: "CALENDAR_SYNC_CURSOR_MISSING" });
+  }
+  return { events, deletedIds, cursor: nextDeltaLink };
 }
 
 async function upsertExternalEvent(connectionId: string, event: NormalizedEvent) {
@@ -419,44 +473,207 @@ export async function syncCalendarConnection(
   if (claimed.count !== 1) throw AppError.conflict("Calendar sync is already running", "CALENDAR_SYNC_IN_PROGRESS");
 
   try {
-    const freshConnection = await prisma.calendarConnection.findUniqueOrThrow({ where: { id: connectionId }, include: { workspace: { select: { timezone: true } } } });
+    const freshConnection = await prisma.calendarConnection.findUniqueOrThrow({
+      where: { id: connectionId },
+      include: { workspace: { select: { timezone: true } } },
+    });
     const accessToken = await refreshAccessToken(freshConnection);
-    const from = range.from ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const to = range.to ?? new Date(Date.now() + 180 * 24 * 60 * 60 * 1000);
-    if (from >= to || to.getTime() - from.getTime() > 400 * 24 * 60 * 60 * 1000) {
+    const responseFrom = range.from ?? new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const responseTo = range.to ?? new Date(Date.now() + 180 * 24 * 60 * 60 * 1000);
+    if (responseFrom >= responseTo || responseTo.getTime() - responseFrom.getTime() > 400 * 24 * 60 * 60 * 1000) {
       throw AppError.badRequest("Calendar sync range must be positive and no longer than 400 days");
     }
-    const events = connection.provider === "google"
-      ? await fetchGoogleEvents(accessToken, connection.calendarId, freshConnection.workspace.timezone, from, to)
-      : await fetchMicrosoftEvents(accessToken, connection.calendarId, freshConnection.workspace.timezone, from, to);
-    // Upserts are individually idempotent. Do not mark missing events cancelled
-    // until every complete provider page has been applied successfully.
-    let upserted = 0;
-    for (const event of events) {
-      await upsertExternalEvent(connectionId, event);
-      upserted += 1;
+
+    let fullSync = false;
+    let batch: CalendarSyncBatch;
+    let microsoftWindowStart: Date | undefined;
+    let microsoftWindowEnd: Date | undefined;
+    if (freshConnection.provider === "google") {
+      fullSync = !freshConnection.googleSyncToken;
+      try {
+        batch = await fetchGoogleEvents(
+          accessToken,
+          freshConnection.calendarId,
+          freshConnection.workspace.timezone,
+          freshConnection.googleSyncToken,
+          fullSync ? { from: responseFrom, to: responseTo } : undefined,
+        );
+      } catch (error) {
+        if ((error as ProviderError).status !== 410 || !freshConnection.googleSyncToken) throw error;
+        // Google invalidates sync tokens periodically. A 410 requires a clean
+        // full sync; the new token is persisted only with the resulting cache.
+        fullSync = true;
+        batch = await fetchGoogleEvents(accessToken, freshConnection.calendarId, freshConnection.workspace.timezone, null, { from: responseFrom, to: responseTo });
+      }
+    } else {
+      const savedStart = freshConnection.microsoftDeltaWindowStart;
+      const savedEnd = freshConnection.microsoftDeltaWindowEnd;
+      const savedCursorIsFresh = Boolean(
+        freshConnection.microsoftDeltaLink && savedStart && savedEnd
+        && Boolean(freshConnection.lastFullSyncAt && freshConnection.lastFullSyncAt.getTime() > now.getTime() - 30 * 24 * 60 * 60 * 1000),
+      );
+      fullSync = !savedCursorIsFresh;
+      const windowStart = savedCursorIsFresh ? savedStart! : responseFrom;
+      const windowEnd = savedCursorIsFresh ? savedEnd! : responseTo;
+      microsoftWindowStart = windowStart;
+      microsoftWindowEnd = windowEnd;
+      try {
+        batch = await fetchMicrosoftEvents(
+          accessToken,
+          freshConnection.calendarId,
+          freshConnection.workspace.timezone,
+          savedCursorIsFresh ? freshConnection.microsoftDeltaLink : null,
+          windowStart,
+          windowEnd,
+        );
+      } catch (error) {
+        if ((error as ProviderError).status !== 410 || !savedCursorIsFresh) throw error;
+        fullSync = true;
+        microsoftWindowStart = responseFrom;
+        microsoftWindowEnd = responseTo;
+        batch = await fetchMicrosoftEvents(accessToken, freshConnection.calendarId, freshConnection.workspace.timezone, null, responseFrom, responseTo);
+      }
     }
+
     const syncedAt = new Date();
-    const fetchedProviderIds = events.map((event) => event.providerEventId);
-    const absentEvents = await prisma.$transaction(async (tx) => {
-      const missing = await tx.calendarExternalEvent.updateMany({
-        where: {
-          connectionId,
-          calendarId: connection.calendarId,
-          status: { not: "cancelled" },
-          startAt: { lt: to },
-          endAt: { gt: from },
-          ...(fetchedProviderIds.length ? { providerEventId: { notIn: fetchedProviderIds } } : {}),
-        },
-        data: { status: "cancelled", syncedAt },
-      });
+    const fetchedIds = [...new Set([...batch.events.map((event) => event.providerEventId), ...batch.deletedIds])];
+    const applied = await prisma.$transaction(async (tx) => {
+      await lockUserMutation(tx, freshConnection.userId);
+      let changedCount = 0;
+      let upserted = 0;
+      let cancelled = 0;
+      const affectedStarts: Date[] = [];
+      const affectedEnds: Date[] = [];
+      for (const event of batch.events) {
+        const existing = await tx.calendarExternalEvent.findUnique({
+          where: { connectionId_providerEventId: { connectionId, providerEventId: event.providerEventId } },
+        });
+        const changed = !existing
+          || existing.calendarId !== event.calendarId
+          || existing.title !== event.title
+          || existing.description !== event.description
+          || existing.location !== event.location
+          || existing.startAt.getTime() !== event.startAt.getTime()
+          || existing.endAt.getTime() !== event.endAt.getTime()
+          || existing.isAllDay !== event.isAllDay
+          || existing.status !== event.status
+          || existing.htmlLink !== event.htmlLink
+          || existing.etag !== event.etag
+          || existing.providerUpdatedAt?.getTime() !== event.providerUpdatedAt?.getTime();
+        if (!changed) continue;
+        await tx.calendarExternalEvent.upsert({
+          where: { connectionId_providerEventId: { connectionId, providerEventId: event.providerEventId } },
+          create: { connectionId, ...event },
+          update: { ...event, syncedAt: new Date() },
+        });
+        changedCount += 1;
+        upserted += 1;
+        affectedStarts.push(event.startAt);
+        affectedEnds.push(event.endAt);
+        if (existing) {
+          affectedStarts.push(existing.startAt);
+          affectedEnds.push(existing.endAt);
+        }
+      }
+
+      const deleteIds = [...new Set(batch.deletedIds)];
+      if (deleteIds.length > 0) {
+        const deletedRows = await tx.calendarExternalEvent.findMany({
+          where: { connectionId, providerEventId: { in: deleteIds }, status: { not: "cancelled" } },
+          select: { id: true, startAt: true, endAt: true },
+        });
+        if (deletedRows.length > 0) {
+          const result = await tx.calendarExternalEvent.updateMany({
+            where: { id: { in: deletedRows.map((item) => item.id) }, status: { not: "cancelled" } },
+            data: { status: "cancelled", syncedAt },
+          });
+          cancelled += result.count;
+          changedCount += result.count;
+          affectedStarts.push(...deletedRows.map((item) => item.startAt));
+          affectedEnds.push(...deletedRows.map((item) => item.endAt));
+        }
+      }
+
+      if (fullSync) {
+        const absent = await tx.calendarExternalEvent.findMany({
+          where: {
+            connectionId,
+            calendarId: connection.calendarId,
+            status: { not: "cancelled" },
+            startAt: { lt: microsoftWindowEnd ?? responseTo },
+            endAt: { gt: microsoftWindowStart ?? responseFrom },
+            ...(fetchedIds.length ? { providerEventId: { notIn: fetchedIds } } : {}),
+          },
+          select: { id: true, startAt: true, endAt: true },
+        });
+        if (absent.length > 0) {
+          const result = await tx.calendarExternalEvent.updateMany({
+            where: { id: { in: absent.map((item) => item.id) }, status: { not: "cancelled" } },
+            data: { status: "cancelled", syncedAt },
+          });
+          cancelled += result.count;
+          changedCount += result.count;
+          affectedStarts.push(...absent.map((item) => item.startAt));
+          affectedEnds.push(...absent.map((item) => item.endAt));
+        }
+      }
+
       await tx.calendarConnection.update({
         where: { id: connectionId },
-        data: { lastSyncedAt: syncedAt, nextSyncAt: new Date(syncedAt.getTime() + 15 * 60 * 1000), syncLockedAt: null, lastError: null },
+        data: {
+          ...(freshConnection.provider === "google" ? { googleSyncToken: batch.cursor } : {
+            microsoftDeltaLink: batch.cursor,
+            microsoftDeltaWindowStart: microsoftWindowStart,
+            microsoftDeltaWindowEnd: microsoftWindowEnd,
+          }),
+          ...(fullSync ? { lastFullSyncAt: syncedAt } : {}),
+          lastSyncedAt: syncedAt,
+          nextSyncAt: new Date(syncedAt.getTime() + 15 * 60 * 1000),
+          syncLockedAt: null,
+          lastError: null,
+        },
       });
-      return missing;
+
+      if (changedCount > 0 && affectedStarts.length > 0 && affectedEnds.length > 0) {
+        const cursorFingerprint = createHash("sha256").update(batch.cursor).digest("hex").slice(0, 48);
+        const changedFrom = new Date(Math.min(...affectedStarts.map((date) => date.getTime())));
+        const changedTo = new Date(Math.max(...affectedEnds.map((date) => date.getTime())));
+        await enqueueWorkspaceEvent(tx, {
+          workspaceId,
+          actorId: null,
+          eventType: "external_calendar_changed",
+          entityType: "calendar_connection",
+          entityId: connectionId,
+          idempotencyKey: `external-calendar:${connectionId}:${cursorFingerprint}`,
+          payload: {
+            provider: freshConnection.provider,
+            connectionId,
+            from: changedFrom.toISOString(),
+            to: changedTo.toISOString(),
+            changedCount,
+          },
+        });
+        await enqueueScheduleTrigger(tx, {
+          userId: freshConnection.userId,
+          workspaceId,
+          type: "external_calendar_changed",
+          scopeStart: changedFrom,
+          scopeEnd: changedTo,
+          payload: { connectionId, provider: freshConnection.provider, changedCount },
+        });
+      }
+      return { changedCount, upserted, cancelled };
     });
-    return { connectionId, provider: connection.provider, fetched: events.length, upserted, cancelled: absentEvents.count, from, to, syncedAt };
+    return {
+      connectionId,
+      provider: connection.provider,
+      fetched: batch.events.length + batch.deletedIds.length,
+      ...applied,
+      fullSync,
+      from: microsoftWindowStart ?? responseFrom,
+      to: microsoftWindowEnd ?? responseTo,
+      syncedAt,
+    };
   } catch (error) {
     const providerError = error as ProviderError;
     await prisma.calendarConnection.update({
@@ -603,8 +820,292 @@ export async function deleteExternalCalendarEvent(userId: string, workspaceId: s
   return { id: existing.id, deleted: true };
 }
 
+function calendarPushAvailable(): boolean {
+  return env.CALENDAR_PUSH_ENABLED && Boolean(env.CALENDAR_WEBHOOK_PUBLIC_URL);
+}
+
+function calendarWebhookUrl(provider: CalendarProviderName): string {
+  const base = env.CALENDAR_WEBHOOK_PUBLIC_URL;
+  if (!base) throw new AppError("Calendar push webhook URL is not configured", 503, { code: "CALENDAR_PUSH_NOT_CONFIGURED" });
+  const suffix = provider === "google" ? "google" : "microsoft";
+  return new URL(`/api/v1/integrations/calendars/webhooks/${suffix}`, base).toString();
+}
+
+async function stopProviderWatch(
+  connection: Awaited<ReturnType<typeof getOwnedConnection>>,
+  watch: { channelId: string; resourceId: string },
+  accessToken: string,
+) {
+  if (connection.provider === "google") {
+    await fetchJson<Record<string, unknown>>("https://www.googleapis.com/calendar/v3/channels/stop", {
+      method: "POST",
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ id: watch.channelId, resourceId: watch.resourceId }),
+    });
+    return;
+  }
+  await fetchJson<Record<string, unknown>>(`https://graph.microsoft.com/v1.0/subscriptions/${encodeURIComponent(watch.channelId)}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+}
+
+async function registerProviderWatch(connection: Awaited<ReturnType<typeof getOwnedConnection>>) {
+  const accessToken = await refreshAccessToken(connection);
+  const channelId = randomBytes(24).toString("hex");
+  const secret = randomBytes(32).toString("base64url");
+  let resourceId: string;
+  let expiresAt: Date;
+  if (connection.provider === "google") {
+    expiresAt = new Date(Date.now() + 6 * 24 * 60 * 60 * 1000);
+    const response = await fetchJson<{ resourceId?: string; expiration?: string }>(
+      `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(connection.calendarId)}/events/watch`,
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          id: channelId,
+          type: "web_hook",
+          address: calendarWebhookUrl("google"),
+          token: secret,
+          expiration: expiresAt.getTime().toString(),
+        }),
+      },
+    );
+    if (!response.resourceId) throw new AppError("Google Calendar returned an invalid watch channel", 502, { code: "CALENDAR_WATCH_INVALID" });
+    resourceId = response.resourceId;
+    if (response.expiration) expiresAt = new Date(Number(response.expiration));
+  } else {
+    expiresAt = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    const response = await fetchJson<{ id?: string; resource?: string; expirationDateTime?: string }>("https://graph.microsoft.com/v1.0/subscriptions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        changeType: "created,updated,deleted",
+        notificationUrl: calendarWebhookUrl("microsoft"),
+        resource: "me/events",
+        expirationDateTime: expiresAt.toISOString(),
+        clientState: secret,
+      }),
+    });
+    if (!response.id) throw new AppError("Microsoft Graph returned an invalid subscription", 502, { code: "CALENDAR_WATCH_INVALID" });
+    // Graph's subscription ID is the callback channel identifier. Keep the
+    // canonical resource separately for audit and future lifecycle handling.
+    resourceId = response.resource ?? "me/events";
+    if (response.expirationDateTime) expiresAt = new Date(response.expirationDateTime);
+    await prisma.calendarWatch.create({
+      data: { connectionId: connection.id, channelId: response.id, resourceId, expiresAt, tokenHash: hashCalendarPushSecret(secret) },
+    });
+    return { channelId: response.id, resourceId, expiresAt };
+  }
+
+  await prisma.calendarWatch.create({
+    data: { connectionId: connection.id, channelId, resourceId, expiresAt, tokenHash: hashCalendarPushSecret(secret) },
+  });
+  return { channelId, resourceId, expiresAt };
+}
+
+/** Create/renew a provider channel without making watch failure block calendar sync. */
+export async function renewCalendarWatches(now = new Date()) {
+  if (!calendarPushAvailable()) return { checked: 0, renewed: 0, skipped: true as const };
+  await prisma.calendarWatch.deleteMany({ where: { expiresAt: { lte: now } } });
+  const renewalCutoff = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+  const connections = await prisma.calendarConnection.findMany({
+    where: {
+      status: "active",
+      watches: { none: { expiresAt: { gt: renewalCutoff } } },
+    },
+    include: { workspace: { select: { timezone: true } }, watches: { orderBy: { expiresAt: "desc" }, take: 1 } },
+    orderBy: [{ nextSyncAt: "asc" }, { createdAt: "asc" }],
+    take: 50,
+  });
+  let renewed = 0;
+  for (const connection of connections) {
+    const current = connection.watches[0];
+    try {
+      const previous = current;
+      const registered = await registerProviderWatch(connection);
+      if (previous) {
+        try {
+          const accessToken = await refreshAccessToken(connection);
+          await stopProviderWatch(connection, previous, accessToken);
+          await prisma.calendarWatch.deleteMany({ where: { id: previous.id, connectionId: connection.id } });
+        } catch (error) {
+          // The new channel is already live; retain the old row temporarily so
+          // valid overlapping notifications remain accepted and deduplicated.
+          logger.warn({ connectionId: connection.id, error: error instanceof Error ? error.message : "unknown" }, "Old calendar watch could not be stopped during renewal");
+        }
+      }
+      if (registered.expiresAt <= now) throw new AppError("Provider returned an expired watch", 502, { code: "CALENDAR_WATCH_INVALID" });
+      renewed += 1;
+    } catch (error) {
+      logger.warn({ connectionId: connection.id, error: error instanceof Error ? error.message : "unknown" }, "Calendar push watch renewal failed");
+    }
+  }
+  return { checked: connections.length, renewed, skipped: false as const };
+}
+
+async function stopConnectionWatches(connection: Awaited<ReturnType<typeof getOwnedConnection>>) {
+  const watches = await prisma.calendarWatch.findMany({ where: { connectionId: connection.id } });
+  if (watches.length === 0) return;
+  try {
+    const accessToken = await refreshAccessToken(connection);
+    for (const watch of watches) {
+      try {
+        await stopProviderWatch(connection, watch, accessToken);
+      } catch (error) {
+        logger.warn({ connectionId: connection.id, channelId: watch.channelId, error: error instanceof Error ? error.message : "unknown" }, "Calendar provider watch stop failed during disconnect");
+      }
+    }
+  } catch (error) {
+    logger.warn({ connectionId: connection.id, error: error instanceof Error ? error.message : "unknown" }, "Calendar watch could not be authenticated during disconnect; provider subscription will expire");
+  } finally {
+    await prisma.calendarWatch.deleteMany({ where: { connectionId: connection.id } });
+  }
+}
+
+async function markCalendarConnectionDirty(connectionId: string, now = new Date()) {
+  await prisma.$executeRaw`
+    INSERT INTO "CalendarSyncJob" ("id", "connectionId", "dirtyAt", "nextAttemptAt", "revision", "status", "attempts", "createdAt", "updatedAt")
+    VALUES (${randomUUID()}::uuid, ${connectionId}::uuid, ${now}, ${now}, 1, 'pending'::"CalendarSyncJobStatus", 0, ${now}, ${now})
+    ON CONFLICT ("connectionId") DO UPDATE SET
+      "dirtyAt" = EXCLUDED."dirtyAt",
+      "nextAttemptAt" = EXCLUDED."nextAttemptAt",
+      "revision" = "CalendarSyncJob"."revision" + 1,
+      "status" = CASE WHEN "CalendarSyncJob"."status" = 'processing'::"CalendarSyncJobStatus" THEN 'processing'::"CalendarSyncJobStatus" ELSE 'pending'::"CalendarSyncJobStatus" END,
+      "lockedAt" = CASE WHEN "CalendarSyncJob"."status" = 'processing'::"CalendarSyncJobStatus" THEN "CalendarSyncJob"."lockedAt" ELSE NULL END,
+      "attempts" = CASE WHEN "CalendarSyncJob"."status" = 'processing'::"CalendarSyncJobStatus" THEN "CalendarSyncJob"."attempts" ELSE 0 END,
+      "lastError" = NULL,
+      "updatedAt" = EXCLUDED."updatedAt"
+  `;
+}
+
+export async function receiveGoogleCalendarPush(headers: Record<string, string | string[] | undefined>) {
+  if (!calendarPushAvailable()) return false;
+  const notification = googlePushHeaders(headers);
+  if (!notification.channelId || !notification.resourceId || !notification.channelToken) return false;
+  const watch = await prisma.calendarWatch.findUnique({
+    where: { channelId: notification.channelId },
+    include: { connection: { select: { id: true, provider: true, status: true } } },
+  });
+  if (!watch || watch.connection.provider !== "google" || watch.connection.status !== "active"
+    || watch.expiresAt <= new Date() || watch.resourceId !== notification.resourceId
+    || !verifyCalendarPushSecret(watch.tokenHash, notification.channelToken)) return false;
+  await markCalendarConnectionDirty(watch.connectionId);
+  return true;
+}
+
+export async function receiveMicrosoftCalendarPush(body: unknown) {
+  if (!calendarPushAvailable()) return { accepted: 0, notifications: 0 };
+  const notifications = parseMicrosoftNotifications(body);
+  let accepted = 0;
+  for (const notification of notifications) {
+    if (typeof notification.subscriptionId !== "string" || typeof notification.clientState !== "string") continue;
+    const watch = await prisma.calendarWatch.findUnique({
+      where: { channelId: notification.subscriptionId },
+      include: { connection: { select: { id: true, provider: true, status: true } } },
+    });
+    if (!watch || watch.connection.provider !== "microsoft" || watch.connection.status !== "active"
+      || watch.expiresAt <= new Date() || !verifyCalendarPushSecret(watch.tokenHash, notification.clientState)) continue;
+    await markCalendarConnectionDirty(watch.connectionId);
+    accepted += 1;
+  }
+  return { accepted, notifications: notifications.length };
+}
+
+type ClaimedCalendarSyncJob = { id: string; connectionId: string; claimedRevision: number };
+
+async function claimCalendarSyncJob(now = new Date()): Promise<ClaimedCalendarSyncJob | null> {
+  return prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<ClaimedCalendarSyncJob[]>`
+      WITH candidate AS (
+        SELECT "id" FROM "CalendarSyncJob"
+        WHERE ("status" = 'pending'::"CalendarSyncJobStatus" AND "nextAttemptAt" <= ${now})
+          OR ("status" = 'processing'::"CalendarSyncJobStatus" AND "lockedAt" < ${new Date(now.getTime() - 5 * 60_000)})
+        ORDER BY "dirtyAt" ASC, "createdAt" ASC
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+      )
+      UPDATE "CalendarSyncJob" AS job
+      SET "status" = 'processing'::"CalendarSyncJobStatus",
+          "lockedAt" = ${now},
+          "claimedRevision" = job."revision",
+          "attempts" = job."attempts" + 1,
+          "updatedAt" = ${now}
+      FROM candidate
+      WHERE job."id" = candidate."id"
+      RETURNING job."id", job."connectionId", job."claimedRevision"
+    `;
+    return rows[0] ?? null;
+  });
+}
+
+async function finishCalendarSyncJob(job: ClaimedCalendarSyncJob, error?: unknown, now = new Date()) {
+  await prisma.$transaction(async (tx) => {
+    const current = await tx.calendarSyncJob.findUnique({ where: { id: job.id } });
+    if (!current || current.status !== "processing") return;
+    if (!error) {
+      const dirtiedAgain = current.revision > job.claimedRevision;
+      await tx.calendarSyncJob.update({
+        where: { id: job.id },
+        data: {
+          status: dirtiedAgain ? "pending" : "completed",
+          nextAttemptAt: now,
+          lockedAt: null,
+          claimedRevision: null,
+          attempts: dirtiedAgain ? 0 : current.attempts,
+          lastError: null,
+        },
+      });
+      return;
+    }
+    const safeCode = error instanceof AppError ? error.code : "CALENDAR_SYNC_FAILED";
+    const isInactive = safeCode === "CALENDAR_CONNECTION_INACTIVE";
+    const delayMs = Math.min(15 * 60_000, 1000 * 2 ** Math.min(current.attempts, 10));
+    await tx.calendarSyncJob.update({
+      where: { id: job.id },
+      data: {
+        status: isInactive ? "completed" : "pending",
+        nextAttemptAt: isInactive ? now : new Date(now.getTime() + delayMs),
+        lockedAt: null,
+        claimedRevision: null,
+        lastError: safeCode.slice(0, 500),
+      },
+    });
+  });
+}
+
+/** Consume coalesced push dirties quickly; provider work remains outside webhook requests. */
+export async function processCalendarSyncJobs(batchSize = 10, now = new Date()) {
+  let processed = 0;
+  for (let index = 0; index < batchSize; index += 1) {
+    const job = await claimCalendarSyncJob(now);
+    if (!job) break;
+    try {
+      const connection = await prisma.calendarConnection.findUnique({
+        where: { id: job.connectionId },
+        select: { id: true, userId: true, workspaceId: true, status: true },
+      });
+      if (!connection || connection.status !== "active") {
+        await finishCalendarSyncJob(job, new AppError("Calendar connection is no longer active", 409, { code: "CALENDAR_CONNECTION_INACTIVE" }), now);
+        processed += 1;
+        continue;
+      }
+      await syncCalendarConnection(connection.userId, connection.workspaceId, connection.id);
+      await finishCalendarSyncJob(job, undefined, new Date());
+      processed += 1;
+    } catch (error) {
+      await finishCalendarSyncJob(job, error, new Date());
+      logger.warn({ connectionId: job.connectionId, error: error instanceof Error ? error.message : "unknown" }, "Push-triggered calendar sync failed");
+      processed += 1;
+    }
+  }
+  return { processed };
+}
+
 export async function disconnectCalendar(userId: string, workspaceId: string, connectionId: string) {
   const connection = await getOwnedConnection(userId, workspaceId, connectionId);
+  await stopConnectionWatches(connection);
   await prisma.calendarConnection.delete({ where: { id: connection.id } });
   return { id: connection.id, disconnected: true };
 }

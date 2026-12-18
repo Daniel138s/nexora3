@@ -1,7 +1,9 @@
 import { AppError } from "../../common/errors/app-error.js";
+import { lockUserMutation } from "../../common/utils/lock-user.js";
 import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import type { UpdatePreferencesInput, UpdateProfileInput } from "./user.schema.js";
 import { DEFAULT_AVAILABILITY, availabilitySchema, type AvailabilityWindow } from "./availability.js";
+import { enqueueScheduleTrigger } from "../schedule/schedule-trigger.service.js";
 
 type UserRow = {
   id: string;
@@ -52,6 +54,7 @@ export type PreferencesDto = {
   maxDailyWorkMinutes: number;
   bufferMinutes: number;
   autoScheduleNewTasks: boolean;
+  automationLevel: "manual" | "suggest" | "auto_reschedule";
   shareAvailabilityWithWorkspace: boolean;
   availability: AvailabilityWindow[];
 };
@@ -86,6 +89,7 @@ function toPreferencesDto(
     maxDailyWorkMinutes: number;
     bufferMinutes: number;
     autoScheduleNewTasks: boolean;
+    automationLevel: "manual" | "suggest" | "auto_reschedule";
     shareAvailabilityWithWorkspace: boolean;
     availability: unknown;
   },
@@ -100,6 +104,7 @@ function toPreferencesDto(
     maxDailyWorkMinutes: row.maxDailyWorkMinutes,
     bufferMinutes: row.bufferMinutes,
     autoScheduleNewTasks: row.autoScheduleNewTasks,
+    automationLevel: row.automationLevel,
     shareAvailabilityWithWorkspace: row.shareAvailabilityWithWorkspace,
     availability: parsed.success ? parsed.data : DEFAULT_AVAILABILITY,
   };
@@ -123,12 +128,20 @@ export async function updatePreferences(userId: string, input: UpdatePreferences
   if (input.maxDailyWorkMinutes !== undefined) data.maxDailyWorkMinutes = input.maxDailyWorkMinutes;
   if (input.bufferMinutes !== undefined) data.bufferMinutes = input.bufferMinutes;
   if (input.autoScheduleNewTasks !== undefined) data.autoScheduleNewTasks = input.autoScheduleNewTasks;
+  if (input.automationLevel !== undefined) data.automationLevel = input.automationLevel;
   if (input.shareAvailabilityWithWorkspace !== undefined) data.shareAvailabilityWithWorkspace = input.shareAvailabilityWithWorkspace;
   if (input.availability !== undefined) data.availability = input.availability;
 
   const row = await prisma.$transaction(async (tx) => {
+    await lockUserMutation(tx, userId);
     const previous = input.shareAvailabilityWithWorkspace !== undefined
-      ? await tx.userPreference.findUnique({ where: { userId }, select: { shareAvailabilityWithWorkspace: true } })
+      || input.availability !== undefined
+      || input.maxDailyWorkMinutes !== undefined
+      || input.bufferMinutes !== undefined
+      ? await tx.userPreference.findUnique({
+          where: { userId },
+          select: { shareAvailabilityWithWorkspace: true, availability: true, maxDailyWorkMinutes: true, bufferMinutes: true },
+        })
       : null;
     const updated = await tx.userPreference.upsert({
       where: { userId },
@@ -143,6 +156,7 @@ export async function updatePreferences(userId: string, input: UpdatePreferences
         maxDailyWorkMinutes: input.maxDailyWorkMinutes ?? 360,
         bufferMinutes: input.bufferMinutes ?? 10,
         autoScheduleNewTasks: input.autoScheduleNewTasks ?? false,
+        ...(input.automationLevel !== undefined ? { automationLevel: input.automationLevel } : {}),
       },
     });
     // COALESCE updates only fields present in this PATCH and avoids one settings
@@ -165,6 +179,22 @@ export async function updatePreferences(userId: string, input: UpdatePreferences
           metadata: { enabled: input.shareAvailabilityWithWorkspace, previousEnabled: previousSharingEnabled },
         },
       });
+    }
+    const scheduleChangedFields = [
+      input.availability !== undefined && JSON.stringify(input.availability) !== JSON.stringify(previous?.availability ?? DEFAULT_AVAILABILITY) ? "availability" : null,
+      input.maxDailyWorkMinutes !== undefined && input.maxDailyWorkMinutes !== (previous?.maxDailyWorkMinutes ?? 360) ? "maxDailyWorkMinutes" : null,
+      input.bufferMinutes !== undefined && input.bufferMinutes !== (previous?.bufferMinutes ?? 10) ? "bufferMinutes" : null,
+    ].filter((field): field is string => field !== null);
+    if (scheduleChangedFields.length > 0) {
+      const personalWorkspace = await tx.workspace.findFirst({ where: { ownerId: userId, type: "personal" }, select: { id: true } });
+      if (personalWorkspace) {
+        await enqueueScheduleTrigger(tx, {
+          userId,
+          workspaceId: personalWorkspace.id,
+          type: "availability_changed",
+          payload: { changedFields: scheduleChangedFields },
+        });
+      }
     }
     return updated;
   });

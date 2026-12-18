@@ -7,6 +7,7 @@ import {
 
 export const taskStatusSchema = z.enum(["todo", "in_progress", "done", "cancelled"]);
 export const taskPrioritySchema = z.enum(["low", "medium", "high", "urgent"]);
+export const taskDeadlineTypeSchema = z.enum(["hard", "soft"]);
 export const taskDemandLevelSchema = z.enum(["low", "medium", "high"]);
 
 const titleSchema = z
@@ -29,6 +30,7 @@ export const createTaskSchema = z.object({
   priority: taskPrioritySchema.default("medium"),
   startAt: instantSchema.optional(),
   dueAt: instantSchema.optional(),
+  deadlineType: taskDeadlineTypeSchema.default("hard"),
   estimatedMinutes: estimatedMinutesSchema.optional(),
   assigneeId: z.uuid().optional(),
   parentTaskId: z.uuid().optional(),
@@ -56,6 +58,7 @@ export const updateTaskSchema = z
     priority: taskPrioritySchema,
     startAt: instantSchema.nullable(),
     dueAt: instantSchema.nullable(),
+    deadlineType: taskDeadlineTypeSchema,
     estimatedMinutes: estimatedMinutesSchema.nullable(),
     assigneeId: z.uuid().nullable(),
     parentTaskId: z.uuid().nullable(),
