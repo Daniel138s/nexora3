@@ -22,7 +22,7 @@ import { getPendingActionPreview, resolvePendingActionExpiry } from "../action-p
 import { captureExplicitMemory, retrieveRelevantMemories } from "../memory.service.js";
 import { buildMemoryContext, groupMemoryContext, MEMORY_CONTEXT_TYPES } from "../memory-context.js";
 import { explicitFact, personalizedQuery, recallKind } from "../memory-language.js";
-import { projectReference, projectSnapshot, recallAcrossConversations, recallThread } from "../continuity-context.js";
+import { projectReference, projectSnapshot, recallAcrossConversations, recallPreviousConversation, recallThread } from "../continuity-context.js";
 import { buildPersonalSituation } from "../situation-awareness.js";
 import { buildDialogueFrame, normalizeDialogueText } from "../dialogue-intelligence.js";
 import {
@@ -2638,7 +2638,7 @@ async function completeChat(
   const needsSituation = !goalContextRelevant && (shouldLoadSituation(intent, routingContextText) || recall === "episodes" || recall === "behavioral");
   const threadQuery = recall === "first" || recall === "thread";
   const personal = personalizedQuery(latestTurnText);
-  const crossConversationQuery = recall === "thread" || recall === "name" || recall === "decisions" || recall === "episodes" || recall === "behavioral" || recall === "workspace" || personal;
+  const crossConversationQuery = recall === "thread" || recall === "previous_conversation" || recall === "name" || recall === "decisions" || recall === "episodes" || recall === "behavioral" || recall === "workspace" || personal;
   const needsMemories = !goalContextRelevant && !threadQuery && (Boolean(recall) || personal || shouldLoadMemories(intent, routingContextText));
   const reference = projectReference(latestTurnText, messages.slice(0, -1).reverse().find(m => m.role === "user")?.content);
 
@@ -2657,7 +2657,9 @@ async function completeChat(
     usePrefetch ? runPrefetch(userId, prefetchCalls, prefetchBudget.prefetchResultMaxChars, workspaceId) : Promise.resolve([] as PrefetchResult[]),
     threadQuery && workspaceId && turnAnalysis ? recallThread(userId, workspaceId, turnAnalysis.conversationId, latestTurnText, recall === "first") : null,
     crossConversationQuery && workspaceId && turnAnalysis
-      ? recallAcrossConversations(userId, workspaceId, turnAnalysis.conversationId, latestTurnText)
+      ? recall === "previous_conversation"
+        ? recallPreviousConversation(userId, workspaceId, turnAnalysis.conversationId)
+        : recallAcrossConversations(userId, workspaceId, turnAnalysis.conversationId, latestTurnText)
       : Promise.resolve([]),
     reference && workspaceId ? projectSnapshot(userId, workspaceId, reference) : null,
   ]);

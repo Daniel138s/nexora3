@@ -15,6 +15,7 @@ import {
   shouldLoadSituation,
 } from "../../src/modules/ai/chat-context-router.js";
 import type { ChatMessage } from "../../src/modules/ai/chat.service.js";
+import { recallKind } from "../../src/modules/ai/memory-language.js";
 
 function route(messages: ChatMessage[]) {
   return resolveChatContextIntent(messages, buildDialogueFrame(messages));
@@ -31,6 +32,24 @@ describe("chat context routing", () => {
     expect(chatOutputBudget("general_assistance", 1200)).toBe(640);
     expect(chatOutputBudget("general_assistance", 1200, "Explain in detail")).toBe(940);
     expect(chatOutputBudget("workspace_insight", 1200, "خلاصه بگو")).toBe(620);
+  });
+
+  it("routes a standalone colloquial personal-agenda question to live task and calendar reads", () => {
+    const text = "ببین برنامه من چیه";
+    const messages: ChatMessage[] = [{ role: "user", content: text }];
+    const intent = route(messages);
+    expect(intent).toBe("workspace_insight");
+    const names = selectChatToolNames(intent, text);
+    expect(names).toEqual(expect.arrayContaining(["list_my_work_tasks", "get_my_work_calendar"]));
+    expect(requiredToolForChatTurn(intent, text, names, [])).toBe("get_my_work_calendar");
+    const calendarResult = [{ role: "tool" as const, results: [{ callId: "agenda-calendar", name: "get_my_work_calendar", content: JSON.stringify({ items: [] }) }] }];
+    expect(requiredToolForChatTurn(intent, text, names, calendarResult)).toBe("list_my_work_tasks");
+  });
+
+  it("routes a request about the previous chat to prior-conversation recall", () => {
+    for (const text of ["موضوع چت قبلي چي بوده", "موضوع گفتگوی قبلی چی بود؟", "What was the topic of my previous chat?", "What was the last conversation about?"]) {
+      expect(recallKind(text), text).toBe("previous_conversation");
+    }
   });
 
   it("routes a personal agenda request and a terse 'both' follow-up to both tasks and calendar", () => {

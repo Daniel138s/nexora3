@@ -287,9 +287,13 @@ function classifyStandalone(message: ChatMessage): ChatContextIntent {
  * workspace data for unrelated follow-up questions such as "why?".
  */
 export function resolveChatContextIntent(messages: ChatMessage[], frame: DialogueFrame): ChatContextIntent {
+  const latest = messages.at(-1)?.content ?? "";
+  // Explicit personal-agenda questions must still read workspace data when
+  // phrased as a new topic (or with an opener such as «ببین»). The new-topic
+  // guard below is only meant to prevent inheriting unrelated prior context.
+  if (PERSONAL_AGENDA_QUERY_CUE.test(normalizeDialogueText(latest))) return "workspace_insight";
   if (frame.turnKind === "new_topic") return "general_assistance";
 
-  const latest = messages.at(-1)?.content ?? "";
   if (isInstructionalQuestion(latest)) return "general_assistance";
   if (isRecommendationRequest(latest)) return "workspace_insight";
   // Asking for help to rebuild missed work is an advisory recovery plan. Keep
@@ -669,6 +673,15 @@ export function requiredToolForChatTurn(
 ): string | undefined {
   const normalizedText = normalizeDialogueText(text);
   const allowed = new Set(allowedToolNames);
+
+  // Personal agenda questions need live workspace data, not a generic model
+  // response. Force each available read once when deterministic prefetch did
+  // not already cover it; successful prefetched tools are removed from allowed.
+  if (intent === "workspace_insight" && PERSONAL_AGENDA_QUERY_CUE.test(normalizedText)) {
+    for (const name of ["get_my_work_calendar", "list_my_work_tasks"] as const) {
+      if (allowed.has(name) && !toolResult(conversation, name)) return name;
+    }
+  }
 
   if (intent === "workspace_insight" && isRecommendationRequest(normalizedText) && allowed.has("get_my_work_next_actions")) {
     const priorRecommendation = toolResult(conversation, "get_my_work_next_actions");

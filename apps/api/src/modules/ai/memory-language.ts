@@ -28,6 +28,7 @@ export function explicitFact(message: string): string | null {
 
 export function recallKind(input: string) {
   const text = normalizeDialogueText(input).replace(/[؟?!.,،]+$/u, "").trim();
+  if (/(?:\bwhat was (?:the )?(?:topic|subject) of (?:my )?(?:previous|last|prior) (?:chat|conversation)\b|\bwhat was (?:the )?(?:previous|last|prior) (?:chat|conversation) about\b|\bwhat did we talk about last time\b|(?:موضوع|عنوان).{0,12}(?:چت|گفتگو|گفت و گو|مکالمه).{0,12}(?:قبلی|پیشین|قبل).{0,12}(?:چی|چه)(?:\s*بوده|\s*بود)?|(?:چت|گفتگو|گفت و گو|مکالمه).{0,12}(?:قبلی|پیشین|قبل).{0,20}(?:موضوع|راجع به چی|درباره چی).{0,10}(?:بود|بوده))/u.test(text)) return "previous_conversation";
   if (/^(?:اول (?:این )?(?:چت|گفتگو|گفت و گو) چی گفتم|اولین پیامم چی بود|what was my first message|what did i say first)$/u.test(text)) return "first";
   if (/^(?:what did we decide|what was our decision|why did we decide|درباره چی تصمیم گرفتیم|تصمیممون چی بود|چرا تصمیم گرفتیم|دلیل تصمیممون چی بود)$/u.test(text)) return "decisions";
   if (/^(?:what happened (?:yesterday|last week|recently)|what did i do (?:yesterday|last week)|دیروز چه اتفاقی افتاد|هفته پیش چه اتفاقی افتاد|دیروز چه کار کردم|هفته پیش چه کار کردم)$/u.test(text)) return "episodes";
