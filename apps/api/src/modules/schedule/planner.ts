@@ -82,6 +82,8 @@ export type PlannerInput = {
   busy: BusyInterval[];
   /** Includes today plus this many following local calendar days. */
   horizonDays?: number;
+  /** Earliest instant at which newly proposed work may start. */
+  earliestStartAt?: Date;
   defaultTaskMinutes?: number;
   maxBlockMinutes?: number;
   minChunkMinutes?: number;
@@ -238,7 +240,10 @@ export function planSchedule(input: PlannerInput): PlannerResult {
     ],
   );
   const committedByDay = countBusyMinutesByDay(days, intervals);
-  const earliest = ceilToMinutes(nowMs, 5);
+  const requestedEarliest = input.earliestStartAt && Number.isFinite(input.earliestStartAt.getTime())
+    ? input.earliestStartAt.getTime()
+    : nowMs;
+  const earliest = ceilToMinutes(Math.max(nowMs, requestedEarliest), 5);
   const bufferedBusyIntervals = intervals.map((interval) => ({
     start: interval.start - bufferMinutes * MINUTE,
     end: interval.end + bufferMinutes * MINUTE,

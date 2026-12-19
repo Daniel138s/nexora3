@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { AppError } from "../../common/errors/app-error.js";
 import { lockUserMutation } from "../../common/utils/lock-user.js";
-import { localDate, plannerHorizonOffsetForCalendarDayCount, planningHorizonEnd, zonedTimeToUtc } from "../../common/utils/time.js";
+import { addDays, localDate, plannerHorizonOffsetForCalendarDayCount, planningHorizonEnd, zonedTimeToUtc } from "../../common/utils/time.js";
 import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import { availabilitySchema, DEFAULT_AVAILABILITY, type AvailabilityWindow } from "../users/availability.js";
 import { buildAdaptiveProfile, applyDurationCalibration, type AdaptiveProfile } from "../adaptive/adaptive-learning.js";
@@ -485,6 +485,9 @@ function buildPlannerInput(
   now: Date,
   options: { allowPastDueForRecovery?: boolean; reviewBufferMinutes?: number } = {},
 ): PlannerInput {
+  const earliestLocalDate = input.startAfterDays === undefined
+    ? null
+    : addDays(localDate(now, snapshot.timezone), input.startAfterDays);
   return {
     // Interactive proposals reserve a short review window. Opt-in automatic
     // scheduling passes zero because the user has already granted standing consent.
@@ -510,7 +513,16 @@ function buildPlannerInput(
     })),
     busy: snapshot.busy,
     horizonDays: input.horizonDays,
-    maxDailyMinutes: snapshot.maxDailyWorkMinutes,
+    ...(earliestLocalDate ? {
+      earliestStartAt: zonedTimeToUtc({
+        year: earliestLocalDate.year,
+        month: earliestLocalDate.month,
+        day: earliestLocalDate.day,
+        hour: 0,
+        minute: 0,
+      }, snapshot.timezone),
+    } : {}),
+    maxDailyMinutes: Math.min(snapshot.maxDailyWorkMinutes, input.dailyCapacityMinutes ?? snapshot.maxDailyWorkMinutes),
     bufferMinutes: snapshot.bufferMinutes,
     focusWindows: snapshot.adaptiveProfile.focusWindows,
   };

@@ -100,6 +100,8 @@ const nextActionsArgs = z.object({
 const proposeScheduleArgs = z.object({
   horizonDays: z.number().int().min(1).max(30).optional(),
   taskIds: z.array(z.uuid()).min(1).max(100).optional(),
+  startAfterDays: z.number().int().min(0).max(30).optional(),
+  dailyCapacityMinutes: z.number().int().min(1).max(1440).optional(),
 }).strict();
 const proposeRescheduleArgs = z.object({
   horizonDays: z.number().int().min(1).max(30).optional(),
@@ -870,14 +872,17 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "propose_schedule",
-    description: "Planning operation (does not write calendar blocks): generate one unified My Work schedule across the user's personal workspace and every team workspace where they have a schedulable assigned task. It considers all existing calendar commitments and personal capacity, not only the currently selected workspace. If the user names one or more specific tasks, pass their exact IDs in taskIds; omit taskIds only when planning the whole workload. Returns a persisted proposalId (expires in 30 minutes), scenario comparison and exact proposed blocks. It does not create recovery blocks or change task ownership/status. To apply a scenario, call commit_schedule with proposalId and scenarioId; user approval is still required.",
+    description: "Planning operation (does not write calendar blocks): generate one unified My Work schedule across the user's personal workspace and every team workspace where they have a schedulable assigned task. It considers all existing calendar commitments and personal capacity, not only the currently selected workspace. If the user names one or more specific tasks, pass their exact IDs in taskIds; omit taskIds only when planning the whole workload. When the user explicitly gives a start date, preserve it via startAfterDays (the chat server fills explicit relative dates such as tomorrow); never infer a start date. Preserve any user-stated goal-specific daily capacity via dailyCapacityMinutes, subject to the user's saved hard cap. Returns a persisted proposalId (expires in 30 minutes), scenario comparison and exact proposed blocks. It does not create recovery blocks or change task ownership/status. To apply a scenario, call commit_schedule with proposalId and scenarioId; user approval is still required.",
     mode: "read",
     schema: proposeScheduleArgs,
     summarize: () => "Generate a unified personal and team work schedule",
     execute: async (userId, args) => {
+      const startAfterDays = args.startAfterDays ?? 0;
       const result = await proposeMyWorkSchedule(userId, {
-        horizonDays: args.horizonDays ?? 14,
+        horizonDays: args.horizonDays ?? Math.min(30, 14 + startAfterDays),
         ...(args.taskIds ? { taskIds: args.taskIds } : {}),
+        ...(args.startAfterDays !== undefined ? { startAfterDays: args.startAfterDays } : {}),
+        ...(args.dailyCapacityMinutes !== undefined ? { dailyCapacityMinutes: args.dailyCapacityMinutes } : {}),
       });
       const recommended = result.proposal.scenarios.find((scenario) => scenario.id === result.proposal.recommendedScenarioId);
       return {

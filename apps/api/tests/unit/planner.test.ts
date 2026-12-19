@@ -19,6 +19,25 @@ const task = (id: string, over: Partial<PlannerTask> = {}): PlannerTask => ({
 const iso = (d: Date) => d.toISOString();
 
 describe("planSchedule", () => {
+  it("does not place work before an explicitly requested local start date", () => {
+    const result = planSchedule({
+      now: NOW,
+      timezone: TZ,
+      availability: [
+        { weekday: 1, start: "09:00", end: "12:00" },
+        { weekday: 2, start: "09:00", end: "12:00" },
+      ],
+      tasks: [task("tomorrow-task")],
+      busy: [],
+      horizonDays: 1,
+      earliestStartAt: new Date("2026-11-02T20:30:00.000Z"),
+      bufferMinutes: 0,
+    });
+
+    expect(result.blocks).toHaveLength(1);
+    expect(result.blocks[0]?.startsAt.toISOString()).toBe("2026-11-03T05:30:00.000Z");
+  });
+
   it("treats adjacent busy and available intervals as half-open", () => {
     const result = planSchedule({
       now: NOW,

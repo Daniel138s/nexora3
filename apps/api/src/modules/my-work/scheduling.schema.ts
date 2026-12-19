@@ -8,6 +8,10 @@ export const rescheduleReasonSchema = z.enum(["too_busy", "unexpected_work", "lo
 const scheduleInputShape = {
   horizonDays: z.number().int().min(1).max(30).default(14),
   taskIds: z.array(z.uuid()).min(1).max(100).optional(),
+  /** Explicit user-requested lower bound, in local calendar days from today. */
+  startAfterDays: z.number().int().min(0).max(30).optional(),
+  /** A per-request capacity ceiling, never allowed to exceed saved preferences. */
+  dailyCapacityMinutes: z.number().int().min(1).max(1440).optional(),
 };
 
 export const myWorkNextActionsQuerySchema = z.object({

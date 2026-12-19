@@ -13,6 +13,7 @@ import { env } from "../../../config/env.js";
 import type { ProviderMessage } from "../provider.js";
 import { captureTaskVersionForAction, getTool, toolDefinitions } from "../ai.tools.js";
 import { isRetryingPendingTurn, selectAdaptiveModelHistory, trimConversation } from "../conversation.js";
+import { extractScheduleStartAfterDays } from "./schedule-start-window.js";
 import { buildWorkspaceSummary } from "../workspace-context.js";
 import { inferCalendarMutationTargetDate } from "../calendar-mutation.js";
 import { applyCalendarDayPartClarification, containsTimeRange, detectCalendarMutationKind, extractCalendarBlockTitle, extractTaskTitle, isExplicitCalendarRequest, isTaskCreationCommand, parseCalendarWindow, parseDateOnlyDueAt } from "../chat-action-planner.js";
@@ -3488,9 +3489,20 @@ async function runToolCall(
       },
     };
   }
-  if (effectiveCall.name === "propose_schedule" && activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0) {
+  if (effectiveCall.name === "propose_schedule") {
     const raw = isRecord(effectiveCall.input) ? effectiveCall.input : {};
-    effectiveCall = { ...effectiveCall, input: { ...raw, taskIds: activeGoal.associatedTasks } };
+    const requestedStartAfterDays = extractScheduleStartAfterDays(lastUserText, now, timezone);
+    effectiveCall = {
+      ...effectiveCall,
+      input: {
+        ...raw,
+        ...(activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0
+          ? { taskIds: activeGoal.associatedTasks } : {}),
+        ...(requestedStartAfterDays !== null ? { startAfterDays: requestedStartAfterDays } : {}),
+        ...(activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0 && activeGoal.availableDailyMinutes
+          ? { dailyCapacityMinutes: activeGoal.availableDailyMinutes } : {}),
+      },
+    };
   }
   if (effectiveCall.name === "commit_schedule" && activeGoal?.planStatus === "applied") {
     const proposalResult = [...conversation].reverse().flatMap((message) => message.role === "tool" ? message.results : [])

@@ -5,6 +5,7 @@ import { getTool } from "../../src/modules/ai/ai.tools.js";
 import { buildPersonalSituation } from "../../src/modules/ai/situation-awareness.js";
 import { getPendingActionPreview, resolvePendingActionExpiry } from "../../src/modules/ai/action-preview.service.js";
 import { expireStaleSchedulePlanProposals } from "../../src/modules/my-work/scheduling.service.js";
+import { addDays, localDate } from "../../src/common/utils/time.js";
 import { processWorkspaceEventBatch } from "../../src/modules/workflows/workflow.worker.js";
 import { processScheduleReplanBatch } from "../../src/modules/schedule/schedule-replan.service.js";
 import { API, app, bearer, signUp, useCleanDatabase } from "../helpers.js";
@@ -12,6 +13,8 @@ import { API, app, bearer, signUp, useCleanDatabase } from "../helpers.js";
 useCleanDatabase();
 
 const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: "00:00", end: "23:59" }));
+const localIsoDate = (date: { year: number; month: number; day: number }) =>
+  `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
 
 async function setup() {
   const me = await signUp();
@@ -123,6 +126,34 @@ describe("unified My Work scheduling", () => {
     expect(duplicateCommit.status).toBe(201);
     expect(duplicateCommit.body.data.blocks).toHaveLength(commit.body.data.blocks.length);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id } })).toBe(created.length);
+  });
+
+  it("keeps an approved schedule proposal on or after the user's explicit start day", async () => {
+    const user = await setup();
+    const task = await createTask(user.token, "Learning plan task", user.personalWorkspaceId);
+    const timezone = (await prisma.user.findUniqueOrThrow({ where: { id: user.user.id }, select: { timezone: true } })).timezone;
+    const tomorrow = localIsoDate(addDays(localDate(new Date(), timezone), 1));
+
+    const proposalResponse = await request(app)
+      .post(`${API}/my-work/plans/propose`)
+      .set(bearer(user.token))
+      .send({ horizonDays: 3, taskIds: [task.id], startAfterDays: 1 });
+    expect(proposalResponse.status).toBe(200);
+    const proposal = proposalResponse.body.data;
+    const balanced = proposal.proposal.scenarios.find((scenario: { id: string }) => scenario.id === "balanced");
+    expect(balanced.proposal.blocks).toHaveLength(1);
+    expect(balanced.proposal.blocks.every((block: { startsAt: string }) =>
+      localIsoDate(localDate(new Date(block.startsAt), timezone)) >= tomorrow)).toBe(true);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, taskId: task.id } })).toBe(0);
+
+    const commit = await request(app)
+      .post(`${API}/my-work/plans/${proposal.id}/commit`)
+      .set(bearer(user.token))
+      .send({ scenarioId: "balanced" });
+    expect(commit.status).toBe(201);
+    const created = await prisma.scheduleBlock.findMany({ where: { userId: user.user.id, taskId: task.id } });
+    expect(created).toHaveLength(1);
+    expect(localIsoDate(localDate(created[0]!.startsAt, timezone)) >= tomorrow).toBe(true);
   });
 
   it("exposes task-level estimate evidence from the user's tracked completion history", async () => {

@@ -37,6 +37,8 @@ class ScriptedProvider implements AiProvider {
 }
 
 const planRequest = (deadline = futureDate(60)) => ({ goal: "Prepare for a technical internship", deadline });
+const localIsoDate = (date: { year: number; month: number; day: number }) =>
+  `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
 
 async function createDraft(token: string, deadline = futureDate(60)) {
   const res = await request(app).post(`${API}/ai/goals/plan`).set(bearer(token)).send(planRequest(deadline));
@@ -82,6 +84,43 @@ describe("goal planning flow", () => {
 
     const goal = await request(app).get(`${API}/goals/${applied.body.data.goalId}`).set(bearer(token));
     expect(goal.body.data.progress.tasksTotal).toBe(9);
+  });
+
+  it("carries an approved goal plan through task creation and an explicitly future-dated calendar proposal", async () => {
+    const { token, user } = await signUp();
+    const draft = await createDraft(token);
+    const applied = await request(app).post(`${API}/ai/drafts/${draft.id}/apply`).set(bearer(token)).expect(200);
+    const goalId = applied.body.data.goalId as string;
+    const tasks = await prisma.task.findMany({ where: { goalId }, select: { id: true } });
+    expect(tasks.length).toBeGreaterThan(0);
+
+    await request(app).patch(`${API}/users/me/preferences`).set(bearer(token)).send({
+      availability: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: "09:00", end: "17:00" })),
+      maxDailyWorkMinutes: 600,
+      bufferMinutes: 0,
+    }).expect(200);
+    const timezone = (await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { timezone: true } })).timezone;
+    const tomorrow = localIsoDate(addDays(localDate(new Date(), timezone), 1));
+
+    const proposalResponse = await request(app).post(`${API}/my-work/plans/propose`).set(bearer(token)).send({
+      horizonDays: 14,
+      taskIds: tasks.map((task) => task.id),
+      startAfterDays: 1,
+      dailyCapacityMinutes: 120,
+    }).expect(200);
+    const proposal = proposalResponse.body.data;
+    const balanced = proposal.proposal.scenarios.find((scenario: { id: string }) => scenario.id === "balanced");
+    expect(balanced.proposal.blocks.length).toBeGreaterThan(0);
+    expect(balanced.proposal.days.every((day: { scheduledMinutes: number }) => day.scheduledMinutes <= 120)).toBe(true);
+    expect(balanced.proposal.blocks.every((block: { taskId: string; startsAt: string }) =>
+      tasks.some((task) => task.id === block.taskId)
+      && localIsoDate(localDate(new Date(block.startsAt), timezone)) >= tomorrow)).toBe(true);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id, taskId: { in: tasks.map((task) => task.id) } } })).toBe(0);
+
+    const committed = await request(app).post(`${API}/my-work/plans/${proposal.id}/commit`).set(bearer(token)).send({ scenarioId: "balanced" }).expect(201);
+    expect(committed.body.data.blocks.length).toBe(balanced.proposal.blocks.length);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id, taskId: { in: tasks.map((task) => task.id) }, status: "planned" } }))
+      .toBe(balanced.proposal.blocks.length);
   });
 
   it("creates AI-generated OKRs and tasks inside the selected team workspace", async () => {
