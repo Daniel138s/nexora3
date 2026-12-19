@@ -123,6 +123,25 @@ describe("goal planning flow", () => {
       .toBe(balanced.proposal.blocks.length);
   });
 
+  it("returns the authenticated user's weekly availability with calendar data for delegated slot selection", async () => {
+    const { token, user } = await signUp();
+    const availability = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: "07:00", end: "12:00" }));
+    await request(app).patch(`${API}/users/me/preferences`).set(bearer(token)).send({
+      availability,
+      maxDailyWorkMinutes: 180,
+    }).expect(200);
+
+    const calendarTool = getTool("get_my_work_calendar");
+    expect(calendarTool).toBeDefined();
+    const result = await calendarTool!.execute(user.id, {
+      from: new Date(),
+      to: new Date(Date.now() + 7 * 24 * 60 * 60_000),
+    }) as { timezone: string; weeklyAvailability: unknown[]; maxDailyWorkMinutes: number };
+    expect(result.weeklyAvailability).toEqual(availability);
+    expect(result.maxDailyWorkMinutes).toBe(180);
+    expect(result.timezone).toBe(user.timezone);
+  });
+
   it("creates AI-generated OKRs and tasks inside the selected team workspace", async () => {
     const { token, user } = await signUp();
     const workspace = await request(app).post(`${API}/workspaces`).set(bearer(token)).send({ name: "AI OKR Workspace" });

@@ -83,6 +83,7 @@ import {
   shouldLoadMemories,
   shouldLoadSituation,
   blocksDraftAuthorization,
+  isFlexibleCalendarPlacementRequest,
 } from "../chat-context-router.js";
 
 const MAX_TOOL_ROUNDS = 5;
@@ -282,7 +283,7 @@ function hasLegacyConflictingNoonClarification(messages: ChatMessage[], pendingT
 
 function assistantAskedForCalendarTime(messages: ChatMessage[]): boolean {
   const value = normalizeDialogueText(lastAssistantMessage(messages));
-  return /(?:چه روز و چه ساعتی|چه روزی.{0,20}چه ساعتی|چه زمانی.{0,20}تقویم|چه ساعتی.{0,20}تقویم|کدام\s*(?:زمان|ساعت)|چه\s*(?:زمان|ساعت)\s*(?:جدیدی|جدید)|what date and time|what day and time|which time|what time should|بازه.{0,35}(?:صبح|بعدازظهر|عصر|شب).{0,30}(?:مشخص|روشن)|(?:AM\s*\/\s*PM|صبح\s*\/\s*شب))/iu.test(value);
+  return /(?:چه روز و چه ساعتی|چه روزی.{0,20}چه ساعتی|چه زمانی.{0,35}(?:تقویم|آزاد|بذار|بزار)|چه ساعتی.{0,20}تقویم|کدام\s*(?:زمان|ساعت)|چه\s*(?:زمان|ساعت)\s*(?:جدیدی|جدید)|ساعت\s*(?:شروع|پایان|مشخص).{0,30}(?:بگو|مشخص کن)|چه مدت|مدت هر نوبت|یک ساعت.{0,20}موافقی|what date and time|what day and time|which time|what time should|how long|what duration|broad duration.{0,20}okay|بازه.{0,35}(?:صبح|بعدازظهر|عصر|شب).{0,30}(?:مشخص|روشن)|(?:AM\s*\/\s*PM|صبح\s*\/\s*شب))/iu.test(value);
 }
 
 function assistantAskedForFinalApproval(messages: ChatMessage[]): boolean {
@@ -1207,6 +1208,9 @@ async function completeChat(
   let activeGoalForTurn: PersistedGoalContext | undefined = goalResolution.goal ?? undefined;
   const previousUserTurns = boundedHistory.filter((message) => message.role === "user").slice(0, -1);
   const goalExecutionRequest = isGoalExecutionRequest(latestTurnText)
+    || (activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0
+      && (referencesActiveGoal(latestTurnText) || isFlexibleCalendarPlacementRequest(latestTurnText)
+        || (assistantAskedForCalendarTime(boundedHistory) && previousUserTurns.some((message) => isGoalExecutionRequest(message.content)))))
     || (referencesActiveGoal(latestTurnText) && previousUserTurns.some((message) => isGoalExecutionRequest(message.content)));
   const goalPlanNeedsRefresh = Boolean(activeGoalForTurn
     && (activeGoalForTurn.planStatus === "not_generated" || activeGoalForTurn.planStatus === "stale"));
@@ -1458,9 +1462,15 @@ async function completeChat(
   } else if (goalContextRelevant) selectedNames = [];
   // A one-off, explicitly requested calendar block must not be swallowed by
   // an unrelated active learning-goal context or routed as plan execution.
-  const standaloneCalendarRequest = isExplicitCalendarRequest(latestTurnText)
+  const calendarTimeAnswer = assistantAskedForCalendarTime(boundedHistory)
+    && (isDayPartClarification(latestTurnText)
+      || /(?:morning|afternoon|evening|night|صبح|بامداد|ظهر|عصر|شب|\b\d{1,2}(?::\d{2})?\b|\b\d+\s*(?:hours?|hrs?)\b|\d+\s*ساعت|خودت.{0,20}(?:انتخاب|تنظیم|بذار|بزار))/iu.test(latestTurnText)
+      || isAffirmativeReply(latestTurnText));
+  const flexibleCalendarRequest = isFlexibleCalendarPlacementRequest(routingContextText) || calendarTimeAnswer;
+  const standaloneCalendarRequest = (isExplicitCalendarRequest(latestTurnText) || flexibleCalendarRequest)
     && !isTaskCreationCommand(latestTurnText)
-    && !isGoalExecutionRequest(latestTurnText);
+    && !goalExecutionRequest
+    && activeGoalForTurn?.planStatus !== "draft";
   if (standaloneCalendarRequest) {
     intent = "workspace_change";
     semanticIntent = {
@@ -1478,7 +1488,7 @@ async function completeChat(
     };
     modelBlocksUnconfirmedWrite = false;
     trustedConversationUnderstanding = null;
-    selectedNames = ["commit_schedule"];
+    selectedNames = ["get_my_work_calendar", "commit_schedule"];
   }
   if (isCompletedTaskReadFollowUp) {
     logger.info({

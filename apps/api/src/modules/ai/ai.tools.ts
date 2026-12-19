@@ -14,6 +14,7 @@ import { taskDeadlineTypeSchema, taskPrioritySchema, taskStatusSchema } from "..
 import { getGoal } from "../goals/goal.service.js";
 import { getDashboard } from "../dashboard/dashboard.service.js";
 import { listMembers } from "../workspaces/workspace.service.js";
+import { getPreferences } from "../users/user.service.js";
 import { getPersonalWorkspaceId, getWorkspaceAccess } from "../workspaces/workspace-access.js";
 import { createGoalPlanDraft } from "./draft.service.js";
 import { createDocument, getDocument, listDocuments, updateDocument } from "../documents/document.service.js";
@@ -727,11 +728,23 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "get_my_work_calendar",
-    description: "Read the authenticated user's calendar across ALL personal and team workspaces, including every schedule block owned by the user and events from all active external calendar connections. Use this before proposing exact times for personal tasks or cross-workspace work; it prevents conflicts hidden in another workspace.",
+    description: "Read the authenticated user's calendar across ALL personal and team workspaces, including every schedule block owned by the user, events from all active external calendar connections, the user's weekly availability, daily work-capacity limit and timezone. Use this before proposing flexible times for study or personal blocks and before scheduling personal tasks; choose only a slot inside availability and outside all busy events.",
     mode: "read",
     schema: calendarArgs,
     summarize: () => "Check my work calendar across workspaces",
-    execute: async (userId, args) => listMyWorkCalendar(userId, { from: args.from, to: args.to, ...(args.limit === undefined ? {} : { limit: args.limit }) }),
+    execute: async (userId, args) => {
+      const [calendar, preferences, user] = await Promise.all([
+        listMyWorkCalendar(userId, { from: args.from, to: args.to, ...(args.limit === undefined ? {} : { limit: args.limit }) }),
+        getPreferences(userId),
+        prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } }),
+      ]);
+      return {
+        ...calendar,
+        timezone: user.timezone,
+        weeklyAvailability: preferences.availability,
+        maxDailyWorkMinutes: preferences.maxDailyWorkMinutes,
+      };
+    },
   }),
   defineTool({
     name: "get_focus_insights",

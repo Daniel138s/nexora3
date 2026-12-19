@@ -434,6 +434,36 @@ describe("chat context routing", () => {
     expect(selectChatToolNames("workspace_change", context)).toContain("commit_schedule");
   });
 
+  it("checks the My Work calendar when the user delegates a flexible time choice", () => {
+    for (const text of [
+      "از فردا شروع می‌کنم اما زمانش رو ببین کی آزاده بزار",
+      "خودت کی خوبه بزارش",
+      "Find a free slot and put it on my calendar",
+    ]) {
+      const intent = route([{ role: "user", content: text }]);
+      expect(intent, text).toBe("workspace_change");
+      const tools = selectChatToolNames(intent, text);
+      expect(tools, text).toEqual(expect.arrayContaining(["get_my_work_calendar", "commit_schedule"]));
+      expect(requiredToolForChatTurn(intent, text, tools, [])).toBe("get_my_work_calendar");
+    }
+
+    const conversation: ChatMessage[] = [
+      { role: "user", content: "برای یادگیری زبان از فردا یک برنامه برام بچین." },
+      { role: "assistant", content: "برنامهٔ یادگیری آماده است؛ می‌خواهی در تقویمت هم ثبتش کنم؟" },
+      { role: "user", content: "بله، صبح‌ها ترجیح می‌دم." },
+      { role: "assistant", content: "ساعت ۸ مناسب است؟" },
+      { role: "user", content: "بله، و روزی یک ساعت." },
+      { role: "assistant", content: "مدت یک ساعت در روز تأیید شد؛ زمان خالی را از تقویمت بررسی می‌کنم." },
+      { role: "user", content: "از فردا شروع کن، زمانش رو ببین کی آزاده بگذار." },
+    ];
+    const intent = route(conversation);
+    const finalText = conversation.at(-1)!.content;
+    expect(intent).toBe("workspace_change");
+    const tools = selectChatToolNames(intent, finalText);
+    expect(tools).toEqual(expect.arrayContaining(["get_my_work_calendar", "commit_schedule"]));
+    expect(requiredToolForChatTurn(intent, finalText, tools, [])).toBe("get_my_work_calendar");
+  });
+
   it("routes Persian overdue and count questions to the right read path", () => {
     const overdue = "کارهای عقب‌افتاده من کدام‌اند؟";
     expect(route([{ role: "user", content: overdue }])).toBe("workspace_insight");
