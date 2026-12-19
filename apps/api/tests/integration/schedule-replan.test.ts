@@ -10,7 +10,7 @@ const fullAvailability = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, star
 
 describe("schedule replan trigger pipeline", () => {
   it("auto_schedule places a new personal task and persists an auditable, undoable changeset", async () => {
-    const { user } = await signUp({ timezone: "UTC" });
+    const { user, token } = await signUp({ timezone: "UTC" });
     const workspace = await prisma.workspace.findFirstOrThrow({ where: { ownerId: user.id, type: "personal" } });
     await prisma.userPreference.update({
       where: { userId: user.id },
@@ -33,7 +33,7 @@ describe("schedule replan trigger pipeline", () => {
     expect(notification.data).toMatchObject({ scheduleChangeSetId: change.id, undoAvailable: true, action: { type: "undo_schedule_change", changeSetId: change.id } });
     const response = await request(app)
       .post(`${API}/schedule/changesets/${change.id}/revert`)
-      .set(bearer(user.token))
+      .set(bearer(token))
       .set("x-workspace-id", workspace.id)
       .send({})
       .expect(200);

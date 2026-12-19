@@ -1,0 +1,24 @@
+{
+  "diagnostic": "gapgpt-openai-compatible-embeddings",
+  "status": "not_run",
+  "provider": "gapgpt",
+  "baseUrl": "https://api.gapgpt.app/v1",
+  "apiKeyConfigured": false,
+  "configuredEmbeddingModel": null,
+  "timeoutMs": 15000,
+  "embeddings": {
+    "routeOptionsProbe": "not_run",
+    "modelProbe": "not_run",
+    "dimensions": null,
+    "latencyMs": null,
+    "usage": null,
+    "advertisedMaxInputTokens": null,
+    "advertisedPricePerMillionUsd": null
+  },
+  "multilingualProbe": {
+    "status": "not_run",
+    "note": "A small synthetic pair can confirm endpoint behavior, but cannot establish Persian retrieval quality. That requires the versioned held-out benchmark and must not be inferred from model names."
+  },
+  "privacy": "No user memory or other user data is sent. Any embedding request uses only fixed synthetic diagnostic phrases.",
+  "reason": "اجرا نشد: GAPGPT_API_KEY پیکربندی نشده است؛ هیچ درخواست شبکه‌ای ارسال نشد و دربارهٔ endpoint، مدل، ابعاد، هزینه یا کیفیت حدسی زده نمی‌شود."
+}

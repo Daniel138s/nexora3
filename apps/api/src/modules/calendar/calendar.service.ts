@@ -623,8 +623,8 @@ export async function syncCalendarConnection(
         data: {
           ...(freshConnection.provider === "google" ? { googleSyncToken: batch.cursor } : {
             microsoftDeltaLink: batch.cursor,
-            microsoftDeltaWindowStart: microsoftWindowStart,
-            microsoftDeltaWindowEnd: microsoftWindowEnd,
+            ...(microsoftWindowStart ? { microsoftDeltaWindowStart: microsoftWindowStart } : {}),
+            ...(microsoftWindowEnd ? { microsoftDeltaWindowEnd: microsoftWindowEnd } : {}),
           }),
           ...(fullSync ? { lastFullSyncAt: syncedAt } : {}),
           lastSyncedAt: syncedAt,

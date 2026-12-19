@@ -270,7 +270,7 @@ export const aiConversationQualityCases: ConversationBenchmarkCase[] = [
     messages: [{ role: "user", content: "وضعیت هدف یادگیری زبانم چطوره و چه ریسکی داره؟" }],
     expectedIntent: "workspace_insight",
     expectedAllowedTools: ["list_goals", "goal_intelligence"],
-    forbiddenAllowedTools: ["propose_goal_plan", "commit_schedule", "update_goal"],
+    forbiddenAllowedTools: ["propose_goal_plan", "commit_schedule", "update_task"],
     steps: [
       {
         tool: "list_goals",

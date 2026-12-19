@@ -42,7 +42,7 @@ const QUERY_TOOLS = new Set([
   "search_workspace", "get_team_analytics", "search_documents", "list_workspace_members",
   "get_my_work_next_actions", "list_my_work_tasks", "list_tasks", "list_goals", "list_projects",
   "get_project_timeline", "list_routines", "get_calendar", "get_my_work_calendar", "get_focus_insights",
-  "goal_intelligence", "get_progress",
+  "goal_intelligence", "get_progress", "get_recent_auto_changes",
 ]);
 const EFFECTS_BY_TOOL: Readonly<Record<string, readonly ToolEffect[]>> = {
   propose_goal_plan: ["query", "draft_persistence"],

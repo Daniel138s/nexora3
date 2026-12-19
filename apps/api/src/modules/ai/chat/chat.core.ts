@@ -2519,7 +2519,7 @@ async function completeChat(
       timezone: user.timezone,
       locale: chatLocale,
       referencesPreviousContext: dialogueFrame.referencesPreviousContext,
-      signal,
+      ...(signal ? { signal } : {}),
     });
     return { ...result, semanticIntent };
   }

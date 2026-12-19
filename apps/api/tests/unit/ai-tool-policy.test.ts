@@ -11,6 +11,15 @@ describe("AI tool effect policy", () => {
     });
   });
 
+  it("classifies recent automatic schedule changes as a read-only query", () => {
+    expect(createToolPolicy({ name: "get_recent_auto_changes", mode: "read" })).toEqual({
+      dispatch: "query",
+      effects: ["query"],
+      prefetch: true,
+      approval: "none",
+    });
+  });
+
   it("marks persisted proposal drafts for review and excludes them from Prefetch", () => {
     for (const name of ["propose_goal_plan", "propose_schedule", "propose_reschedule"]) {
       const policy = createToolPolicy({ name, mode: "read" });

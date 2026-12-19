@@ -1,0 +1,59 @@
+{
+  "benchmark": "nexora-bilingual-ai-stress-v1",
+  "mode": "offline_provider_independent",
+  "intendedScenarios": 500,
+  "actualScenarios": 500,
+  "summary": {
+    "total": 500,
+    "passed": 500,
+    "failed": 0,
+    "byLocale": {
+      "fa": {
+        "total": 250,
+        "passed": 250,
+        "failed": 0
+      },
+      "en": {
+        "total": 250,
+        "passed": 250,
+        "failed": 0
+      }
+    },
+    "byGroup": {
+      "capture": {
+        "total": 100,
+        "passed": 100,
+        "failed": 0
+      },
+      "recall": {
+        "total": 100,
+        "passed": 100,
+        "failed": 0
+      },
+      "routing": {
+        "total": 100,
+        "passed": 100,
+        "failed": 0
+      },
+      "task_parse": {
+        "total": 100,
+        "passed": 100,
+        "failed": 0
+      },
+      "continuity": {
+        "total": 100,
+        "passed": 100,
+        "failed": 0
+      }
+    },
+    "failures": []
+  },
+  "providerCalls": 0,
+  "databaseWrites": 0,
+  "notice": "Exercises production memory capture/retrieval, routing, task-title/action parsing, and dialogue continuity. It does not generate provider prose; run the capped live conversation benchmark separately to inspect model responses.",
+  "baselineMetadata": {
+    "gitRevision": "74155678533707ee54ba74f599a16a14b998615d",
+    "datasetVersion": "nexora-bilingual-ai-stress-v1",
+    "worktreeDirty": true
+  }
+}

@@ -4,6 +4,7 @@ import { lockUserMutation } from "../../common/utils/lock-user.js";
 import { localDate } from "../../common/utils/time.js";
 import { logger } from "../../infrastructure/logger.js";
 import { prisma, type Prisma } from "../../infrastructure/prisma.js";
+import type { ScheduleBlockStatus } from "../../generated/prisma/client.js";
 import { availabilitySchema, DEFAULT_AVAILABILITY } from "../users/availability.js";
 import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, assertUserCalendarConnectionsFresh } from "./schedule-policy.js";
 import { planSchedule, type PlannerChangeSet, type PlannerExistingBlock, type PlannerResult } from "./planner.js";
@@ -19,7 +20,7 @@ type BlockSnapshot = {
   title: string;
   startsAt: string;
   endsAt: string;
-  status: string;
+  status: ScheduleBlockStatus;
   lockedByUser: boolean;
   createdByAI: boolean;
   version: number;
@@ -37,7 +38,7 @@ function snapshotBlock(block: {
   title: string;
   startsAt: Date;
   endsAt: Date;
-  status: string;
+  status: ScheduleBlockStatus;
   lockedByUser: boolean;
   createdByAI: boolean;
   version: number;
@@ -686,12 +687,17 @@ async function assertTaskSnapshotUnchanged(tx: Tx, userId: string, snapshot: Pri
   }
 }
 
+function parseScheduleBlockStatus(value: Prisma.JsonValue | undefined): ScheduleBlockStatus {
+  if (value === "planned" || value === "completed" || value === "missed" || value === "cancelled") return value;
+  throw AppError.conflict("Stored schedule snapshot has an invalid block status", "SCHEDULE_CHANGE_UNDO_STALE");
+}
+
 function readSnapshot(value: Prisma.JsonValue | null): BlockSnapshot[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is Prisma.JsonObject => Boolean(item && typeof item === "object" && !Array.isArray(item))).map((item) => ({
     id: String(item.id ?? ""), workspaceId: String(item.workspaceId ?? ""), userId: String(item.userId ?? ""),
     taskId: typeof item.taskId === "string" ? item.taskId : null, title: String(item.title ?? ""),
-    startsAt: String(item.startsAt ?? ""), endsAt: String(item.endsAt ?? ""), status: String(item.status ?? "planned"),
+    startsAt: String(item.startsAt ?? ""), endsAt: String(item.endsAt ?? ""), status: parseScheduleBlockStatus(item.status),
     lockedByUser: item.lockedByUser === true, createdByAI: item.createdByAI === true,
     version: Number(item.version ?? 0),
   }));
