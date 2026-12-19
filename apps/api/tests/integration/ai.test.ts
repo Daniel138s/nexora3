@@ -806,6 +806,25 @@ describe("assistant chat and tools", () => {
     expect(receipt).toMatchObject({ command: "update", taskId, status: "completed" });
   });
 
+  it("retries non-grounded offers and suppresses false capability refusals for explicit actions", async () => {
+    const { token } = await signUp();
+    const provider = new ScriptedProvider([], [
+      { text: "Would you like me to create it?", toolCalls: [] },
+      { text: "I cannot directly create tasks.", toolCalls: [] },
+    ]);
+    setAiProviderForTests(provider);
+
+    const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      message: "Create a task called Prepare release checklist",
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(provider.requests).toHaveLength(2);
+    expect(response.body.data.reply).toContain("هیچ تغییری ثبت نشده");
+    expect(response.body.data.reply).not.toMatch(/cannot|ندارم|نمی‌توانم/iu);
+    expect(response.body.data.pendingActions).toEqual([]);
+    expect(await prisma.task.count()).toBe(0);
+  });
+
   it("asks for a task title instead of claiming task creation is unavailable", async () => {
     const { token } = await signUp();
     const provider = new ScriptedProvider([], [{ text: "I cannot create tasks.", toolCalls: [] }]);

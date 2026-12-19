@@ -65,6 +65,7 @@ import {
   type PersistedGoalContext,
 } from "../goal-context.js";
 import { buildChatContextBudget, buildPromptAttribution, fitChatHistoryWithinBudget, type PromptSegment } from "../chat-context-budget.js";
+import { isGroundedActionClarification } from "./action-clarification.js";
 import { buildDecisionBriefing } from "../decision-core.js";
 import { compactPrefetchValue, formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
 import { compactEarlierChatToolResults } from "../chat-tool-history.js";
@@ -142,13 +143,6 @@ function buildDialogueScopedMessages(messages: ChatMessage[], state: DialogueSta
     ...(assistantContext ? [{ role: "assistant" as const, content: assistantContext }] : []),
     ...(latestUser && normalizeDialogueText(latestUser.content) !== normalizedOriginal ? [latestUser] : []),
   ];
-}
-
-function isClarifyingQuestion(text: string): boolean {
-  const value = text.trim();
-  if (!value) return false;
-  if (/[؟?]\s*$/.test(value)) return true;
-  return /(?:\b(?:which task|what task|what title|what time|when should|how long should|which project|who should)\b|چه (?:تسکی|کاری|عنوانی|ساعتی|زمانی|پروژه ای|پروژه‌ای)|کدام (?:تسک|وظیفه|کار|پروژه)|برای چه کاری)/iu.test(value);
 }
 
 function isCalendarMissingReport(text: string): boolean {
@@ -3007,7 +3001,8 @@ async function completeChat(
     ? (delta: string) => { streamedChars += delta.length; onTextDelta(delta); }
     : undefined;
   const writableTools = tools.filter((definition) => getTool(definition.name)?.policy.dispatch === "approval_write");
-  const hasExplicitActionIntent = writableTools.length > 0 && (intent === "workspace_change" || intent === "planning");
+  const hasExplicitActionIntent = writableTools.length > 0
+    && (intent === "workspace_change" || intent === "planning" || deterministicSemanticIntent.explicitMutation);
   let actionRetryUsed = false;
   let hadToolErrors = false;
   let systemForModel = system;
@@ -3078,7 +3073,7 @@ async function completeChat(
     if (result.toolCalls.length === 0) {
       // A create command without a title is not an unavailable capability. Ask
       // for the one missing field deterministically instead of exposing a model refusal.
-      if (names.includes("create_task") && !hasExplicitTaskTitle(contextText) && !isClarifyingQuestion(result.text)) {
+      if (names.includes("create_task") && !hasExplicitTaskTitle(contextText) && !isGroundedActionClarification(result.text, ["title"])) {
         const clarification = chatLocale === "fa" ? "حتماً. عنوان تسک چی باشه؟" : "Sure. What should I call the task?";
         logWorkflow(round + 1);
         const pending = await loadActions(userId, pendingActionIds, workspaceId);
@@ -3088,7 +3083,7 @@ async function completeChat(
       // Small/fast models sometimes answer an explicit action request conversationally
       // even though a write tool is available. Give them one bounded retry. The next
       // round also forces the specific safe tool when the request is fully specified.
-      if (hasExplicitActionIntent && pendingActionIds.length === 0 && !actionRetryUsed && !isClarifyingQuestion(result.text)) {
+      if (hasExplicitActionIntent && pendingActionIds.length === 0 && !actionRetryUsed && !isGroundedActionClarification(result.text)) {
         actionRetryUsed = true;
         conversation.push({ role: "assistant", text: result.text || "I have not prepared the requested change yet." });
         const availableWrites = writableTools.map((definition) => definition.name).join(", ");
@@ -3103,7 +3098,7 @@ async function completeChat(
         ? chatLocale === "fa"
           ? "تغییر موردنظر آماده شده و در «مرکز بررسی تغییرات» منتظر تأیید توست. هنوز در تقویم یا اطلاعات فضای کاری اعمال نشده است. برای ثبت نهایی، «تأیید و اجرا» را بزن."
           : "The requested change is prepared and waiting for your approval in Action review. It has not been applied to your calendar or workspace yet. Select Approve & apply to finish."
-        : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors) && !isClarifyingQuestion(result.text)
+        : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors) && !isGroundedActionClarification(result.text)
           ? chatLocale === "fa"
             ? "درخواستت را فهمیدم، اما این بار ابزار اجرایی پاسخ معتبری برنگرداند؛ هیچ تغییری ثبت نشده است. لطفاً دوباره تلاش کن."
             : "I understood the request, but the execution tool did not return a valid action. No change was made. Please try again."
