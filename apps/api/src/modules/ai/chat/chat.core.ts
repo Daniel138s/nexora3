@@ -66,6 +66,7 @@ import {
 } from "../goal-context.js";
 import { buildChatContextBudget, buildPromptAttribution, fitChatHistoryWithinBudget, type PromptSegment } from "../chat-context-budget.js";
 import { isGroundedActionClarification } from "./action-clarification.js";
+import { claimsPendingAction } from "./unbacked-action-claim.js";
 import { buildDecisionBriefing } from "../decision-core.js";
 import { compactPrefetchValue, formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
 import { compactEarlierChatToolResults } from "../chat-tool-history.js";
@@ -3080,10 +3081,15 @@ async function completeChat(
         return { reply: clarification, toolsUsed, pendingActions: pending, semanticIntent };
       }
 
+      const pending = await loadActions(userId, pendingActionIds, workspaceId);
+      const unbackedApprovalClaim = pending.length === 0 && claimsPendingAction(result.text);
+
       // Small/fast models sometimes answer an explicit action request conversationally
-      // even though a write tool is available. Give them one bounded retry. The next
-      // round also forces the specific safe tool when the request is fully specified.
-      if (hasExplicitActionIntent && pendingActionIds.length === 0 && !actionRetryUsed && !isGroundedActionClarification(result.text)) {
+      // even though a write tool is available. A generic offer is not a real clarification,
+      // and an approval claim without a persisted action is not a valid outcome. Give them
+      // one bounded retry; the next round forces the required tool when possible.
+      if (hasExplicitActionIntent && pending.length === 0 && !actionRetryUsed
+        && (!isGroundedActionClarification(result.text) || unbackedApprovalClaim)) {
         actionRetryUsed = true;
         conversation.push({ role: "assistant", text: result.text || "I have not prepared the requested change yet." });
         const availableWrites = writableTools.map((definition) => definition.name).join(", ");
@@ -3092,13 +3098,13 @@ async function completeChat(
       }
       logWorkflow(round + 1);
       if (onTextDelta && streamedChars === 0 && result.text) onTextDelta(result.text);
-      const pending = await loadActions(userId, pendingActionIds, workspaceId);
       assertChatActive(signal);
       const safeReply = pending.length > 0
         ? chatLocale === "fa"
           ? "تغییر موردنظر آماده شده و در «مرکز بررسی تغییرات» منتظر تأیید توست. هنوز در تقویم یا اطلاعات فضای کاری اعمال نشده است. برای ثبت نهایی، «تأیید و اجرا» را بزن."
           : "The requested change is prepared and waiting for your approval in Action review. It has not been applied to your calendar or workspace yet. Select Approve & apply to finish."
-        : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors) && !isGroundedActionClarification(result.text)
+        : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors)
+          && (!isGroundedActionClarification(result.text) || unbackedApprovalClaim)
           ? chatLocale === "fa"
             ? "درخواستت را فهمیدم، اما این بار ابزار اجرایی پاسخ معتبری برنگرداند؛ هیچ تغییری ثبت نشده است. لطفاً دوباره تلاش کن."
             : "I understood the request, but the execution tool did not return a valid action. No change was made. Please try again."

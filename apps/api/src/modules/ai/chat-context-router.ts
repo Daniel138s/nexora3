@@ -138,7 +138,8 @@ const CORE_PLANNING_TOOLS = ["list_my_work_tasks", "list_goals"] as const;
  */
 function assistantMessageLooksLikeQuestion(content: string): boolean {
   const value = content.trim();
-  return /[؟?]\s*$/.test(value) || /(?:what title|what should i call|which task|what time|when should|how long|چه عنوانی|عنوان تسک|عنوانش چی|کدام تسک|چه ساعتی|چه زمانی)/iu.test(value);
+  return /[؟?]\s*$/.test(value)
+    || /(?:what title|what should i call|which task|what time|when should|how long|tell me (?:the )?(?:date|time|title)|please (?:provide|specify) (?:the )?(?:date|time|title)|چه عنوانی|عنوان تسک|عنوانش چی|کدام تسک|چه ساعتی|چه زمانی|(?:عنوان|اسم|تاریخ|روز|بازه|زمان|ساعت|شروع|پایان).{0,45}(?:دقیق\s*)?(?:بگو|مشخص کن|اعلام کن)|(?:بازه|زمان|ساعت).{0,45}(?:را|رو)\s*(?:دقیق\s*)?(?:بگو|مشخص کن))/iu.test(value);
 }
 
 export function buildIntentContextText(messages: ChatMessage[], frame: DialogueFrame): string {

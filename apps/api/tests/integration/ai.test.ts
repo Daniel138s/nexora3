@@ -806,11 +806,11 @@ describe("assistant chat and tools", () => {
     expect(receipt).toMatchObject({ command: "update", taskId, status: "completed" });
   });
 
-  it("retries non-grounded offers and suppresses false capability refusals for explicit actions", async () => {
+  it("retries generic offers and suppresses unbacked approval claims for explicit actions", async () => {
     const { token } = await signUp();
     const provider = new ScriptedProvider([], [
       { text: "Would you like me to create it?", toolCalls: [] },
-      { text: "I cannot directly create tasks.", toolCalls: [] },
+      { text: "The change is ready for your approval in Action review.", toolCalls: [] },
     ]);
     setAiProviderForTests(provider);
 
@@ -820,7 +820,7 @@ describe("assistant chat and tools", () => {
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(provider.requests).toHaveLength(2);
     expect(response.body.data.reply).toContain("هیچ تغییری ثبت نشده");
-    expect(response.body.data.reply).not.toMatch(/cannot|ندارم|نمی‌توانم/iu);
+    expect(response.body.data.reply).not.toMatch(/cannot|ندارم|نمی‌توانم|approval|Action review/iu);
     expect(response.body.data.pendingActions).toEqual([]);
     expect(await prisma.task.count()).toBe(0);
   });

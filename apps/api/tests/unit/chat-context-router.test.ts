@@ -417,6 +417,23 @@ describe("chat context routing", () => {
     expect(buildIntentContextText(messages, frame)).toBe("Show my overdue tasks.\nThe second one.");
   });
 
+  it("preserves explicit action intent across imperative clarification turns", () => {
+    const messages: ChatMessage[] = [
+      { role: "user", content: "بیا بزارش توی تقویم و برنامم" },
+      { role: "assistant", content: "برای برنامهٔ تکرارشونده، بازهٔ شروع و پایان را دقیق بگو؛ مثلاً هر شب از ۲۲:۰۰ تا ۲۳:۰۰." },
+      { role: "user", content: "ببین خودت برنامه‌مو تاییمشو خودت تعیین کن" },
+      { role: "assistant", content: "می‌خواهی یادآوری کوتاه داشته باشی یا کل هفته را یکجا؟" },
+      { role: "user", content: "یکجا برام درستش کن" },
+      { role: "assistant", content: "تسک یا بلوک تقویم؟ از فردا؟" },
+      { role: "user", content: "هر دو و آره از فردا باشه" },
+    ];
+    const frame = buildDialogueFrame(messages);
+    const context = buildIntentContextText(messages, frame);
+    expect(context).toContain("بیا بزارش توی تقویم و برنامم");
+    expect(context).toContain("هر دو و آره از فردا باشه");
+    expect(selectChatToolNames("workspace_change", context)).toContain("commit_schedule");
+  });
+
   it("routes Persian overdue and count questions to the right read path", () => {
     const overdue = "کارهای عقب‌افتاده من کدام‌اند؟";
     expect(route([{ role: "user", content: overdue }])).toBe("workspace_insight");
