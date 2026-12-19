@@ -83,8 +83,10 @@ import {
   shouldLoadMemories,
   shouldLoadSituation,
   blocksDraftAuthorization,
+  filterToolNamesForCurrentUtterance,
   isFlexibleCalendarPlacementRequest,
 } from "../chat-context-router.js";
+import { analyzeUserUtterance, hasExplicitCalendarCommitDirective } from "../user-utterance.js";
 
 const MAX_TOOL_ROUNDS = 5;
 const MAX_TOOL_RESULT_CHARS = 4500;
@@ -333,10 +335,12 @@ async function updatePendingActionArgs(
   });
 }
 
-function toolAuthorizationForRequest(requestText: string, intent = classifySemanticIntent(requestText), restrictionText = requestText) {
+function toolAuthorizationForRequest(_contextText: string, intent = classifySemanticIntent(_contextText), restrictionText = _contextText) {
   return {
     intent,
-    requestText,
+    // Authorization always evaluates the current raw user turn. Historical or
+    // assistant wording may inform context, but cannot erase a current denial.
+    requestText: restrictionText,
     blockedByUserRestriction: blocksDraftAuthorization(restrictionText),
   };
 }
@@ -1472,7 +1476,7 @@ async function completeChat(
     : conversationPlan.selectedToolNames;
   if (goalPlanRequest) selectedNames = ["propose_goal_plan"];
   else if (goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0) {
-    selectedNames = ["propose_schedule", "commit_schedule"];
+    selectedNames = ["propose_schedule"];
   } else if (goalContextRelevant) selectedNames = [];
   // A one-off, explicitly requested calendar block must not be swallowed by
   // an unrelated active learning-goal context or routed as plan execution.
@@ -1481,7 +1485,10 @@ async function completeChat(
       || /(?:morning|afternoon|evening|night|صبح|بامداد|ظهر|عصر|شب|\b\d{1,2}(?::\d{2})?\b|\b\d+\s*(?:hours?|hrs?)\b|\d+\s*ساعت|خودت.{0,20}(?:انتخاب|تنظیم|بذار|بزار))/iu.test(latestTurnText)
       || isAffirmativeReply(latestTurnText));
   const flexibleCalendarRequest = isFlexibleCalendarPlacementRequest(routingContextText) || calendarTimeAnswer;
-  const standaloneCalendarRequest = (isExplicitCalendarRequest(latestTurnText) || flexibleCalendarRequest)
+  const latestUtterance = analyzeUserUtterance(latestTurnText);
+  const standaloneCalendarRequest = ((hasExplicitCalendarCommitDirective(latestTurnText)
+    && classifySemanticIntent(latestTurnText).operation === "write")
+    || (flexibleCalendarRequest && latestUtterance.mode === "command"))
     && !isTaskCreationCommand(latestTurnText)
     && !goalExecutionRequest
     && activeGoalForTurn?.planStatus !== "draft";
@@ -3285,7 +3292,7 @@ async function completeChat(
         contextText, user.timezone, conversation, lastUserText, turnAnalysis, activeGoalForTurn,
         {
           intent: semanticIntent,
-          requestText: contextText,
+          requestText: lastUserText,
           blockedByUserRestriction: blocksDraftAuthorization(lastUserText),
           activeGoalPlanRequest: goalPlanRequest,
           activeGoalScheduleRequest: goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0,
