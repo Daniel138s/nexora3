@@ -132,6 +132,54 @@ describe("unified AI tool executor", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it("authorizes only the matching schedule draft and keeps it out of Prefetch", async () => {
+    const execute = vi.fn(async (_userId: string, args: unknown) => ({ draft: args }));
+    mocks.tools.propose_schedule = registeredTool({
+      name: "propose_schedule", mode: "read", dispatch: "draft", effects: ["query", "draft_persistence"], execute,
+    });
+    const rescheduleExecute = vi.fn();
+    mocks.tools.propose_reschedule = registeredTool({
+      name: "propose_reschedule", mode: "read", dispatch: "draft", effects: ["query", "draft_persistence"], execute: rescheduleExecute,
+    });
+    const planningAuthorization = {
+      intent: classifySemanticIntent("Plan my day tomorrow"),
+      requestText: "Plan my day tomorrow",
+      blockedByUserRestriction: false,
+    };
+    const authorized = await executeAiTool({
+      toolName: "propose_schedule",
+      input: { title: "Tomorrow" },
+      context: { source: "chat", userId: "user-1", workspaceId: "workspace-1", authorization: planningAuthorization },
+    });
+    expect(authorized).toMatchObject({ status: "success", toolName: "propose_schedule" });
+    expect(execute).toHaveBeenCalledTimes(1);
+
+    const unrelated = await executeAiTool({
+      toolName: "propose_reschedule",
+      input: { title: "Tomorrow" },
+      context: { source: "chat", userId: "user-1", workspaceId: "workspace-1", authorization: planningAuthorization },
+    });
+    expect(unrelated).toMatchObject({ status: "denied", code: "POLICY_DENIED" });
+    expect(rescheduleExecute).not.toHaveBeenCalled();
+
+    const restricted = await executeAiTool({
+      toolName: "propose_schedule",
+      input: { title: "Tomorrow" },
+      context: {
+        source: "chat", userId: "user-1", workspaceId: "workspace-1",
+        authorization: { ...planningAuthorization, blockedByUserRestriction: true },
+      },
+    });
+    expect(restricted).toMatchObject({ status: "denied", code: "POLICY_DENIED" });
+    const prefetched = await executeAiTool({
+      toolName: "propose_schedule",
+      input: { title: "Tomorrow" },
+      context: { source: "prefetch", userId: "user-1", authorization: planningAuthorization },
+    });
+    expect(prefetched).toMatchObject({ status: "denied", code: "PREFETCH_POLICY_DENIED" });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it("enforces request restrictions and intent mismatch before queue/dispatch", async () => {
     const execute = vi.fn();
     mocks.tools.create_task = registeredTool({ name: "create_task", mode: "write", dispatch: "approval_write", effects: ["task_mutation"], execute });
@@ -180,6 +228,21 @@ describe("unified AI tool executor", () => {
     expect(mocks.findAction).toHaveBeenCalledWith({ where: { id: "action-1", userId: "user-1", workspaceId: "workspace-1", status: "executing" } });
     expect(execute).toHaveBeenCalledTimes(1);
     expect(execute).toHaveBeenCalledWith("user-1", { title: "Approved title" }, "workspace-1", { idempotencyKey: "ai-action:action-1", expectedTaskVersion: 8 }, undefined);
+  });
+
+  it("does not dispatch a stored approval from a different workspace", async () => {
+    const execute = vi.fn();
+    mocks.tools.update_task = registeredTool({ name: "update_task", mode: "write", dispatch: "approval_write", effects: ["task_mutation"], execute });
+    mocks.findAction.mockResolvedValue(null);
+    const result = await executeApprovedAiAction({
+      actionId: "action-foreign-workspace",
+      context: { source: "approval", userId: "user-1", workspaceId: "workspace-2" },
+    });
+    expect(result).toMatchObject({ status: "denied", toolName: "unknown", code: "APPROVAL_INVALID" });
+    expect(mocks.findAction).toHaveBeenCalledWith({
+      where: { id: "action-foreign-workspace", userId: "user-1", workspaceId: "workspace-2", status: "executing" },
+    });
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("marks an unclassified post-dispatch approval failure indeterminate", async () => {

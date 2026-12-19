@@ -1,0 +1,63 @@
+{
+  "repository": "Daniel138s/nexora3",
+  "branch": "arena/97639e94-nexora3",
+  "head": "c4d4d4e",
+  "status": "baseline-before-source-edits",
+  "capturedAtUtcDate": "2026-12-16",
+  "providerCalls": 0,
+  "databaseWrites": 0,
+  "observations": [
+    {
+      "id": "S01-fa-schedule-proposal",
+      "text": "برنامه فردامو بچین",
+      "route": "planning",
+      "selectedDraftTool": "propose_schedule",
+      "draftAuthorized": false
+    },
+    {
+      "id": "S02-fa-explicit-plan",
+      "text": "برای فردا برنامه ریزی کن",
+      "route": "planning",
+      "selectedDraftTool": "propose_schedule",
+      "draftAuthorized": false
+    },
+    {
+      "id": "S03-en-plan-day",
+      "text": "Plan my day tomorrow",
+      "route": "planning",
+      "selectedDraftTool": "propose_schedule",
+      "draftAuthorized": false
+    },
+    {
+      "id": "R01-fa-reschedule",
+      "text": "برنامه امروزمو دوباره بچین",
+      "selectedDraftTool": "propose_reschedule",
+      "draftAuthorized": false
+    },
+    {
+      "id": "R02-en-reschedule",
+      "text": "Please replan my schedule after missed tasks",
+      "selectedDraftTool": "propose_reschedule",
+      "draftAuthorized": true
+    },
+    {
+      "id": "REG-EN-SCHEDULE-READ",
+      "text": "What is on my schedule today?",
+      "route": "workspace_change",
+      "expectedRoute": "workspace_insight",
+      "source": "failing assertion in ai-intent-resolution-regression.test.ts"
+    }
+  ],
+  "not-individually-captured": [
+    "selected tool lists beyond the matching draft tool",
+    "prefetch execution result",
+    "cross-workspace rejection result",
+    "expired proposal approval result"
+  ],
+  "sources": {
+    "intentAndTools": "apps/api/src/modules/ai/chat-context-router.ts",
+    "semanticFrame": "apps/api/src/modules/ai/semantic-intent.ts",
+    "draftAndApprovalPolicy": "apps/api/src/modules/ai/ai-tool-authorization.ts",
+    "offlineStress": "apps/api/scripts/ai-bilingual-stress-benchmark.ts"
+  }
+}

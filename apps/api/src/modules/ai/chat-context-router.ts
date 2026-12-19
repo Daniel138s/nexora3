@@ -38,6 +38,7 @@ const MY_WORK_CUE = /(?:\bmy\b|\bmine\b|\btoday(?:'s)?\b|\bthis week\b|\bfor me\
 const EXPLICIT_CHANGE_COMMAND = /^(?:(?:please|kindly)[,\s]+)?(?:(?:can|could|would)\s+you\s+)?(?:add|create|make|update|edit|change|move|reschedule|complete|mark|assign|set|delete|remove)\b|^(?:new|create new)\s+(?:task|project)\b/iu;
 const PERSIAN_CHANGE_COMMAND = /(?:اضافه\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|بساز(?:ی|ید|م)?|درست\s+کن(?:ی|ید)?|تغییر بده|ویرایش کن|جابه.?جا کن|کامل کن|تکمیل کن|تموم کن|بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|قرار بده(?:ی|ید)?|بنداز|ببر|دوباره انجام بده)/iu;
 const PERSIAN_PLANNING_CUE = /(?:برنامه.{0,35}(?:می ?خواهم|می ?خوام|بچین|تنظیم|ریزی کن|برنامه.?ریزی کن|بساز|طراحی کن|سبک.?تر|متعادل|فشار.{0,10}کمتر)|پلن.{0,25}(?:بساز|بچین|تنظیم|طراحی|می ?خواهم|می ?خوام)|(?:سبک.?تر|متعادل).{0,20}(?:برنامه|روز))/iu;
+const PERSIAN_IMPLICIT_DAY_PLAN_CUE = /(?:امروز|فردا|پس\s*فردا)مو?\s*بچین/iu;
 // A status mention such as "show my overdue tasks" is read-only. Only explicit
 // recovery/replanning language should expose the rescheduler.
 const RESCHEDULE_CUE = /(?:\b(?:reschedule|replan|re.?schedule|catch up on|help me catch up|rebuild my schedule|rework my plan|lighten.{0,20}(?:plan|schedule|day)|make.{0,25}(?:plan|schedule|day).{0,15}lighter|move.{0,25}(?:work|task).{0,20}to tomorrow)\b|برنامه.{0,30}(?:سبک.?تر|متعادل|فشار.{0,10}کمتر)|(?:سبک.?تر|متعادل).{0,25}(?:برنامه|روز)|\b(?:help me )?catch up on (?:everything )?i missed\b|\bmove my overdue tasks? to tomorrow\b|\b(?:adjust|rework|rebuild|reorganize|rearrange|reset|arrange).{0,40}(?:unfinished|overdue|missed|remaining|couldn.t finish|falling behind|tasks?)\b|\bbuild a new plan.{0,30}missed\b|برنامه.{0,40}(?:کارهای? مونده|کارهای? انجام.?نشده).{0,30}(?:اصلاح|دوباره|از نو|تازه|بچین)|(?:کمکم کن|کمک کن).{0,25}عقب.?افتادگی.{0,20}جبران|عقب.?افتادگی.{0,20}کارام?.{0,20}جبران|تسک[\s\u200c]*(?:های?)?[\s\u200c]*عقب[\s\u200c]*مونده.{0,35}(?:فردا|برنامه.?ریزی|زمان.?بندی)|برنامه.?ریزی.{0,35}تسک[\s\u200c]*(?:های?)?[\s\u200c]*عقب.?مونده|زمان.?بندی.{0,30}تسک[\s\u200c]*(?:های?)?[\s\u200c]*عقب.?مونده.{0,20}بازسازی|برنامه.{0,30}(?:عقب.?افتاده|عقب.?مونده).{0,25}(?:از نو|دوباره|اصلاح|تنظیم)|برنامه.{0,30}(?:دوباره بچین|از نو بچین|بازچینی کن)|کارهای? انجام.?نشده.{0,25}(?:برنامه تازه|برنامه.?ریزی کن|بچین)|کارهایی که نرسیدم.{0,30}بچین|\b(?:missed|overdue|unfinished) tasks?\b.{0,35}\b(?:reschedule|replan|catch up|rework)\b|عقب(?: افتاد(?:م|ه)?|ماند(?:م|ه)?).{0,25}(?:دوباره|مجدد|اصلاح|بچین|برنامه.?ریزی)|(?:دوباره|مجدد|اصلاح).{0,25}(?:برنامه|زمان.?بندی).{0,25}(?:کار|تسک|عقب)|کارهای? انجام.?نشده.{0,25}(?:دوباره|مجدد|برنامه.?ریزی|زمان.?بندی)|تسک(?:های)? عقب.?افتاده.{0,25}(?:دوباره|مجدد|برنامه.?ریزی|زمان.?بندی)|جبران عقب.?افتادگی|از برنامه عقب.{0,25}(?:بچین|اصلاح|دوباره|مجدد))/iu;
@@ -51,8 +52,9 @@ export function isFlexibleCalendarPlacementRequest(text: string): boolean {
 const EXPLICIT_PLAN_PROPOSAL_CUE = /(?:\b(?:show|suggest|propose|give me)\b.{0,30}\b(?:a\s+)?(?:proposed\s+)?(?:plan|schedule)\b|\bproposed\s+(?:plan|schedule)\b|برنامه.{0,25}(?:پیشنهاد بده|پیشنهاد کن|پیشنهادی)|پیشنهادی.{0,20}برنامه)/iu;
 const APPLY_PROPOSED_PLAN_CUE = /(?:\b(?:apply|commit)\b.{0,35}\b(?:the\s+)?(?:proposed\s+)?(?:plan|schedule)\b|\bsave\s+(?:(?:the|my|our|this)\s+)?(?:proposed\s+)?(?:plan|schedule)\b|\b(?:plan|schedule)\b.{0,30}\b(?:apply|commit|save)\b|برنامه پیشنهادی.{0,25}(?:ثبت|اعمال|اجرا|ذخیره)|(?:ثبت|اعمال|اجرا|ذخیره).{0,25}برنامه پیشنهادی)/iu;
 const DIRECT_AGENDA_REQUEST_CUE = /(?:\b(?:what|show|list|which|any)\b.{0,35}\b(?:my\s+)?(?:meetings?|events?|calendar|agenda|schedule)\b|\bmy\s+(?:meetings?|events?)\b.{0,30}\b(?:today|tomorrow|next week)\b|(?:چه|کدوم|کدام|نشون بده|نشان بده|نمایش بده|لیست کن).{0,28}(?:جلسه|رویداد|تقویم|برنامه).{0,35}(?:دارم|فردا|امروز|هفته)|(?:برنامه|تقویم)(?:(?:‌|\s*)(?:ام|م))?\s*(?:رو|را)?\s*(?:بررسی|چک|نگاه کن))/iu;
+const AVAILABILITY_QUERY_CUE = /(?:\bwhen\s+(?:am\s+i|do\s+i)\s+free\b|\bwhat\s+time\s+do\s+i\s+have\b|\bwhen\s+do\s+i\s+have\s+(?:free\s+)?time\b|کِی\s*وقت\s*دارم|کی\s*وقت\s*دارم|وقت\s*آزاد(?:م|ی)?\s*(?:کی|چه\s*زمانی)|زمان\s*آزاد(?:م|ی)?\s*(?:کی|چه\s*زمانی))/iu;
 const GOAL_OVERVIEW_QUERY_CUE = /\b(?:show|list|what is|what's|review)\b.{0,25}\bmy goal plan\b/iu;
-const HYPOTHETICAL_OPERATION_CUE = /(?:\b(?:what if|what would happen if|if i)\b.{0,55}\b(?:delete|remove|reschedule|move|change|apply|cancel)\b|(?:اگه|اگر).{0,55}(?:حذف|پاک|جابه.?جا|تغییر|بازچینی|برنامه.?ریزی))/iu;
+const HYPOTHETICAL_OPERATION_CUE = /(?:\b(?:what if|what would happen if|if i)\b.{0,55}\b(?:delete|remove|reschedule|move|change|apply|cancel)\b|(?:اگه|اگر).{0,55}(?:حذف|پاک|جابه.?جا|تغییر|بازچینی|برنامه.?ریزی|بچین|زمان.?بندی))/iu;
 const ADVISORY_RESCHEDULE_CUE = /(?:\b(?:should i|do you think i should|would it be better to)\b.{0,35}\b(?:reschedule|replan|move|change)\b|به نظرت.{0,40}(?:برنامه|جلسه).{0,30}(?:دوباره|عوض|تغییر|بازچینی))/iu;
 const EXPLICIT_RESCHEDULE_DIRECTIVE = /^(?:(?:please|kindly)[,\s]+)?(?:(?:can|could)\s+you\s+)?(?:reschedule|replan|adjust|rework|reorganize|rearrange|reset)\b|(?:برنامه|کارها|کارای|تسک(?:ها|های|‌های)?).{0,55}(?:دوباره بچین|مجدد زمان.?بندی کن|اصلاح کن|تنظیم کن|بازچینی کن|از نو بچین)|(?:زمان.?بندی|برنامه.?ریزی).{0,50}تسک.{0,30}عقب.{0,20}بازسازی کن/iu;
 // Colloquial Persian often uses inflected verbs such as بسازی؟، بزار and بذارم.
@@ -70,6 +72,14 @@ const CALENDAR_BLOCK_DELETE_CUE = /(?:\b(?:delete|remove|cancel)\b.{0,45}\b(?:fr
 const EXACT_CALENDAR_TIME_CUE = /(?:\b(?:at|from)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b|ساعت\s*\d{1,2}(?::\d{2})?|\d{1,2}\s*(?:تا|الی|-)\s*\d{1,2}(?::\d{2})?)/iu;
 const EXACT_CALENDAR_RANGE_CUE = /(?:\bfrom\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s+to\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b|\d{1,2}(?::\d{2})?\s*(?:تا|الی|-)\s*\d{1,2}(?::\d{2})?)/iu;
 const EXPLICIT_NO_WRITE_CUE = /(?:\b(?:do not|don't|never)\b.{0,35}\b(?:change|apply|save|persist|commit|create|update|delete|remove|move|reschedule|schedule)\b|\bwithout\s+(?:applying|saving|committing|creating|updating|deleting|changing|rescheduling)\b|(?:چیزی|هیچی|هیچ چیز).{0,18}(?:تغییر|ثبت|ذخیره|اعمال|ایجاد|حذف).{0,12}(?:نکن|نده)|(?:تغییر|ثبت|ذخیره|اعمال|ایجاد|حذف|جابه.?جا|زمان.?بندی|برنامه.?ریزی).{0,18}(?:نکن|نده|نکنید|ندهید)|(?:فقط پیشنهاد بده|فقط بررسی کن).{0,30}(?:ثبت نکن|اعمال نکن|تغییر نده))/iu;
+function isImplicitPersianDayPlan(text: string): boolean {
+  return PERSIAN_IMPLICIT_DAY_PLAN_CUE.test(text)
+    && !RESCHEDULE_CUE.test(text)
+    && !HYPOTHETICAL_OPERATION_CUE.test(text)
+    && !EXPLICIT_NO_WRITE_CUE.test(text)
+    && !isInstructionalQuestion(text);
+}
+
 const READ_ONLY_CHAT_TOOLS = new Set([
   "get_my_work_next_actions", "get_my_work_calendar", "list_my_work_tasks", "list_tasks",
   "get_calendar", "list_goals", "goal_intelligence", "get_progress", "list_projects",
@@ -303,7 +313,7 @@ function classifyStandalone(message: ChatMessage): ChatContextIntent {
   if (CALENDAR_WRITE_CUE.test(normalized)) return "workspace_change";
   if (CLASS_SCHEDULE_CUE.test(normalized) && (MY_WORK_CUE.test(normalized) || PERSONAL_CLASS_QUERY_CUE.test(normalized))) return "workspace_insight";
   if (GOAL_INTELLIGENCE_CUE.test(normalized) || PROJECT_TIMELINE_CUE.test(normalized) || ANALYTICS_CUE.test(normalized)) return "workspace_insight";
-  if (PERSIAN_PLANNING_CUE.test(normalized)) return "planning";
+  if (PERSIAN_PLANNING_CUE.test(normalized) || isImplicitPersianDayPlan(normalized)) return "planning";
   if (namesWorkspaceData && (EXPLICIT_CHANGE_COMMAND.test(normalized) || PERSIAN_CHANGE_COMMAND.test(normalized) || CREATE_TASK_CUE.test(normalized))) {
     return "workspace_change";
   }
@@ -328,12 +338,13 @@ export function resolveChatContextIntent(messages: ChatMessage[], frame: Dialogu
   if (HYPOTHETICAL_OPERATION_CUE.test(latest)) return "general_assistance";
   if (APPLY_PROPOSED_PLAN_CUE.test(latest) && !EXPLICIT_NO_WRITE_CUE.test(latest)) return "workspace_change";
   if (isFlexibleCalendarPlacementRequest(latest)) return "workspace_change";
-  if (isExplicitCalendarRequest(latest) && !CREATE_TASK_CUE.test(normalizeDialogueText(latest))) return "workspace_change";
+  if (isExplicitCalendarRequest(latest) && !CREATE_TASK_CUE.test(normalizeDialogueText(latest))
+    && ["write", "mixed"].includes(classifySemanticIntent(latest).operation)) return "workspace_change";
   // Explicit imperative recovery requests are mutations of scheduling intent,
   // even when advice heuristics also recognize words such as "missed".
   if (isExplicitRescheduleCommand(latest)) return "workspace_change";
   if (RESCHEDULE_CUE.test(latest) && TASK_CUE.test(latest) && /\brebuild.{0,20}schedule\b/iu.test(latest)) return "workspace_insight";
-  if (DIRECT_AGENDA_REQUEST_CUE.test(latest)) return "workspace_insight";
+  if (DIRECT_AGENDA_REQUEST_CUE.test(latest) || AVAILABILITY_QUERY_CUE.test(latest)) return "workspace_insight";
   if ((EXPLICIT_PLAN_PROPOSAL_CUE.test(latest) || (SCHEDULE_PROPOSAL_CUE.test(latest) && SCHEDULE_CUE.test(latest)))
     && !CALENDAR_WRITE_CUE.test(latest) && !CREATE_TASK_CUE.test(latest)) return "planning";
   if (ADVISORY_RESCHEDULE_CUE.test(latest)) return "workspace_insight";
@@ -371,7 +382,7 @@ export function resolveChatContextIntent(messages: ChatMessage[], frame: Dialogu
     TASK_CUE.test(routingContext) || CREATE_TASK_CUE.test(routingContext) || GOAL_CUE.test(routingContext) || PROJECT_CUE.test(routingContext) ||
     DOCUMENT_CUE.test(routingContext) || ANALYTICS_CUE.test(routingContext) || SEARCH_CUE.test(routingContext) || MEMBER_CUE.test(routingContext) ||
     ROUTINE_CUE.test(routingContext) || CALENDAR_CUE.test(routingContext) || CALENDAR_WRITE_CUE.test(routingContext) || FOCUS_CUE.test(routingContext);
-  if (PERSIAN_PLANNING_CUE.test(normalized)) return "planning";
+  if (PERSIAN_PLANNING_CUE.test(normalized) || isImplicitPersianDayPlan(normalized)) return "planning";
   // A short follow-up such as “mark the second one done” inherits the entity
   // from the previous user request, but the action verb must come from the
   // current user turn. Assistant suggestions never authorize a write.
@@ -436,6 +447,7 @@ function selectChatToolNamesInternal(intent: ChatContextIntent, text: string): s
     return [...names];
   }
   if (intent === "workspace_change" && isExplicitCalendarRequest(text)
+    && ["write", "mixed"].includes(classifySemanticIntent(text).operation)
     && !CREATE_TASK_CUE.test(text) && !TASK_CUE.test(text)
     && !ROUTINE_CUE.test(text) && !RECURRENCE_CUE.test(text)) {
     return ["get_my_work_calendar", "commit_schedule"];
@@ -443,7 +455,7 @@ function selectChatToolNamesInternal(intent: ChatContextIntent, text: string): s
   if (APPLY_PROPOSED_PLAN_CUE.test(text) && !EXPLICIT_NO_WRITE_CUE.test(text)) return ["commit_schedule"];
   if (isExplicitRescheduleCommand(text)) return ["list_my_work_tasks", "get_my_work_calendar", "propose_reschedule"];
   if (intent === "workspace_insight" && GOAL_OVERVIEW_QUERY_CUE.test(text)) return ["list_goals"];
-  if (intent === "workspace_insight" && DIRECT_AGENDA_REQUEST_CUE.test(text)
+  if (intent === "workspace_insight" && (DIRECT_AGENDA_REQUEST_CUE.test(text) || AVAILABILITY_QUERY_CUE.test(text))
     && !GOAL_CUE.test(text) && !TASK_CUE.test(text) && !PROJECT_CUE.test(text) && !DOCUMENT_CUE.test(text) && !ANALYTICS_CUE.test(text)) {
     const personal = MY_WORK_CUE.test(text)
       || /\b(?:my|i have|do i have)\b|دارم|جلسه.{0,20}دارم|(?:برنامه|تقویم)(?:(?:‌|\s*)(?:ام|م))/iu.test(text);
@@ -465,10 +477,10 @@ function selectChatToolNamesInternal(intent: ChatContextIntent, text: string): s
     if (GOAL_PLAN_CUE.test(text)) names.add("propose_goal_plan");
     if (GOAL_INTELLIGENCE_CUE.test(text)) names.add("goal_intelligence");
     if (ROUTINE_CUE.test(text)) names.add("list_routines");
-    if (SCHEDULE_CUE.test(text) || (CALENDAR_CUE.test(text) && MY_WORK_CUE.test(text))) names.add("get_my_work_calendar");
+    if (SCHEDULE_CUE.test(text) || isImplicitPersianDayPlan(text) || (CALENDAR_CUE.test(text) && MY_WORK_CUE.test(text))) names.add("get_my_work_calendar");
     else if (CALENDAR_CUE.test(text)) names.add("get_calendar");
     if (RESCHEDULE_CUE.test(text)) names.add("propose_reschedule");
-    else if (SCHEDULE_CUE.test(text)) names.add("propose_schedule");
+    else if (SCHEDULE_CUE.test(text) || isImplicitPersianDayPlan(text)) names.add("propose_schedule");
     if (PROJECT_CUE.test(text)) names.add("list_projects");
     if (PROJECT_CUE.test(text) && PROJECT_TIMELINE_CUE.test(text)) names.add("get_project_timeline");
     if (MEMBER_CUE.test(text)) names.add("list_workspace_members");

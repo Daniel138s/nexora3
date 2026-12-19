@@ -237,13 +237,26 @@ export function classifySemanticIntent(input: string): SemanticIntentFrame {
   const explicitMutationVerb = /(?:\b(?:create|add|make|build|prepare|design|draft|set up|delete|remove|update|edit|change|move|assign|complete|finish|reschedule|replan|book|put|place|block)\b|بساز(?:ی|ید)?|درست کن(?:ی|ید)?|ایجاد کن(?:ی|ید)?|اضافه کن(?:ی|ید)?|ثبت کن(?:ی|ید)?|حذف کن|پاک کن|تغییر بده|ویرایش کن|واگذار کن|تکمیل کن|بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|قرار بده(?:ی|ید)?)/iu.test(text);
   const explicitCalendarScheduleVerb = /(?:\bschedule\s+(?:(?:a|an|the|my)\s+)?(?:study|reading|meeting|event|appointment|workout|exercise|focus|break|task)\b|زمان بندی کن|زمان بندی .* کن)/iu.test(text);
   const hasReadAction = actionMatches.some((entry) => ["inspect", "analyze", "explain"].includes(entry.action));
+  // Schedule-planning phrasing is a proposal request, not a calendar commit.
+  // Keep this interpretation in the shared semantic frame so routing and the
+  // independent draft-authorization check agree even for colloquial Persian.
+  const explicitSchedulePlanningDirective = /(?:\bplan\s+(?:my|our)\s+(?:day|week|schedule)\b|(?:برنامه|برنامه‌م|برنامه ام|برنامم|برنامه‌ام|برنامه مو)[^.!؟?]{0,24}(?:بچین|برنامه.?ریزی کن|تنظیم کن)|برای\s+(?:امروز|فردا|پس\s*فردا|این\s*هفته)[^.!؟?]{0,24}برنامه.?ریزی کن|(?:امروز|فردا|پس\s*فردا)مو?\s*بچین)/iu.test(text)
+    && !/(?:\bwhat if\b|\bhow do i\b|\bhow to\b|اگه|اگر|چطور|چگونه|چطوری|دوباره|مجدد|از\s*نو)/iu.test(text)
+    && !/(?:\bdo not\b|\bdon't\b|\bwithout\s+(?:saving|applying)\b|تغییر\s*نده|ثبت\s*نکن|ذخیره\s*نکن)/iu.test(text);
+  const explicitScheduleRescheduleDirective = /(?:\b(?:reschedule|replan|re-organize|reorganize)\b.{0,35}\b(?:schedule|day|week|tasks?|work)\b|(?:برنامه|برنامه‌م|برنامه ام|برنامم|برنامه‌ام)[^.!؟?]{0,24}(?:دوباره|مجدد|از\s*نو)[^.!؟?]{0,12}(?:بچین|تنظیم)|(?:برنامه|برنامم)[^.!؟?]{0,20}(?:دوباره بچین|از نو بچین))/iu.test(text);
   const action = instructional ? "explain"
     : hasGoalPlanSignal ? "plan"
-      : hasReadAction && !explicitMutationVerb && !explicitCalendarScheduleVerb
-        ? (actionMatches.find((entry) => ["analyze", "inspect", "explain"].includes(entry.action))?.action ?? "inspect")
-        : actionMatches[0]?.action ?? "unknown";
+      : explicitScheduleRescheduleDirective ? "reschedule"
+        : explicitSchedulePlanningDirective ? "plan"
+          : hasReadAction && !explicitMutationVerb && !explicitCalendarScheduleVerb
+            ? (actionMatches.find((entry) => ["analyze", "inspect", "explain"].includes(entry.action))?.action ?? "inspect")
+            : actionMatches[0]?.action ?? "unknown";
+  if (action === "plan" && explicitSchedulePlanningDirective && !domains.includes("goal") && !domains.some((item) => ["task", "calendar"].includes(item))) {
+    domains.push("calendar");
+  }
+  if (action === "reschedule" && explicitScheduleRescheduleDirective && !domains.includes("task")) domains.push("task");
   const hasTemporalReference = TEMPORAL.test(text);
-  const primaryDomain = domainMatches[0]?.domain;
+  const primaryDomain = domainMatches[0]?.domain ?? domains[0];
   const hasMultipleDomains = domains.length > 1 && (domainMatches[1]?.score ?? 0) >= Math.max(0.9, (domainMatches[0]?.score ?? 0) * 0.55);
   const domain: SemanticDomain = !primaryDomain ? "general" : hasMultipleDomains ? "mixed" : primaryDomain;
   const ignoreScheduleNoun = ["inspect", "analyze", "explain"].includes(action) && !explicitMutationVerb && !explicitCalendarScheduleVerb;
@@ -256,7 +269,7 @@ export function classifySemanticIntent(input: string): SemanticIntentFrame {
     ["create", "update", "delete", "complete", "assign", "schedule", "reschedule"].includes(entry.action)
     && !(entry.action === "schedule" && (ignoreScheduleNoun || colloquialTaskCreation || calendarReschedule))
     && !(calendarReschedule && ["delete", "update"].includes(entry.action)));
-  const operation: SemanticOperation = instructional ? "read" : hasGoalPlanSignal ? "planning" : writeActions.length > 0 && (hasReadAction || writeActions.length > 1) ? "mixed" : writeActions.length > 0 ? "write" : action === "plan" ? "planning" : ["inspect", "analyze", "explain"].includes(action) ? "read" : "unknown";
+  const operation: SemanticOperation = instructional ? "read" : hasGoalPlanSignal || (action === "plan" && explicitSchedulePlanningDirective) ? "planning" : explicitScheduleRescheduleDirective ? "write" : writeActions.length > 0 && (hasReadAction || writeActions.length > 1) ? "mixed" : writeActions.length > 0 ? "write" : action === "plan" ? "planning" : ["inspect", "analyze", "explain"].includes(action) ? "read" : "unknown";
 
   let route = actionRoute(action, domains);
   if (instructional) route = "general_assistance";
