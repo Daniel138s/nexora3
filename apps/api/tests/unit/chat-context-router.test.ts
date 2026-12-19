@@ -464,6 +464,16 @@ describe("chat context routing", () => {
     expect(requiredToolForChatTurn(intent, finalText, tools, [])).toBe("get_my_work_calendar");
   });
 
+  it("routes colloquial calendar placement in the user's program to the approval-gated calendar path", () => {
+    for (const text of ["بزارش تو برنامم", "بزارش تو برننامم", "Put it in my schedule"]) {
+      const intent = route([{ role: "user", content: text }]);
+      expect(intent, text).toBe("workspace_change");
+      const tools = selectChatToolNames(intent, text);
+      expect(tools, text).toEqual(expect.arrayContaining(["get_my_work_calendar", "commit_schedule"]));
+      expect(requiredToolForChatTurn(intent, text, tools, [])).toBe("get_my_work_calendar");
+    }
+  });
+
   it("routes Persian overdue and count questions to the right read path", () => {
     const overdue = "کارهای عقب‌افتاده من کدام‌اند؟";
     expect(route([{ role: "user", content: overdue }])).toBe("workspace_insight");

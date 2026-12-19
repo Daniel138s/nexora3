@@ -7,6 +7,7 @@ import {
   extractTaskTitle,
   isExplicitCalendarRequest,
   isTaskCreationCommand,
+  normalizeCalendarDayPartAnswer,
   parseCalendarWindow,
   parseDateOnlyDueAt,
 } from "../../src/modules/ai/chat-action-planner.js";
@@ -137,6 +138,20 @@ describe("deterministic chat action parsing", () => {
     expect(applyCalendarDayPartClarification(source, "بعدازظهر")).toContain("۳ بعد از ظهر تا ۴ بعد از ظهر");
     expect(applyCalendarDayPartClarification("برای فردا ساعت ۶ تا ۷", "عصر")).toContain("۶ عصر تا ۷ عصر");
     expect(applyCalendarDayPartClarification("فردا ساعت 15:00 تا 16:00", "عصر")).toBe("فردا ساعت 15:00 تا 16:00");
+  });
+
+  it("resolves terse, prefixed and common-typo day-part answers for a meeting on the following week", () => {
+    expect(normalizeCalendarDayPartAnswer("صبخ")).toBe("صبح");
+    expect(normalizeCalendarDayPartAnswer("برای صبح")).toBe("صبح");
+    const request = "من شنبه هفته دیگه ساعت 8 تا 10 جلسه دارم بزارش تو برنامم";
+    expect(isExplicitCalendarRequest(request)).toBe(true);
+    expect(extractCalendarBlockTitle(request)).toBe("جلسه");
+    const clarified = applyCalendarDayPartClarification(request, "برای صبح");
+    const parsed = parseCalendarWindow(clarified, new Date("2026-12-16T05:12:00.000Z"), "Asia/Tehran");
+    expect(parsed).toMatchObject({
+      startsAt: new Date("2026-12-26T04:30:00.000Z"),
+      endsAt: new Date("2026-12-26T06:30:00.000Z"),
+    });
   });
 
   it("recognizes Persian day-part time ranges", () => {

@@ -567,6 +567,43 @@ describe("assistant chat and tools", () => {
     expect(assistant.content.trim().length).toBeGreaterThan(0);
   });
 
+  it("resolves a Persian AM/PM follow-up and prepares a next-week meeting for approval", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-16T05:12:00.000Z"), toFake: ["Date"] });
+    const { token, user } = await signUp();
+    const provider = new ScriptedProvider([], []);
+    setAiProviderForTests(provider);
+
+    const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      message: "من شنبه هفته دیگه ساعت 8 تا 10 جلسه دارم بزارش تو برنامم",
+    });
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body.data.reply).toMatch(/صبح|بعدازظهر|24ساعته/u);
+    expect(first.body.data.pendingActions).toEqual([]);
+
+    const clarified = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      conversationId: first.body.data.conversationId,
+      message: "برای صبح",
+    });
+    expect(clarified.status, JSON.stringify(clarified.body)).toBe(200);
+    expect(clarified.body.data.toolsUsed).toEqual(["get_my_work_calendar", "commit_schedule"]);
+    expect(clarified.body.data.pendingActions).toMatchObject([{
+      tool: "commit_schedule",
+      status: "pending",
+      args: {
+        blocks: [{ title: "جلسه", startsAt: "2026-12-26T04:30:00.000Z", endsAt: "2026-12-26T06:30:00.000Z" }],
+      },
+    }]);
+    expect(clarified.body.data.reply).toContain("آمادهٔ تأیید");
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
+    expect(provider.requests).toHaveLength(0);
+
+    const actionId = clarified.body.data.pendingActions[0].id as string;
+    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body.data.status).toBe("executed");
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(1);
+  });
+
   it("read tools run immediately; write tools wait for approval", async () => {
     const { token } = await signUp();
 

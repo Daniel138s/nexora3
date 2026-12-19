@@ -137,7 +137,7 @@ export function isExplicitCalendarRequest(input: string): boolean {
   // A move/delete request can contain both a removal verb and a later "put it
   // there" phrase. Do not reinterpret that mutation as a new calendar add.
   if (detectCalendarMutationKind(text)) return false;
-  const mentionsCalendar = /(?:تقویم|calendar|(?:توی|داخل|به|در)\s*(?:برنامه|برنامم|برنامه‌م|برنامه‌ام|برنامه ام|برنامهٔ من|برنامه من))/iu.test(text);
+  const mentionsCalendar = /(?:تقویم|calendar|\bmy\s+schedule\b|(?:توی|تو|داخل|به|در)\s*(?:برنامه|برنامم|برنامه‌م|برنامه‌ام|برنامه ام|برنامهٔ من|برنامه من|برننامم))/iu.test(text);
   const calendarAction = /(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|قرار\s+بده(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|بنداز|\b(?:put|add|place|schedule|book)\b)/iu.test(text);
   // Natural Persian placement often omits the literal word "calendar":
   // «برای فردا ساعت ۱۵ تا ۱۶ زمان مطالعه بگذار». This is still an explicit
@@ -151,6 +151,8 @@ export function isExplicitCalendarRequest(input: string): boolean {
 export function extractCalendarBlockTitle(input: string): string | undefined {
   const text = preserveCaseNormalize(input);
   const lines = text.split(/\r?\n+/).map((line) => line.trim()).filter(Boolean);
+  const meetingRequest = /(?:جلسه|ملاقات|قرار)\s*(?:دارم|بذار(?:ش|شون)?|بزار(?:ش|شون)?|بگذار(?:ش|شون)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)/iu;
+  if (lines.some((line) => meetingRequest.test(line)) && isExplicitCalendarRequest(text)) return "جلسه";
   const patterns = [
     /(?:برنامه\s+)?(ناهار|صبحانه|شام|میان.?وعده|وعده\s+غذایی|lunch|breakfast|dinner|snack)\s*(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|\b(?:schedule|add|put|book)\b)/iu,
     /(?:با\s*(?:موضوع|عنوان)|موضوع|عنوان|به\s*نام|به\s*اسم|اسم(?:ش)?)\s*[:：]?\s*["'«“]?(.+?)["'»”]?\s*(?=$|\s+(?:بذار|بزار|بگذار|ثبت\s+کن|اضافه\s+کن))/iu,
@@ -175,11 +177,16 @@ export function extractCalendarBlockTitle(input: string): string | undefined {
  * This is only called when the user is answering the assistant's explicit
  * AM/PM question; it never invents a day-part from surrounding context.
  */
+export function normalizeCalendarDayPartAnswer(answer: string): string | undefined {
+  const value = normalizeDialogueText(answer).trim().replace(/[.!؟?،,]+$/u, "");
+  const match = value.match(/^(?:(?:برای|بازه|این\s+بازه|منظورم|ترجیحا|ترجیحاً|آره|اره|بله)\s+)*(صبح|صبخ|بامداد|ظهر|بعد\s*از\s*ظهر|عصر|شب|morning|afternoon|evening|night)$/iu);
+  if (!match) return undefined;
+  const answerPart = match[1]!.replace(/\s+/gu, " ");
+  return /^صبخ$/iu.test(answerPart) ? "صبح" : answerPart.replace(/بعدازظهر/iu, "بعد از ظهر");
+}
+
 export function applyCalendarDayPartClarification(input: string, answer: string): string {
-  const normalizedAnswer = normalizeDialogueText(answer);
-  const dayPart = /^(?:صبح|بامداد|ظهر|بعدازظهر|بعد از ظهر|عصر|شب|morning|afternoon|evening|night)$/iu.test(normalizedAnswer)
-    ? normalizedAnswer.replace(/بعدازظهر/iu, "بعد از ظهر")
-    : undefined;
+  const dayPart = normalizeCalendarDayPartAnswer(answer);
   if (!dayPart) return input;
   const normalizedInput = preserveCaseNormalize(input);
 
@@ -313,7 +320,9 @@ export function parseCalendarWindow(
     dateParts = localDate(now, timezone);
   } else if (explicitWeekday && weekdayReference) {
     const current = localDate(now, timezone);
-    const daysAhead = (weekdayIndexes[weekdayReference]! - current.weekday + 7) % 7;
+    const nextWeekRequested = /(?:\bnext\s+week\b|هفته\s*(?:بعد|دیگه|آینده)|هفتهٔ\s*(?:بعد|دیگه|آینده))/iu.test(value);
+    const daysAhead = (weekdayIndexes[weekdayReference]! - current.weekday + 7) % 7
+      + (nextWeekRequested ? 7 : 0);
     dateParts = addDays(current, daysAhead);
   } else if (!fallbackDate) {
     return { clarification: "برای ثبت در تقویم، روز موردنظر را هم مشخص کن؛ مثلاً امروز یا فردا." };

@@ -328,6 +328,7 @@ export function resolveChatContextIntent(messages: ChatMessage[], frame: Dialogu
   if (HYPOTHETICAL_OPERATION_CUE.test(latest)) return "general_assistance";
   if (APPLY_PROPOSED_PLAN_CUE.test(latest) && !EXPLICIT_NO_WRITE_CUE.test(latest)) return "workspace_change";
   if (isFlexibleCalendarPlacementRequest(latest)) return "workspace_change";
+  if (isExplicitCalendarRequest(latest) && !CREATE_TASK_CUE.test(normalizeDialogueText(latest))) return "workspace_change";
   // Explicit imperative recovery requests are mutations of scheduling intent,
   // even when advice heuristics also recognize words such as "missed".
   if (isExplicitRescheduleCommand(latest)) return "workspace_change";
@@ -433,6 +434,11 @@ function selectChatToolNamesInternal(intent: ChatContextIntent, text: string): s
     }
     names.add("commit_schedule");
     return [...names];
+  }
+  if (intent === "workspace_change" && isExplicitCalendarRequest(text)
+    && !CREATE_TASK_CUE.test(text) && !TASK_CUE.test(text)
+    && !ROUTINE_CUE.test(text) && !RECURRENCE_CUE.test(text)) {
+    return ["get_my_work_calendar", "commit_schedule"];
   }
   if (APPLY_PROPOSED_PLAN_CUE.test(text) && !EXPLICIT_NO_WRITE_CUE.test(text)) return ["commit_schedule"];
   if (isExplicitRescheduleCommand(text)) return ["list_my_work_tasks", "get_my_work_calendar", "propose_reschedule"];
@@ -784,6 +790,8 @@ export function requiredToolForChatTurn(
 
   if ((isFlexibleCalendarPlacementRequest(normalizedText) || isExplicitCalendarRequest(normalizedText))
     && !TASK_CUE.test(normalizedText)
+    && !ROUTINE_CUE.test(normalizedText)
+    && !RECURRENCE_CUE.test(normalizedText)
     && allowed.has("get_my_work_calendar")) {
     const calendar = successfulToolResult(conversation, "get_my_work_calendar");
     if (!calendar && !toolResult(conversation, "get_my_work_calendar")) return "get_my_work_calendar";

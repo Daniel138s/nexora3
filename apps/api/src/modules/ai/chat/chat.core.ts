@@ -16,7 +16,7 @@ import { isRetryingPendingTurn, selectAdaptiveModelHistory, trimConversation } f
 import { extractScheduleStartAfterDays } from "./schedule-start-window.js";
 import { buildWorkspaceSummary } from "../workspace-context.js";
 import { inferCalendarMutationTargetDate } from "../calendar-mutation.js";
-import { applyCalendarDayPartClarification, containsTimeRange, detectCalendarMutationKind, extractCalendarBlockTitle, extractTaskTitle, isExplicitCalendarRequest, isTaskCreationCommand, parseCalendarWindow, parseDateOnlyDueAt } from "../chat-action-planner.js";
+import { applyCalendarDayPartClarification, containsTimeRange, detectCalendarMutationKind, extractCalendarBlockTitle, extractTaskTitle, isExplicitCalendarRequest, isTaskCreationCommand, normalizeCalendarDayPartAnswer, parseCalendarWindow, parseDateOnlyDueAt } from "../chat-action-planner.js";
 import { getPersonalWorkspaceId, getWorkspaceAccess } from "../../workspaces/workspace-access.js";
 import { resumeAgentRunAfterAction } from "../agent-run.service.js";
 import { getPendingActionPreview, resolvePendingActionExpiry } from "../action-preview.service.js";
@@ -184,7 +184,7 @@ function hasTimeRangeShape(text: string): boolean {
 }
 
 function isDayPartClarification(text: string): boolean {
-  return /^(?:صبح|بامداد|ظهر|بعد\s*از\s*ظهر|عصر|شب|morning|afternoon|evening|night|am|pm)$/iu.test(normalizeDialogueText(text).trim());
+  return Boolean(normalizeCalendarDayPartAnswer(text));
 }
 
 function isPendingTaskTimeChangeRequest(text: string): boolean {
@@ -246,11 +246,11 @@ function dayPartAnswerAfterClarification(messages: ChatMessage[]): string | unde
     }
   }
   if (questionIndex < 0) return undefined;
-  const answer = messages.slice(questionIndex + 1).find((message) => message.role === "user")?.content;
-  if (!answer) return undefined;
-  return /^(?:صبح|بامداد|ظهر|عصر|بعدازظهر|بعد از ظهر|شب|morning|afternoon|evening|night)$/iu.test(normalizeDialogueText(answer))
-    ? answer
-    : undefined;
+  const answers = messages.slice(questionIndex + 1)
+    .filter((message) => message.role === "user")
+    .map((message) => normalizeCalendarDayPartAnswer(message.content))
+    .filter((answer): answer is string => Boolean(answer));
+  return answers.at(-1);
 }
 
 function hasLegacyConflictingNoonClarification(messages: ChatMessage[], pendingTitle: string): boolean {
@@ -283,6 +283,7 @@ function hasLegacyConflictingNoonClarification(messages: ChatMessage[], pendingT
 
 function assistantAskedForCalendarTime(messages: ChatMessage[]): boolean {
   const value = normalizeDialogueText(lastAssistantMessage(messages));
+  if (DAY_PART_QUESTION.test(value)) return true;
   return /(?:چه روز و چه ساعتی|چه روزی.{0,20}چه ساعتی|چه زمانی.{0,35}(?:تقویم|آزاد|بذار|بزار)|چه ساعتی.{0,20}تقویم|کدام\s*(?:زمان|ساعت)|چه\s*(?:زمان|ساعت)\s*(?:جدیدی|جدید)|ساعت\s*(?:شروع|پایان|مشخص).{0,30}(?:بگو|مشخص کن)|چه مدت|مدت هر نوبت|یک ساعت.{0,20}موافقی|what date and time|what day and time|which time|what time should|how long|what duration|broad duration.{0,20}okay|بازه.{0,35}(?:صبح|بعدازظهر|عصر|شب).{0,30}(?:مشخص|روشن)|(?:AM\s*\/\s*PM|صبح\s*\/\s*شب))/iu.test(value);
 }
 
@@ -1269,6 +1270,19 @@ async function completeChat(
       reply: chatLocale === "fa"
         ? `برنامهٔ «${activeGoalForTurn.title}» چند هفته باشد؟ مثلاً هشت هفته.`
         : `How many weeks should the plan for “${activeGoalForTurn.title}” cover? For example, eight weeks.`,
+      toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
+    };
+  }
+  const calendarRequestForDraftGoal = Boolean(activeGoalForTurn?.planStatus === "draft"
+    && previousUserTurns.some((message) => isLearningPlanRequest(message.content)
+      || isGoalExecutionRequest(message.content)
+      || referencesActiveGoal(message.content))
+    && (isExplicitCalendarRequest(latestTurnText) || isFlexibleCalendarPlacementRequest(latestTurnText)));
+  if (calendarRequestForDraftGoal && activeGoalForTurn) {
+    return {
+      reply: chatLocale === "fa"
+        ? `پیش‌نویس برنامهٔ «${activeGoalForTurn.title}» هنوز باید در Planner بازبینی و اعمال شود. بعد از اعمال، می‌توانم زمان‌های آزاد را بررسی و زمان‌بندی را برای تأیید آماده کنم؛ هنوز چیزی در تقویم ثبت نشده.`
+        : `The “${activeGoalForTurn.title}” plan is still a draft. Review and apply it in Planner first; then I can check free times and prepare the schedule for your approval. Nothing has been added to the calendar yet.`,
       toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
     };
   }
@@ -2674,6 +2688,37 @@ async function completeChat(
       }
       blocks = [{ title: title!, startsAt: parsedWindow.startsAt, endsAt: parsedWindow.endsAt }];
     }
+    const calendarReadTool = getTool("get_my_work_calendar");
+    if (!calendarReadTool) {
+      return { reply: chatLocale === "fa" ? "نتوانستم تقویم را بررسی کنم؛ چیزی برای ثبت آماده نکردم." : "I could not verify the calendar, so I did not prepare anything to save.", toolsUsed: [], pendingActions: [], semanticIntent };
+    }
+    const calendarFrom = new Date(Math.min(...blocks.map((block) => block.startsAt.getTime())));
+    const calendarTo = new Date(Math.max(...blocks.map((block) => block.endsAt.getTime())));
+    let calendarResult: unknown;
+    try {
+      const execution = await executeAiTool({
+        toolName: calendarReadTool.name,
+        input: { from: calendarFrom.toISOString(), to: calendarTo.toISOString(), limit: 60 },
+        context: { source: "chat", userId, ...(signal ? { signal } : {}) },
+      });
+      if (execution.status === "cancelled") assertChatActive(signal);
+      if (execution.status !== "success") throw new Error("Calendar query was not completed.");
+      calendarResult = execution.data;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      logger.warn({ err: error, feature: "chat", tool: "get_my_work_calendar" }, "Calendar lookup failed before preparing an exact schedule block");
+      return { reply: chatLocale === "fa" ? "نتوانستم تقویم را با اطمینان بررسی کنم؛ هیچ برنامه‌ای برای تأیید آماده نکردم." : "I could not safely check the calendar, so I did not prepare a schedule for approval.", toolsUsed: [], pendingActions: [], semanticIntent };
+    }
+    if (!isRecord(calendarResult) || !Array.isArray(calendarResult.items) || calendarResult.sampleMayBeTruncated === true) {
+      return { reply: chatLocale === "fa" ? "نتیجهٔ بررسی تقویم کامل نبود؛ برای جلوگیری از تداخل، چیزی برای ثبت آماده نکردم." : "The calendar result was incomplete, so I did not prepare a potentially conflicting block.", toolsUsed: ["get_my_work_calendar"], pendingActions: [], semanticIntent };
+    }
+    const conflicts = calendarResult.items.filter((item) => isRecord(item)
+      && typeof item.startsAt === "string" && typeof item.endsAt === "string"
+      && blocks.some((block) => new Date(item.startsAt as string) < block.endsAt && new Date(item.endsAt as string) > block.startsAt));
+    if (conflicts.length > 0) {
+      const labels = conflicts.slice(0, 4).map((item) => isRecord(item) && typeof item.title === "string" ? `«${item.title}»` : "رویداد تقویم");
+      return { reply: chatLocale === "fa" ? `این بازه با ${labels.join("، ")} تداخل دارد. زمان دیگری انتخاب کن؛ چیزی ثبت نشده است.` : `That time conflicts with ${labels.join(", ")}. Please choose another time; nothing was saved.`, toolsUsed: ["get_my_work_calendar"], pendingActions: [], semanticIntent };
+    }
     const selectedWorkspace = await getWorkspaceAccess(userId, workspaceId);
     const wantsTeamWorkspace = selectedWorkspace.type === "team" && /(?:تیم|گروه|workspace|team|project)/iu.test(contextText);
     const queued = await queuePendingAction(userId, selectedWorkspace.id, "commit_schedule", {
@@ -2691,7 +2736,7 @@ async function completeChat(
         : `Calendar block "${blocks[0]!.title}" for ${formatCalendarRange(blocks[0]!.startsAt, blocks[0]!.endsAt, chatLocale, user.timezone)} is ready for approval. It has not been added yet; select Approve & apply.`;
     return {
       reply,
-      toolsUsed: ["commit_schedule"],
+      toolsUsed: ["get_my_work_calendar", "commit_schedule"],
       pendingActions,
       semanticIntent,
     };
