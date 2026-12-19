@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-18T21:08:36.886Z",
+  "repositoryRevision": "539d14bffb3d57652bbdaaa4b34c32a9aacb7e3d",
+  "benchmarkName": "ai-foundation-offline-routing-and-stress",
+  "datasetVersion": "0405649dee127d07",
+  "executionMode": "offline",
+  "model": null,
+  "totalCases": 663,
+  "passedCases": 660,
+  "failedCases": 3,
+  "skippedCases": 0,
+  "blockedCases": 0,
+  "accuracy": 0.9955,
+  "averageInputTokens": null,
+  "averageOutputTokens": null,
+  "averageLatencyMs": 0.514,
+  "p95LatencyMs": 0.96,
+  "estimatedCost": null,
+  "failures": [
+    {
+      "caseId": "reschedule-02",
+      "checks": [
+        "intent_mismatch"
+      ]
+    },
+    {
+      "caseId": "fa-route-instruction-7",
+      "checks": [
+        "intent expected general_assistance, got workspace_insight"
+      ]
+    },
+    {
+      "caseId": "en-route-reschedule-4",
+      "checks": [
+        "intent expected workspace_change, got workspace_insight"
+      ]
+    }
+  ]
+}

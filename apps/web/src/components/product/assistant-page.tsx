@@ -606,9 +606,9 @@ export function AssistantProductPage() {
   const busy = chat.isPending || createConversation.isPending;
 
   return (
-    <div className="product-page assistant-page assistant-page-v14">
-      <div className={`assistant-product-grid assistant-product-grid-v13 assistant-product-grid-v14 ${contextOpen ? "has-context" : ""}`}>
-        <aside id="assistant-conversation-sidebar" className="assistant-conversation-sidebar" aria-label={t("گفتگوهای قبلی", "Conversation history")}>
+    <div className="product-page assistant-page assistant-page-v14 assistant-page-v15">
+      <div className={`assistant-product-grid assistant-product-grid-v13 assistant-product-grid-v14 assistant-product-grid-v15 ${contextOpen ? "has-context" : ""}`}>
+        <aside id="assistant-conversation-sidebar" className="assistant-conversation-sidebar assistant-conversation-sidebar-v15" aria-label={t("گفتگوهای قبلی", "Conversation history")}>
           <div className="assistant-conversation-sidebar-top">
             <label className="assistant-history-search"><Search size={14} /><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
             <button type="button" className="assistant-sidebar-new-chat" disabled={busy} onClick={newChat}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</button>

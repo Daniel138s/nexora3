@@ -37,6 +37,8 @@ export type StructuredRequest = {
    * is already in `prompt`); the deterministic mock provider uses it.
    */
   context?: unknown;
+  /** Cancels a structured request when its parent chat/tool request is aborted. */
+  signal?: AbortSignal;
 };
 
 export type ConverseRequest = {

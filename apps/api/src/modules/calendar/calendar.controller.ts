@@ -15,6 +15,33 @@ import {
   updateExternalCalendarEventSchema,
 } from "./calendar.schema.js";
 
+export const googleWebhook: RequestHandler = async (req, res) => {
+  const accepted = await service.receiveGoogleCalendarPush(req.headers);
+  if (!accepted) {
+    res.status(401).end();
+    return;
+  }
+  res.status(204).end();
+};
+
+export const microsoftWebhook: RequestHandler = async (req, res) => {
+  const validationToken = req.query.validationToken;
+  if (typeof validationToken === "string") {
+    if (!validationToken || validationToken.length > 4096) {
+      res.status(400).end();
+      return;
+    }
+    res.status(200).type("text/plain").send(validationToken);
+    return;
+  }
+  const result = await service.receiveMicrosoftCalendarPush(req.body);
+  if (result.notifications > 0 && result.accepted === 0) {
+    res.status(401).end();
+    return;
+  }
+  res.status(202).end();
+};
+
 export const startOAuth: RequestHandler = async (req, res) => {
   const provider = parse(calendarProviderSchema, req.params.provider);
   const workspace = requireWorkspace(req);

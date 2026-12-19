@@ -40,6 +40,33 @@ function collectingTaskState(): DialogueState {
 }
 
 describe("persistent dialogue state", () => {
+  it("does not turn an affirmative title approval such as 'خوبه' into the title slot", () => {
+    const first = deriveDialogueState({
+      ...baseInput,
+      previous: null,
+      messages: [
+        { role: "user", content: "برای تقویم یک برنامه بساز" },
+        { role: "assistant", content: "عنوان برنامه چی باشه؟" },
+      ],
+      assistantMessage: "عنوان برنامه چی باشه؟",
+      phase: "final",
+    });
+    const approved = deriveDialogueState({
+      ...baseInput,
+      previous: first,
+      messages: [
+        { role: "user", content: "برای تقویم یک برنامه بساز" },
+        { role: "assistant", content: "عنوان برنامه چی باشه؟" },
+        { role: "user", content: "خوبه" },
+        { role: "assistant", content: "عنوان «مطالعه Deep Learning» مورد تأیید است." },
+      ],
+      assistantMessage: "عنوان «مطالعه Deep Learning» مورد تأیید است.",
+      phase: "final",
+    });
+
+    expect(approved.slots.title).toBeUndefined();
+  });
+
   it("persists model-grounded task title and date/time expressions across a day-part clarification", () => {
     const originalRequest = "برای فردا یک تسک به اسم «فیزیک 4 - تست تقویم» بساز، از ساعت ۶ تا ۸";
     const understanding: ConversationUnderstanding = {
@@ -711,6 +738,79 @@ describe("persistent dialogue state", () => {
       schedulingStatus: "proposal_ready",
       userApprovalStatus: "calendar_review",
     });
+  });
+
+  it("tracks schedule proposal approval, execution, partial completion, and rejection", () => {
+    const goalState = deriveDialogueState({
+      ...baseInput,
+      previous: null,
+      messages: [{ role: "user", content: "I want to learn Deep Learning over the next eight weeks." }],
+      phase: "final",
+    });
+    const goalContextId = goalState.activeGoals?.[0]?.id;
+    const applied = deriveDialogueState({
+      ...baseInput,
+      previous: goalState,
+      messages: [
+        { role: "user", content: "I want to learn Deep Learning over the next eight weeks." },
+        { role: "assistant", content: "The plan draft is ready." },
+        { role: "user", content: "Now schedule those tasks." },
+      ],
+      activeGoalExecution: { goalContextId: goalContextId!, goalId: "db-goal-a", taskIds: ["task-a", "task-b"], scheduleProposalId: "proposal-a" },
+      phase: "final",
+    });
+    const messages = [
+      { role: "user" as const, content: "Now schedule those tasks." },
+      { role: "assistant" as const, content: "The schedule is awaiting approval." },
+    ];
+    const action = {
+      id: "schedule-action",
+      tool: "commit_schedule",
+      expiresAt: new Date(now.getTime() + 60 * 60_000),
+      args: { proposalId: "proposal-a" },
+    };
+    const awaiting = deriveDialogueState({
+      ...baseInput,
+      previous: applied,
+      messages,
+      pendingActions: [{ ...action, status: "pending" }],
+      phase: "final",
+    });
+    expect(awaiting.activeGoals?.[0]).toMatchObject({ schedulingStatus: "awaiting_confirmation", userApprovalStatus: "calendar_review" });
+
+    const scheduled = deriveDialogueState({
+      ...baseInput,
+      previous: awaiting,
+      messages: [...messages, { role: "user", content: "I approved it." }],
+      pendingActions: [{ ...action, status: "executed", result: { blocks: [
+        { id: "event-a", taskId: "task-a" }, { id: "event-b", taskId: "task-b" },
+      ] } }],
+      phase: "final",
+    });
+    expect(scheduled.activeGoals?.[0]).toMatchObject({
+      associatedCalendarEvents: ["event-a", "event-b"],
+      schedulingStatus: "scheduled",
+      userApprovalStatus: "approved",
+      stage: "execution",
+    });
+
+    const partial = deriveDialogueState({
+      ...baseInput,
+      previous: awaiting,
+      messages: [...messages, { role: "user", content: "I approved it." }],
+      pendingActions: [{ ...action, status: "executed", result: { blocks: [{ id: "event-a", taskId: "task-a" }] } }],
+      phase: "final",
+    });
+    expect(partial.activeGoals?.[0]).toMatchObject({ associatedCalendarEvents: ["event-a"], schedulingStatus: "partially_scheduled" });
+
+    const rejected = deriveDialogueState({
+      ...baseInput,
+      previous: awaiting,
+      messages: [...messages, { role: "user", content: "I rejected it." }],
+      pendingActions: [{ ...action, status: "rejected" }],
+      phase: "final",
+    });
+    expect(rejected.activeGoals?.[0]).toMatchObject({ schedulingStatus: "proposal_ready", userApprovalStatus: "rejected", stage: "scheduling" });
   });
 
   it("ignores expired and unknown-version state payloads", () => {

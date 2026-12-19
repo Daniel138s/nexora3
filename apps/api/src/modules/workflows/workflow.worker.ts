@@ -187,10 +187,8 @@ async function processEvent(eventId: string) {
         workspaceId: event.workspaceId,
         eventId: event.id,
       });
-      if (scheduling.status === "scheduled") {
-        logger.info({ eventId, taskId: event.entityId, blockId: scheduling.blockId }, "New task automatically scheduled");
-      } else if (scheduling.status === "unscheduled") {
-        logger.info({ eventId, taskId: event.entityId, reason: scheduling.reason }, "New task could not be automatically scheduled");
+      if (scheduling.status === "delegated_to_schedule_trigger") {
+        logger.info({ eventId, taskId: event.entityId }, "New task scheduling delegated to the audited schedule-trigger pipeline");
       }
     }
 

@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-18T21:32:45.107Z",
+  "baselineRevision": "539d14bffb3d57652bbdaaa4b34c32a9aacb7e3d",
+  "currentRevision": "539d14bffb3d57652bbdaaa4b34c32a9aacb7e3d",
+  "baselineDatasetVersion": "0405649dee127d07",
+  "currentDatasetVersion": "a344c112e9e948b1",
+  "datasetChanged": true,
+  "baselineSourceTreeDigest": null,
+  "currentSourceTreeDigest": "11c94a757901da33",
+  "baselineFailedCases": 3,
+  "currentFailedCases": 0,
+  "newlyFailedCaseIds": [],
+  "resolvedCaseIds": [
+    "en-route-reschedule-4",
+    "fa-route-instruction-7",
+    "reschedule-02"
+  ],
+  "regressionCount": 0,
+  "regressions": [],
+  "currentReportPath": "benchmarks/latest/ai-foundation-v1.json"
+}

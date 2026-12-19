@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-18T21:32:45.107Z",
+  "repositoryRevision": "539d14bffb3d57652bbdaaa4b34c32a9aacb7e3d",
+  "sourceTreeDigest": "11c94a757901da33",
+  "benchmarkName": "ai-foundation-offline-routing-and-stress",
+  "datasetVersion": "a344c112e9e948b1",
+  "executionMode": "offline",
+  "model": null,
+  "totalCases": 663,
+  "passedCases": 663,
+  "failedCases": 0,
+  "skippedCases": 0,
+  "blockedCases": 0,
+  "accuracy": 1,
+  "averageInputTokens": null,
+  "averageOutputTokens": null,
+  "averageLatencyMs": 0.557,
+  "p95LatencyMs": 1.215,
+  "estimatedCost": null,
+  "failures": []
+}

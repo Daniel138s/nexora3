@@ -8,6 +8,7 @@ const baseProposal: PlannerResult = {
     { taskId: "task-a", title: "Prepare report", startsAt: new Date("2026-12-04T10:00:00.000Z"), endsAt: new Date("2026-12-04T11:00:00.000Z") },
   ],
   taskDecisions: [],
+  overflow: [],
   unscheduled: [
     { taskId: "task-b", title: "Review dependency", reason: "Blocked by unfinished prerequisite task(s): Prepare report." },
     { taskId: "task-c", title: "Long focus task", reason: "This task needs one uninterrupted block, but its estimate is longer than the available focus block. Allow splitting or reduce the estimate." },

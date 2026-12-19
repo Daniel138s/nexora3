@@ -67,6 +67,7 @@ export async function generateValidated<S extends ZodType>(options: {
   schema: S;
   context: unknown;
   maxOutputTokens?: number;
+  signal?: AbortSignal;
   check: (value: z.output<S>) => PlanCheck;
 }): Promise<{ value: z.output<S>; warnings: string[] }> {
   const feature = options.feature ?? "structured";
@@ -82,6 +83,7 @@ export async function generateValidated<S extends ZodType>(options: {
       schema: options.schema,
       context: options.context,
       ...(options.maxOutputTokens !== undefined ? { maxOutputTokens: options.maxOutputTokens } : {}),
+      ...(options.signal ? { signal: options.signal } : {}),
     });
 
     const parsed = options.schema.safeParse(raw);

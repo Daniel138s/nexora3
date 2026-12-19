@@ -32,6 +32,28 @@ function futureLocalStart(daysAhead: number, timezone: string): Date {
 }
 
 describe("schedule blocks", () => {
+  it("keeps AI provenance server-owned and pins a block after a manual time change", async () => {
+    const { token, user } = await setup();
+    const start = futureLocalStart(2, user.timezone);
+    const end = new Date(start.getTime() + 30 * 60_000);
+    const created = await request(app).post(`${API}/schedule/blocks`).set(bearer(token)).send(block(start.toISOString(), end.toISOString()));
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({ createdByAI: false, lockedByUser: false });
+
+    const attemptedClientPin = await request(app)
+      .patch(`${API}/schedule/blocks/${created.body.data.id}`)
+      .set(bearer(token))
+      .send({ lockedByUser: false });
+    expect(attemptedClientPin.status).toBe(400);
+
+    const manuallyMoved = await request(app)
+      .patch(`${API}/schedule/blocks/${created.body.data.id}`)
+      .set(bearer(token))
+      .send({ startsAt: new Date(start.getTime() + 60 * 60_000).toISOString() });
+    expect(manuallyMoved.status).toBe(200);
+    expect(manuallyMoved.body.data).toMatchObject({ createdByAI: false, lockedByUser: true });
+  });
+
   it("creates, lists, updates and deletes a block", async () => {
     const { token, user } = await setup();
     const start = futureLocalStart(2, user.timezone);

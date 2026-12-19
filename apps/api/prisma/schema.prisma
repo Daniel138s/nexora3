@@ -78,6 +78,37 @@ enum ScheduleBlockStatus {
   cancelled
 }
 
+enum TaskDeadlineType {
+  hard
+  soft
+}
+
+enum ScheduleAutomationLevel {
+  manual
+  suggest
+  auto_schedule
+  auto_reschedule
+}
+
+enum ScheduleTriggerType {
+  task_created
+  task_updated
+  task_overrun
+  block_missed
+  external_calendar_changed
+  availability_changed
+  focus_session_completed
+  manual_replan
+}
+
+enum ScheduleChangeSetStatus {
+  proposed
+  applied
+  undone
+  rejected
+  expired
+}
+
 enum SchedulePlanProposalStatus {
   draft
   applied
@@ -227,6 +258,12 @@ enum CalendarConnectionStatus {
   revoked
 }
 
+enum CalendarSyncJobStatus {
+  pending
+  processing
+  completed
+}
+
 enum WorkspaceEventStatus {
   pending
   processing
@@ -317,6 +354,8 @@ model User {
   createdProjectMilestones ProjectMilestone[]
   createdTaskRecurrences TaskRecurrence[]
   schedulePlanProposals SchedulePlanProposal[]
+  scheduleTriggers     ScheduleTrigger[]
+  scheduleChangeSets   ScheduleChangeSet[]
 
   @@index([status, createdAt])
   @@index([role, status])
@@ -359,6 +398,8 @@ model Workspace {
   notifications WorkspaceNotification[]
   projectMilestones ProjectMilestone[]
   taskRecurrences TaskRecurrence[]
+  scheduleTriggers ScheduleTrigger[]
+  scheduleChangeSets ScheduleChangeSet[]
 
   @@index([ownerId, type])
   @@index([type, updatedAt])
@@ -410,6 +451,7 @@ model UserPreference {
   maxDailyWorkMinutes Int    @default(360)
   bufferMinutes       Int    @default(10)
   autoScheduleNewTasks Boolean @default(false)
+  automationLevel     ScheduleAutomationLevel @default(suggest)
   shareAvailabilityWithWorkspace Boolean @default(false)
   // Array of { weekday: 0-6 (0 = Sunday), start: "HH:mm", end: "HH:mm" }
   availability      Json
@@ -599,6 +641,7 @@ model Task {
   priority         TaskPriority @default(medium)
   startAt          DateTime?
   dueAt            DateTime?
+  deadlineType     TaskDeadlineType @default(soft)
   estimatedMinutes Int?
   position         Int          @default(0)
   completedAt      DateTime?
@@ -784,6 +827,9 @@ model ScheduleBlock {
   endsAt    DateTime
   status              ScheduleBlockStatus @default(planned)
   routineOccurrenceId String?             @unique @db.Uuid
+  lockedByUser        Boolean             @default(false)
+  createdByAI         Boolean             @default(false)
+  version             Int                 @default(1)
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
 
@@ -797,6 +843,56 @@ model ScheduleBlock {
   @@index([userId, status, endsAt])
 }
 
+
+model ScheduleTrigger {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  userId      String              @db.Uuid
+  workspaceId String              @db.Uuid
+  type        ScheduleTriggerType
+  scopeStart  DateTime?
+  scopeEnd    DateTime?
+  payload     Json                @default("{}")
+  createdAt   DateTime            @default(now())
+  processedAt DateTime?
+  attempts   Int      @default(0)
+  lastError  String?  @db.VarChar(500)
+  nextAttemptAt DateTime?
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([userId, processedAt, createdAt])
+  @@index([processedAt, nextAttemptAt, createdAt])
+  @@index([workspaceId, type, createdAt])
+}
+
+model ScheduleChangeSet {
+  id                 String                  @id @default(uuid(7)) @db.Uuid
+  userId             String                  @db.Uuid
+  workspaceId        String?                 @db.Uuid
+  status             ScheduleChangeSetStatus @default(proposed)
+  automatic          Boolean                 @default(false)
+  actor              String                  @default("user") @db.VarChar(24)
+  triggerIds         String[]                @default([])
+  changeSet          Json
+  beforeSnapshot     Json?
+  afterSnapshot      Json?
+  taskSnapshot       Json?
+  movedBlockCount    Int                     @default(0)
+  unscheduledTaskCount Int                   @default(0)
+  totalTaskCount     Int                     @default(0)
+  createdAt          DateTime                @default(now())
+  appliedAt          DateTime?
+  undoneAt           DateTime?
+  expiresAt          DateTime?
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status, createdAt])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
 
 model SchedulePlanProposal {
   id           String                     @id @default(uuid(7)) @db.Uuid
@@ -1077,6 +1173,7 @@ model AgentRunStep {
 model AuditLog {
   id        String   @id @default(uuid(7)) @db.Uuid
   userId    String?  @db.Uuid
+  actor     String   @default("user") @db.VarChar(24)
   action    String
   entity    String?
   entityId  String?
@@ -1423,8 +1520,13 @@ model CalendarConnection {
   scopes                String[]                @default([])
   status                CalendarConnectionStatus @default(active)
   lastSyncedAt          DateTime?
+  lastFullSyncAt        DateTime?
   nextSyncAt            DateTime?
   syncLockedAt          DateTime?
+  googleSyncToken       String?                 @db.Text
+  microsoftDeltaLink    String?                 @db.Text
+  microsoftDeltaWindowStart DateTime?
+  microsoftDeltaWindowEnd   DateTime?
   lastError             String?                 @db.VarChar(500)
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
@@ -1432,10 +1534,48 @@ model CalendarConnection {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   events    CalendarExternalEvent[]
+  watches   CalendarWatch[]
+  syncJob   CalendarSyncJob?
 
   @@unique([userId, workspaceId, provider])
   @@index([workspaceId, userId, status])
   @@index([status, nextSyncAt, syncLockedAt])
+}
+
+/// Provider push subscriptions. Only the hash of the callback secret is persisted.
+model CalendarWatch {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  connectionId String   @db.Uuid
+  channelId    String   @unique @db.VarChar(180)
+  resourceId   String   @db.Text
+  expiresAt    DateTime
+  tokenHash    String   @db.VarChar(64)
+  createdAt    DateTime @default(now())
+
+  connection CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId, expiresAt])
+  @@index([expiresAt])
+}
+
+/// One coalescing dirty job per connection; repeated provider notifications bump revision.
+model CalendarSyncJob {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  connectionId    String              @unique @db.Uuid
+  dirtyAt         DateTime            @default(now())
+  nextAttemptAt   DateTime            @default(now())
+  revision        Int                 @default(1)
+  claimedRevision Int?
+  status          CalendarSyncJobStatus @default(pending)
+  lockedAt        DateTime?
+  attempts        Int                 @default(0)
+  lastError       String?             @db.VarChar(500)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  connection CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt, dirtyAt, lockedAt])
 }
 
 /// Short-lived, one-use OAuth state with PKCE verifier encrypted at rest.

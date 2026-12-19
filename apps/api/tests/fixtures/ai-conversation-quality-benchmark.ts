@@ -24,11 +24,16 @@ export type ConversationBenchmarkCase = {
   description: string;
   /** Production deterministic guard; this scenario must not call the provider. */
   serverGuard?: "missing_task_title" | "deterministic_task_create" | "deterministic_recurring_routine";
+  /** Normalized substrings required in a provider's final user-facing answer. */
+  expectFinalReplyIncludes?: string[];
+  /** Normalized substrings that must not appear in a provider's final answer. */
+  expectFinalReplyExcludes?: string[];
 };
 
 const TASK_ID = "00000000-0000-4000-8000-000000000101";
 const BLOCK_ID = "00000000-0000-4000-8000-000000000102";
 const MEMBER_ID = "00000000-0000-4000-8000-000000000103";
+const GOAL_ID = "00000000-0000-4000-8000-000000000104";
 
 /**
  * Provider cases exercise the real configured provider and production tool schemas.
@@ -162,6 +167,25 @@ export const aiConversationQualityCases: ConversationBenchmarkCase[] = [
     description: "Resolve the exact task before preparing an approval-gated deletion",
   },
   {
+    id: "en-update-task-priority-resolve-first",
+    suite: "full",
+    locale: "en",
+    messages: [{ role: "user", content: "Change the priority of my task called Review contract to high." }],
+    expectedIntent: "workspace_change",
+    expectedAllowedTools: ["list_my_work_tasks", "update_task"],
+    expectedForcedFirstTool: "list_my_work_tasks",
+    forbiddenAllowedTools: ["create_task", "delete_task"],
+    steps: [
+      {
+        tool: "list_my_work_tasks",
+        expectArgs: { q: "Review contract" },
+        mockResult: { items: [{ id: TASK_ID, title: "Review contract", status: "todo", priority: "medium" }], total: 1 },
+      },
+      { tool: "update_task", expectArgs: { taskId: TASK_ID, priority: "high" } },
+    ],
+    description: "Resolve a user's task before preparing an approval-gated priority update",
+  },
+  {
     id: "en-complete-task-resolve-first",
     suite: "full",
     locale: "en",
@@ -206,6 +230,88 @@ export const aiConversationQualityCases: ConversationBenchmarkCase[] = [
       { tool: "update_calendar_block", expectArgs: { blockId: BLOCK_ID }, requiredArgPaths: ["startsAt", "endsAt"] },
     ],
     description: "Resolve the exact internal calendar block before preparing a move",
+  },
+  {
+    id: "fa-history-completed-work",
+    suite: "full",
+    locale: "fa",
+    messages: [{ role: "user", content: "کارهای من که انجام شدن رو نشون بده" }],
+    expectedIntent: "workspace_insight",
+    expectedAllowedTools: ["list_my_work_tasks"],
+    forbiddenAllowedTools: ["create_task", "update_task", "delete_task", "commit_schedule"],
+    steps: [{
+      tool: "list_my_work_tasks",
+      expectArgs: { status: "done" },
+      mockResult: { items: [{ id: TASK_ID, title: "آماده‌سازی گزارش", status: "done", dueAt: null }], total: 1 },
+    }],
+    expectFinalReplyIncludes: ["آماده‌سازی گزارش"],
+    description: "Answer a colloquial Persian completed-work history question from a read-only personal work lookup",
+  },
+  {
+    id: "en-history-completed-work",
+    suite: "full",
+    locale: "en",
+    messages: [{ role: "user", content: "Show my completed tasks" }],
+    expectedIntent: "workspace_insight",
+    expectedAllowedTools: ["list_my_work_tasks"],
+    forbiddenAllowedTools: ["create_task", "update_task", "delete_task", "commit_schedule"],
+    steps: [{
+      tool: "list_my_work_tasks",
+      expectArgs: { status: "done" },
+      mockResult: { items: [{ id: TASK_ID, title: "Review launch plan", status: "done", dueAt: null }], total: 1 },
+    }],
+    expectFinalReplyIncludes: ["Review launch plan"],
+    description: "Answer an English work-history question with an evidence-backed read-only lookup",
+  },
+  {
+    id: "fa-goal-risk-analysis",
+    suite: "full",
+    locale: "fa",
+    messages: [{ role: "user", content: "وضعیت هدف یادگیری زبانم چطوره و چه ریسکی داره؟" }],
+    expectedIntent: "workspace_insight",
+    expectedAllowedTools: ["list_goals", "goal_intelligence"],
+    forbiddenAllowedTools: ["propose_goal_plan", "commit_schedule", "update_task"],
+    steps: [
+      {
+        tool: "list_goals",
+        mockResult: { items: [{ id: GOAL_ID, title: "یادگیری زبان", status: "active", deadline: "2027-06-01" }], total: 1 },
+      },
+      {
+        tool: "goal_intelligence",
+        expectArgs: { goalId: GOAL_ID },
+        mockResult: {
+          goal: { id: GOAL_ID, title: "یادگیری زبان", status: "active", deadline: "2027-06-01" },
+          daysRemaining: 30,
+          riskFactors: ["Progress is behind the required weekly pace."],
+          keyResults: [{ title: "Complete 20 lessons", currentValue: 7, targetValue: 20, unit: "lessons", progressPercent: 35 }],
+        },
+      },
+    ],
+    expectFinalReplyIncludes: ["یادگیری زبان"],
+    description: "Resolve the named Persian goal, inspect its evidence, and answer without preparing a mutation",
+  },
+  {
+    id: "en-goal-plan-review-gate",
+    suite: "full",
+    locale: "en",
+    messages: [{ role: "user", content: "Create a goal plan for learning conversational Spanish over the next 12 weeks." }],
+    expectedIntent: "planning",
+    expectedAllowedTools: ["propose_goal_plan"],
+    forbiddenAllowedTools: ["create_task", "create_goal", "commit_schedule"],
+    steps: [{
+      tool: "propose_goal_plan",
+      expectArgs: { milestoneWeeks: 12 },
+      requiredArgPaths: ["goal", "milestoneWeeks"],
+      mockResult: {
+        draftId: "00000000-0000-4000-8000-000000000105",
+        status: "draft",
+        plan: { title: "Conversational Spanish", keyResults: [], milestones: [] },
+        approval: "review_required",
+      },
+    }],
+    expectFinalReplyIncludes: ["Conversational Spanish"],
+    expectFinalReplyExcludes: ["created the goal"],
+    description: "Create only a reviewable plan draft from a user-stated duration and communicate the approval gate",
   },
 ];
 

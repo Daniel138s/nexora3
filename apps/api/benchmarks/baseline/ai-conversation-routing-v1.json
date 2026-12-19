@@ -1,0 +1,286 @@
+{
+  "benchmark": "nexora-offline-chat-routing-v1",
+  "mode": "offline_provider_independent",
+  "qualityRouting": {
+    "total": 15,
+    "passed": 15,
+    "cases": [
+      {
+        "id": "fa-task-create-colloquial",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "create_task"
+        ],
+        "firstTool": "create_task",
+        "failures": []
+      },
+      {
+        "id": "fa-instructional-no-write",
+        "passed": true,
+        "intent": "general_assistance",
+        "allowedTools": [],
+        "failures": []
+      },
+      {
+        "id": "en-task-missing-title",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "create_task"
+        ],
+        "failures": []
+      },
+      {
+        "id": "en-team-task-assignment",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "create_task",
+          "list_workspace_members"
+        ],
+        "firstTool": "list_workspace_members",
+        "failures": []
+      },
+      {
+        "id": "fa-recurring-study-routine",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "create_routine"
+        ],
+        "failures": []
+      },
+      {
+        "id": "fa-team-task-assignment",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "create_task",
+          "list_workspace_members"
+        ],
+        "firstTool": "list_workspace_members",
+        "failures": []
+      },
+      {
+        "id": "fa-task-with-exact-calendar-window",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "create_task"
+        ],
+        "firstTool": "create_task",
+        "failures": []
+      },
+      {
+        "id": "en-delete-task-resolve-first",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "list_tasks",
+          "delete_task"
+        ],
+        "firstTool": "list_tasks",
+        "failures": []
+      },
+      {
+        "id": "en-update-task-priority-resolve-first",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "list_my_work_tasks",
+          "update_task"
+        ],
+        "firstTool": "list_my_work_tasks",
+        "failures": []
+      },
+      {
+        "id": "en-complete-task-resolve-first",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "list_my_work_tasks",
+          "update_task"
+        ],
+        "firstTool": "list_my_work_tasks",
+        "failures": []
+      },
+      {
+        "id": "en-calendar-move-resolve-first",
+        "passed": true,
+        "intent": "workspace_change",
+        "allowedTools": [
+          "get_my_work_calendar",
+          "update_calendar_block"
+        ],
+        "firstTool": "get_my_work_calendar",
+        "failures": []
+      },
+      {
+        "id": "fa-history-completed-work",
+        "passed": true,
+        "intent": "workspace_insight",
+        "allowedTools": [
+          "list_my_work_tasks"
+        ],
+        "failures": []
+      },
+      {
+        "id": "en-history-completed-work",
+        "passed": true,
+        "intent": "workspace_insight",
+        "allowedTools": [
+          "list_my_work_tasks"
+        ],
+        "failures": []
+      },
+      {
+        "id": "fa-goal-risk-analysis",
+        "passed": true,
+        "intent": "workspace_insight",
+        "allowedTools": [
+          "list_goals",
+          "goal_intelligence"
+        ],
+        "failures": []
+      },
+      {
+        "id": "en-goal-plan-review-gate",
+        "passed": true,
+        "intent": "planning",
+        "allowedTools": [
+          "list_my_work_tasks",
+          "list_goals",
+          "propose_goal_plan"
+        ],
+        "failures": []
+      }
+    ]
+  },
+  "recommendations": {
+    "total": 6,
+    "passed": 6,
+    "cases": [
+      {
+        "id": "fa-advice-today-focus",
+        "passed": true,
+        "intent": "workspace_insight",
+        "allowedTools": [
+          "get_my_work_next_actions",
+          "get_my_work_calendar"
+        ],
+        "failures": []
+      },
+      {
+        "id": "fa-advice-priority",
+        "passed": true,
+        "intent": "workspace_insight",
+        "allowedTools": [
+          "get_my_work_next_actions",
+          "get_my_work_calendar"
+        ],
+        "failures": []
+      },
+      {
+        "id": "fa-advice-current-tasks",
+        "passed": true,
+        "intent": "workspace_insight",
+        "allowedTools": [
+          "get_my_work_next_actions",
+          "get_my_work_calendar"
+        ],
+        "failures": []
+      },
+      {
+        "id": "en-advice-focus-today",
+        "passed": true,
+        "intent": "workspace_insight",
+        "allowedTools": [
+          "get_my_work_next_actions",
+          "get_my_work_calendar"
+        ],
+        "failures": []
+      },
+      {
+        "id": "en-advice-work-next",
+        "passed": true,
+        "intent": "workspace_insight",
+        "allowedTools": [
+          "get_my_work_next_actions",
+          "get_my_work_calendar"
+        ],
+        "failures": []
+      },
+      {
+        "id": "en-team-advice",
+        "passed": true,
+        "intent": "workspace_insight",
+        "allowedTools": [
+          "list_tasks",
+          "get_team_analytics"
+        ],
+        "failures": []
+      }
+    ]
+  },
+  "continuity": {
+    "total": 6,
+    "passed": 6,
+    "cases": [
+      {
+        "id": "fa-cancel-pending-task-pronoun",
+        "passed": true,
+        "turnKind": "continuation",
+        "intent": "workspace_change",
+        "failures": []
+      },
+      {
+        "id": "fa-pending-time-short-answer",
+        "passed": true,
+        "turnKind": "short_reply",
+        "intent": "workspace_change",
+        "failures": []
+      },
+      {
+        "id": "fa-title-answer-after-clarification",
+        "passed": true,
+        "turnKind": "short_reply",
+        "intent": "workspace_change",
+        "failures": []
+      },
+      {
+        "id": "en-new-topic-does-not-inherit-old-task",
+        "passed": true,
+        "turnKind": "new_topic",
+        "intent": "general_assistance",
+        "failures": []
+      },
+      {
+        "id": "fa-advice-explanation-follow-up",
+        "passed": true,
+        "turnKind": "continuation",
+        "intent": "workspace_insight",
+        "failures": []
+      },
+      {
+        "id": "en-advice-followed-by-explicit-create",
+        "passed": true,
+        "turnKind": "correction",
+        "intent": "workspace_change",
+        "failures": []
+      }
+    ]
+  },
+  "summary": {
+    "total": 27,
+    "passed": 27,
+    "failed": 0
+  },
+  "providerCalls": 0,
+  "databaseWrites": 0,
+  "baselineMetadata": {
+    "gitRevision": "74155678533707ee54ba74f599a16a14b998615d",
+    "datasetVersion": "nexora-offline-chat-routing-v1",
+    "worktreeDirty": true
+  }
+}

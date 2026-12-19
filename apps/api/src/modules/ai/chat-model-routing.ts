@@ -77,9 +77,9 @@ export function shouldUseCompactActionPrompt(input: {
 }
 
 /**
- * A compact read-only system prompt is safe only when exactly one narrow read
- * tool is exposed and no planning, continuity, memory, or extra evidence is
- * required. Mutating tools are never eligible.
+ * A compact read-only system prompt is safe for a small set of registered read
+ * tools when no planning, continuity, memory, or extra evidence is required.
+ * Mutating tools are never eligible; the prompt adds rules for each selected domain.
  */
 export function shouldUseCompactReadPrompt(input: {
   intent: ChatContextIntent;
@@ -93,15 +93,15 @@ export function shouldUseCompactReadPrompt(input: {
   hasMemory: boolean;
   hasSituation: boolean;
 }): boolean {
-  if (input.intent !== "workspace_insight" || input.toolNames.length !== 1) return false;
+  if (input.intent !== "workspace_insight" || input.toolNames.length === 0 || input.toolNames.length > 3) return false;
   if (input.hasContinuity || input.hasPendingAction || input.hasDialogueState || input.hasConversationUnderstanding) return false;
   if (input.hasWorkspaceContext || input.hasPrefetch || input.hasMemory || input.hasSituation) return false;
   const safeReadTools = new Set([
     "list_my_work_tasks", "list_tasks", "list_goals", "list_projects",
     "get_my_work_calendar", "get_calendar", "list_routines", "get_progress",
-    "get_focus_insights", "list_workspace_members", "get_team_analytics",
+    "get_focus_insights", "list_workspace_members", "get_team_analytics", "goal_intelligence",
     "get_project_timeline", "search_documents",
   ]);
-  return safeReadTools.has(input.toolNames[0] ?? "");
+  return input.toolNames.every((toolName) => safeReadTools.has(toolName));
 }
 

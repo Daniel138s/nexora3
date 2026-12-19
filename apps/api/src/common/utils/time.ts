@@ -176,6 +176,15 @@ export function moveLocalTimeRangeToDate(
  * Calendar-day arithmetic avoids the one-hour drift caused by adding fixed
  * 24-hour durations across daylight-saving transitions.
  */
+export function plannerHorizonOffsetForCalendarDayCount(calendarDays: number): number {
+  if (!Number.isInteger(calendarDays) || calendarDays < 1 || calendarDays > 366) {
+    throw new RangeError("calendarDays must be an integer between 1 and 366");
+  }
+  // Planner horizonDays is a maximum inclusive day offset: 0 means today;
+  // 1 means today plus tomorrow. Public day counts instead count included dates.
+  return calendarDays - 1;
+}
+
 export function planningHorizonEnd(
   now: Date,
   timezone: string,

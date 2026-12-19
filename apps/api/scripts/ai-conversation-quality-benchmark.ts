@@ -154,6 +154,10 @@ function matchesExpectedArgs(actual: unknown, expected: Record<string, unknown> 
   return deepPartialMatch(actual, expected);
 }
 
+function normalizeFinalReply(text: string): string {
+  return text.normalize("NFKC").toLocaleLowerCase().replace(/[\s\p{P}\p{S}]+/gu, " ").trim();
+}
+
 function materializeSyntheticResult(value: unknown, now = new Date()): unknown {
   if (typeof value === "string") {
     if (value === "$BENCHMARK_NOW") return now.toISOString();
@@ -282,7 +286,9 @@ async function runLiveCase(
   const actualTools: string[] = [];
   const forcedTools: string[] = [];
   const turnId = randomUUID();
-  const maxRounds = Math.max(1, scenario.steps.length);
+  // Read-only lookup chains need one additional provider turn to produce the
+  // user-facing answer after synthetic tool results have been returned.
+  const maxRounds = Math.max(1, scenario.steps.length + 1);
   let terminalText = "";
 
   for (let round = 0; round < maxRounds; round += 1) {
@@ -372,7 +378,16 @@ async function runLiveCase(
   const outputTokens = caseUsage.reduce((sum, event) => sum + eventTokenUsage(event).outputTokens, 0);
   const actualDurationMs = Date.now() - startedAt;
   if (actualTools.length !== expectedTools.length) failures.push(`tool sequence length expected ${expectedTools.length}, received ${actualTools.length}`);
-  if (expectedTools.length === 0 && !terminalText.trim()) failures.push("expected a concise clarification or answer, received blank text");
+  if ((expectedTools.length === 0 || scenario.expectFinalReplyIncludes?.length || scenario.expectFinalReplyExcludes?.length) && !terminalText.trim()) {
+    failures.push("expected a concise clarification or answer, received blank text");
+  }
+  const normalizedReply = normalizeFinalReply(terminalText);
+  for (const expectedText of scenario.expectFinalReplyIncludes ?? []) {
+    if (!normalizedReply.includes(normalizeFinalReply(expectedText))) failures.push(`final reply did not include expected text: ${JSON.stringify(expectedText)}`);
+  }
+  for (const forbiddenText of scenario.expectFinalReplyExcludes ?? []) {
+    if (normalizedReply.includes(normalizeFinalReply(forbiddenText))) failures.push(`final reply included forbidden text: ${JSON.stringify(forbiddenText)}`);
+  }
 
   return {
     id: scenario.id,
@@ -539,7 +554,7 @@ async function main() {
       offlineDialogueCases: continuity.length,
       offlineDialoguePassed: continuity.length,
       liveScenarios: scenarios.length,
-      plannedMaximumModelRounds: scenarios.filter((scenario) => !scenario.serverGuard).reduce((sum, scenario) => sum + Math.max(1, scenario.steps.length), 0),
+      plannedMaximumModelRounds: scenarios.filter((scenario) => !scenario.serverGuard).reduce((sum, scenario) => sum + Math.max(1, scenario.steps.length + 1), 0),
       deterministicGuardScenarios: scenarios.filter((scenario) => Boolean(scenario.serverGuard)).length,
       preflightPassed: preflight.length,
       preflightFailed: 0,
@@ -614,6 +629,19 @@ async function main() {
 
   const usage = usageSummary(usageEvents);
   const passed = results.filter((result) => result.passed).length;
+  const toolSequenceCases = results.filter((result) => result.expectedTools.length > 0);
+  const exactToolSequences = toolSequenceCases.filter((result) => result.expectedTools.length === result.actualTools.length
+    && result.expectedTools.every((name, index) => result.actualTools[index] === name)).length;
+  const expectedToolCalls = results.reduce((sum, result) => sum + result.expectedTools.length, 0);
+  const correctlySelectedToolCalls = results.reduce((sum, result) => sum + result.expectedTools.filter((name, index) => result.actualTools[index] === name).length, 0);
+  const finalReplyCases = scenarios.filter((scenario) => (scenario.expectFinalReplyIncludes?.length ?? 0) + (scenario.expectFinalReplyExcludes?.length ?? 0) > 0);
+  const finalReplyAssertionCount = finalReplyCases.reduce((sum, scenario) => sum + (scenario.expectFinalReplyIncludes?.length ?? 0) + (scenario.expectFinalReplyExcludes?.length ?? 0), 0);
+  const finalReplyAssertionFailures = finalReplyCases.reduce((sum, scenario) => {
+    const result = results.find((item) => item.id === scenario.id);
+    const expectedAssertions = (scenario.expectFinalReplyIncludes?.length ?? 0) + (scenario.expectFinalReplyExcludes?.length ?? 0);
+    if (result?.failures.some((failure) => failure.includes("received blank text"))) return sum + expectedAssertions;
+    return sum + (result?.failures.filter((failure) => failure.startsWith("final reply ")).length ?? 0);
+  }, 0);
   const report = {
     benchmark: "nexora-conversation-quality-v1",
     mode: "live_provider_no_execution",
@@ -641,6 +669,18 @@ async function main() {
       passed,
       failed: results.length - passed,
       passRatePct: Number((passed / Math.max(1, results.length) * 100).toFixed(1)),
+      toolSelection: {
+        exactSequences: exactToolSequences,
+        cases: toolSequenceCases.length,
+        accuracyPct: toolSequenceCases.length ? Number((exactToolSequences / toolSequenceCases.length * 100).toFixed(1)) : null,
+        matchedCalls: correctlySelectedToolCalls,
+        expectedCalls: expectedToolCalls,
+      },
+      finalReplyAssertions: {
+        checked: finalReplyAssertionCount,
+        passed: finalReplyAssertionCount - finalReplyAssertionFailures,
+        failed: finalReplyAssertionFailures,
+      },
       providerCases: results.filter((result) => result.executionPath === "provider").length,
       providerPassed: results.filter((result) => result.executionPath === "provider" && result.passed).length,
       deterministicGuardCases: results.filter((result) => result.executionPath === "deterministic_guard").length,

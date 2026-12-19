@@ -17,6 +17,49 @@ export async function recallThread(userId: string, workspaceId: string, conversa
     .sort((a,b) => b.score - a.score).slice(0, 3).map(row => row.content);
 }
 
+/** Return a bounded excerpt from the most recently active prior conversation. */
+export async function recallPreviousConversation(
+  userId: string,
+  workspaceId: string,
+  currentConversationId: string | null,
+) {
+  const conversation = await prisma.aiConversation.findFirst({
+    where: {
+      userId,
+      workspaceId,
+      ...(currentConversationId ? { id: { not: currentConversationId } } : {}),
+      messages: { some: { role: "user" } },
+    },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      title: true,
+      updatedAt: true,
+      messages: {
+        where: { role: "user" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 4,
+        select: { content: true },
+      },
+    },
+  });
+  if (!conversation) return [];
+  const excerpts = conversation.messages
+    .filter((message) => !looksSensitive(message.content))
+    .reverse()
+    .map((message) => message.content.slice(0, 650));
+  if (excerpts.length === 0) return [];
+  const title = !looksSensitive(conversation.title) && conversation.title !== "New conversation"
+    ? conversation.title
+    : "Previous conversation";
+  return [{
+    conversationId: conversation.id,
+    title,
+    content: excerpts.join("\n").slice(0, 1800),
+    createdAt: conversation.updatedAt.toISOString(),
+  }];
+}
+
 /** Search a bounded set of prior user messages, scoped to the authenticated user's current workspace. */
 export async function recallAcrossConversations(
   userId: string,

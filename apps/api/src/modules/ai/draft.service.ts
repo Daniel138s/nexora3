@@ -2,6 +2,7 @@ import { AppError } from "../../common/errors/app-error.js";
 import { pageMeta } from "../../common/http/schemas.js";
 import { recordAudit } from "../../common/utils/audit.js";
 import { lockUserMutation } from "../../common/utils/lock-user.js";
+import { enqueueScheduleTrigger } from "../schedule/schedule-trigger.service.js";
 import { endOfLocalDay, startOfLocalDay, toLocalIsoDate } from "../../common/utils/time.js";
 import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import { getPreferences } from "../users/user.service.js";
@@ -60,7 +61,7 @@ export async function clarifyGoal(userId: string, input: ClarifyRequest) {
 
 export type DraftDto = Awaited<ReturnType<typeof getDraft>>;
 
-export async function createGoalPlanDraft(userId: string, input: PlanRequest, now = new Date(), requestedWorkspaceId?: string) {
+export async function createGoalPlanDraft(userId: string, input: PlanRequest, now = new Date(), requestedWorkspaceId?: string, signal?: AbortSignal) {
   const ctx = await userContext(userId, now);
   const workspaceId = requestedWorkspaceId ?? await getPersonalWorkspaceId(userId);
   const workspaceAccess = await getWorkspaceAccess(userId, workspaceId);
@@ -97,6 +98,8 @@ export async function createGoalPlanDraft(userId: string, input: PlanRequest, no
       `${userData("goal", input)}\n${userData("current_workspace", workspace)}`,
     schema: goalPlanSchema,
     context: { goalText: input.goal, today, deadline: input.deadline, locale: ctx.locale },
+    maxOutputTokens: 2300,
+    ...(signal ? { signal } : {}),
     check: (plan) => {
       const validation = validateGoalPlan(plan, { today, weeklyCapacityMinutes });
       if (input.milestoneWeeks && plan.milestones.length !== input.milestoneWeeks) {
@@ -106,6 +109,7 @@ export async function createGoalPlanDraft(userId: string, input: PlanRequest, no
     },
   });
 
+  if (signal?.aborted) throw new AppError("The AI request was cancelled.", 499, { code: "AI_CANCELLED" });
   const draftInput = { ...input, workspaceId, timezone, today } as Prisma.InputJsonValue;
   const { draft, updated } = await prisma.$transaction(async (tx) => {
     // Keep retries/concurrent repeated requests from creating duplicate drafts
@@ -482,7 +486,8 @@ export async function applyDraft(userId: string, id: string, now = new Date()) {
         });
 
         for (const task of milestonePlan.tasks) {
-          await tx.task.create({
+          const dueAt = endOfLocalDay(task.dueDate ?? milestonePlan.dueDate, timezone);
+          const createdTask = await tx.task.create({
             data: {
               userId,
               workspaceId,
@@ -491,10 +496,19 @@ export async function applyDraft(userId: string, id: string, now = new Date()) {
               title: task.title,
               priority: task.priority,
               estimatedMinutes: task.estimatedMinutes,
-              dueAt: endOfLocalDay(task.dueDate ?? milestonePlan.dueDate, timezone),
+              dueAt,
               ...(task.description ? { description: task.description } : {}),
             },
           });
+          if (selectedWorkspace.type === "personal") {
+            await enqueueScheduleTrigger(tx, {
+              userId,
+              workspaceId,
+              type: "task_created",
+              scopeEnd: dueAt,
+              payload: { taskId: createdTask.id, workspaceType: "personal", source: "ai_goal_plan" },
+            });
+          }
           taskCount++;
         }
       }
