@@ -136,15 +136,14 @@ async function prepareSchedule(
       focusRequirement: task.focusRequirement,
       splitAllowed: task.splitAllowed,
       deadlineType: task.deadlineType,
-      // A generated proposal may not place a task whose prerequisite is still
-      // unfinished, even when that prerequisite is planned in the same run:
-      // the planner would only *assume* the prerequisite finishes in time.
-      // ``blockedBy`` keeps that rule; the structured ``dependencies`` form is
-      // for callers that explicitly want prerequisite-before-dependent
-      // ordering (see the My Work scheduling path).
-      blockedBy: task.dependencies
-        .filter((dependency) => dependency.dependsOn.status !== "done")
-        .map((dependency) => dependency.dependsOn.title),
+      // Pass the structured dependency graph, exactly like the My Work
+      // scheduling path, so both adapters produce the same decisions for the
+      // same task set. The planner orders prerequisite -> dependent and only
+      // places a dependent after its prerequisite has been scheduled and its
+      // planned end is known; nothing is *assumed* to have finished. A
+      // prerequisite that cannot be placed still blocks its dependents.
+      // ``blockedBy`` remains the legacy flat form for callers with no graph.
+      dependencies: task.dependencies.map((dependency) => dependency.dependsOn),
       estimateAdjustmentFactor: adjusted.factor,
       estimateAdjustmentReason: adjusted.reason,
       estimateCalibrationSamples: profile.durationCalibrations.find((calibration) =>
