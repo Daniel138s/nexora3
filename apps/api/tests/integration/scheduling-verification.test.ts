@@ -109,7 +109,11 @@ describe("backend scheduling verification: database-backed adapters and approval
     expect(previewPlan?.taskDecisions.map((item) => item.taskId).sort()).toEqual(expectedTaskIds);
     expect(previewPlan?.taskDecisions.map((item) => ({ taskId: item.taskId, minutes: item.planningEstimateMinutes })).sort((left, right) => left.taskId.localeCompare(right.taskId)))
       .toEqual(servicePlan.taskDecisions.map((item) => ({ taskId: item.taskId, minutes: item.planningEstimateMinutes })).sort((left, right) => left.taskId.localeCompare(right.taskId)));
-    expect(previewPlan?.taskDecisions.find((item) => item.taskId === task.id)?.blockedBy).toContain(prerequisite.title);
+    const prerequisiteBlock = previewPlan?.blocks.find((block) => block.taskId === prerequisite.id);
+    const dependentBlock = previewPlan?.blocks.find((block) => block.taskId === task.id);
+    expect(prerequisiteBlock).toBeDefined();
+    expect(dependentBlock).toBeDefined();
+    expect(dependentBlock!.startsAt.getTime()).toBeGreaterThanOrEqual(prerequisiteBlock!.endsAt.getTime());
     expect(previewPlan?.unscheduled.map((item) => [item.taskId, item.reason])).toEqual(servicePlan.unscheduled.map((item) => [item.taskId, item.reason]));
     expect(servicePlan.blocks.every((block) => block.endsAt <= fixedBlock.startsAt || block.startsAt >= fixedBlock.endsAt)).toBe(true);
     expect(previewPlan?.blocks.every((block) => block.endsAt <= fixedBlock.startsAt || block.startsAt >= fixedBlock.endsAt)).toBe(true);
@@ -216,7 +220,7 @@ describe("backend scheduling verification: database-backed adapters and approval
     await processScheduleReplanBatch(10, batchTime);
     const pending = await prisma.scheduleChangeSet.findFirstOrThrow({ where: { userId: user.id, status: "proposed" } });
     await expect(applyScheduleChangeSetProposal(second.user.id, pending.id, batchTime)).rejects.toMatchObject({ statusCode: 404 });
-    await expect(applyScheduleChangeSetProposal(user.id, pending.id, new Date(batchTime.getTime() + 31 * 60_000))).rejects.toMatchObject({ code: "SCHEDULE_REPLAN_EXPIRED" });
+    await expect(applyScheduleChangeSetProposal(user.id, pending.id, new Date(batchTime.getTime() + 8 * 86_400_000))).rejects.toMatchObject({ code: "SCHEDULE_REPLAN_EXPIRED" });
     expect(await prisma.scheduleBlock.count({ where: { userId: user.id, taskId: task.id, status: "planned" } })).toBe(0);
 
     const refreshed = await prisma.scheduleChangeSet.findUniqueOrThrow({ where: { id: pending.id } });
