@@ -53,6 +53,17 @@ describe("AI draft authorization", () => {
     })).toBe(false);
   });
 
+  it("authorizes calendar-block changes only for explicit calendar update commands", () => {
+    const authorizeCalendarUpdate = (text: string) => isApprovalToolAuthorized("update_calendar_block", {
+      intent: classifySemanticIntent(text),
+      requestText: text,
+      blockedByUserRestriction: false,
+    });
+    expect(authorizeCalendarUpdate("Move my meeting to tomorrow")).toBe(true);
+    expect(authorizeCalendarUpdate("Show my meetings tomorrow")).toBe(false);
+    expect(authorizeCalendarUpdate("What if I moved my meeting to tomorrow?")).toBe(false);
+  });
+
   it("uses separately verified active-goal workflow flags without relaxing user restrictions", () => {
     expect(authorize("propose_goal_plan", "continue", { activeGoalPlanRequest: true })).toBe(true);
     expect(authorize("propose_schedule", "continue", { activeGoalScheduleRequest: true })).toBe(true);

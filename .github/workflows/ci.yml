@@ -15,8 +15,9 @@ concurrency:
 
 jobs:
   verify:
+    name: Backend verification and Web smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:16-alpine
@@ -32,9 +33,11 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
+      CI: true
       NODE_ENV: test
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexora_test
-      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexora_test
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexora_test?schema=public
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/nexora_test?schema=public
+      TEST_DATABASE_DISPOSABLE: "1"
       JWT_ACCESS_SECRET: ci-only-secret-value-at-least-32-characters-long
       AI_PROVIDER: mock
       LOG_LEVEL: silent
@@ -53,20 +56,35 @@ jobs:
             apps/api/package-lock.json
             apps/web/package-lock.json
 
-      - name: Install API dependencies
+      - name: Install locked API dependencies
         run: npm ci --prefix apps/api
+
+      - name: Generate Prisma Client
+        run: npm run db:generate --prefix apps/api
+
+      - name: Apply migrations to disposable PostgreSQL
+        run: npm run db:deploy --prefix apps/api
+
+      - name: API typecheck
+        run: npm run typecheck --prefix apps/api
+
+      - name: API build
+        run: npm run build --prefix apps/api
+
+      - name: API unit tests
+        run: npm run test:unit --prefix apps/api -- --reporter=default --reporter=junit --outputFile.junit=test-results/unit.xml
+
+      - name: Original acceptance artifacts (40 tests)
+        run: npm run test:acceptance --prefix apps/api -- --reporter=default --reporter=junit --outputFile.junit=test-results/acceptance.xml
+
+      - name: PostgreSQL integration tests
+        run: npm run test:integration --prefix apps/api -- --reporter=default --reporter=junit --outputFile.junit=test-results/integration.xml
+
+      - name: Worker end-to-end tests
+        run: npm run test:worker:e2e --prefix apps/api -- --reporter=default --reporter=junit --outputFile.junit=test-results/worker-e2e.xml
 
       - name: Install Web dependencies
         run: npm ci --prefix apps/web
-
-      - name: Generate Prisma Client
-        run: npm run db:generate
-
-      - name: Typecheck API and Web
-        run: npm run typecheck
-
-      - name: Run API unit and integration tests
-        run: npm run test:api
 
       - name: Start API for Web smoke tests
         run: |
@@ -84,8 +102,14 @@ jobs:
       - name: Run Web component and smoke tests
         run: npm run test:web:smoke
 
-      - name: Build API
-        run: npm run build:api
-
       - name: Build Web
         run: npm run build:web
+
+      - name: Upload sanitized backend test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports-${{ github.run_id }}
+          path: apps/api/test-results/*.xml
+          if-no-files-found: ignore
+          retention-days: 14

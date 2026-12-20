@@ -47,7 +47,7 @@ export function isApprovalToolAuthorized(toolName: string, context: DraftAuthori
     case "create_routine": return userApprovedIntent && (hasIntent(intent, "routine", "create", "schedule") || hasIntent(intent, "calendar", "create", "schedule"));
     case "update_routine": return userApprovedIntent && (hasIntent(intent, "routine", "update", "reschedule") || hasIntent(intent, "calendar", "update", "reschedule"));
     case "delete_routine": return userApprovedIntent && (hasIntent(intent, "routine", "delete") || hasIntent(intent, "calendar", "delete"));
-    case "update_calendar_block": return userApprovedIntent && (activeSchedule || hasIntent(intent, "calendar", "update", "reschedule"));
+    case "update_calendar_block": return userApprovedIntent && utterance.mode === "command" && hasIntent(intent, "calendar", "update", "reschedule");
     case "delete_calendar_block": return userApprovedIntent && hasIntent(intent, "calendar", "delete");
     case "commit_schedule":
       return userApprovedIntent

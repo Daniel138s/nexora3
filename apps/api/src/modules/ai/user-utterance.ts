@@ -51,11 +51,11 @@ function maskQuotedSpans(value: string): string {
 }
 
 function splitClauses(value: string): string[] {
-  return value.split(/(?:[.!?؟؛;،,]+|\b(?:but|however|instead|and\s+then)\b|\b(?:ولی|اما|بلکه|در\s+عوض|بعدش|فقط)\b)/iu).map((part) => part.trim()).filter(Boolean);
+  return value.split(/(?:[.!?؟؛;،,]+|(?<![\p{L}\p{N}])(?:but|however|instead|and\s+then)(?![\p{L}\p{N}])|(?:^|\s)(?:ولی|اما|بلکه|در\s+عوض|بعدش|فقط)(?=\s|$))/iu).map((part) => part.trim()).filter(Boolean);
 }
 
 function writeEffectForClause(clause: string): UserWriteEffect[] {
-  if (NEGATED_DRAFT.test(clause)) return ["all.draft"];
+  if (NEGATED_DRAFT.test(clause) && /(?:\b(?:draft|save|persist|apply|commit)\b|ذخیره|ثبت|اعمال)/iu.test(clause)) return ["all.draft"];
   if (PERSIAN_NEGATED_DESIRE.test(clause)) {
     if (TASK_CREATION_FRAME.test(clause)) return ["task.create"];
     if (/(?:\b(?:replan|reschedule)\b|دوباره|مجدد|بازچینی)/iu.test(clause)) return ["schedule.replan"];
@@ -119,6 +119,21 @@ export function analyzeUserUtterance(input: string): UserUtteranceAnalysis {
     if (hasDirectedMutation(clause)) { actionable.push(clause); continue; }
     if (hasExplicitPersonalRead(clause)) { sawRead = true; asksPersonalData = true; actionable.push(clause); }
   }
+
+  const independentlyAuthorizedEffects = new Set<UserWriteEffect>();
+  for (const clause of actionable) {
+    if (/(?:\b(?:replan|reschedule|reorganize|rearrange|reset)\b|دوباره|مجدد|بازچینی)/iu.test(clause)) {
+      independentlyAuthorizedEffects.add("schedule.replan");
+    } else if (TASK_CREATION_FRAME.test(clause)) {
+      independentlyAuthorizedEffects.add("task.create");
+    } else if (SCHEDULE_VERB.test(clause) && (SCHEDULE_REFERENCE.test(clause) || TEMPORAL_REFERENCE.test(clause))) {
+      independentlyAuthorizedEffects.add("schedule.plan");
+    } else if (/(?:\b(?:calendar|meeting|event|appointment)\b|تقویم|جلسه|رویداد|قرار)/iu.test(clause)
+      && MUTATION_VERB.test(clause)) {
+      independentlyAuthorizedEffects.add("calendar.write");
+    }
+  }
+  for (const effect of independentlyAuthorizedEffects) forbiddenEffects.delete(effect);
 
   const mode: UserUtteranceMode = actionable.some(hasDirectedMutation) ? "command"
     : sawRead ? "read"

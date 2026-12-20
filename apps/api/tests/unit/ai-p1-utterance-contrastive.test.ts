@@ -3,7 +3,7 @@ import { blocksDraftAuthorization, resolveChatContextIntent, selectChatToolNames
 import { buildDialogueFrame } from "../../src/modules/ai/dialogue-intelligence.js";
 import { isApprovalToolAuthorized, isDraftToolAuthorized } from "../../src/modules/ai/ai-tool-authorization.js";
 import { classifySemanticIntent } from "../../src/modules/ai/semantic-intent.js";
-import { analyzeUserUtterance } from "../../src/modules/ai/user-utterance.js";
+import { analyzeUserUtterance, isExplicitSchedulePlanDirective, isReadOnlyUtterance, isUserEffectForbidden } from "../../src/modules/ai/user-utterance.js";
 
 type Case = { text: string; mode: string; route?: string; draft?: string; requiredTools?: string[]; forbiddenTools?: string[] };
 const contrasts: Case[] = [
@@ -47,6 +47,58 @@ function trace(text: string) {
 }
 
 describe("P1.1 contrastive speech-act routing and independent authorization", () => {
+  it.each([
+    ["امروزمو نچین، ولی فردامو بچین", "فردامو بچین", "امروزمو"],
+    ["امروزمو نچین ولی فردامو بچین", "فردامو بچین", "امروزمو"],
+    ["لازم نیست امروزمو بچینی اما فردامو بچین", "فردامو بچین", "امروزمو"],
+    ["امروزمو خودم می‌چینم ولی فردامو تو بچین", "فردامو تو بچین", "امروزمو"],
+    ["فردامو بچین اما امروزمو تغییر نده", "فردامو بچین", "امروزمو"],
+  ])("authorizes only the independently delegated clause and its scope: %s", (text, allowedClause, deniedScope) => {
+    const analysis = analyzeUserUtterance(text);
+    expect(analysis.mode).toBe("command");
+    expect(analysis.actionableText).toContain(allowedClause);
+    expect(analysis.actionableText).not.toContain(deniedScope);
+    expect(isExplicitSchedulePlanDirective(text)).toBe(true);
+    expect(isUserEffectForbidden(text, "schedule.plan")).toBe(false);
+    expect(trace(text).drafts).toEqual(["propose_schedule"]);
+    expect(trace(text).approvals).toEqual([]);
+  });
+
+  it("keeps a self-directed clause non-mutating while allowing its separate personal read", () => {
+    const text = "می‌خوام خودم برنامه‌ریزی کنم ولی کارهای امروزمو نشون بده";
+    const analysis = analyzeUserUtterance(text);
+    expect(analysis.mode).toBe("read");
+    expect(isReadOnlyUtterance(text)).toBe(true);
+    expect(analysis.actionableText).toContain("کارهای امروزمو نشون بده");
+    expect(analysis.actionableText).not.toContain("برنامه ریزی کنم");
+    expect(isExplicitSchedulePlanDirective(text)).toBe(false);
+  });
+
+  it.each([
+    "امروزمو نچین ولی فردامو بچین",
+    "امروزمو نچین، ولی فردامو بچین",
+    "امروزمو نچین؛ ولی فردامو بچین!",
+    "امروزمو نچین. ولی فردامو بچین?",
+  ])("normalizes punctuation without changing authorized scope: %s", (text) => {
+    const analysis = analyzeUserUtterance(text);
+    expect(analysis.mode).toBe("command");
+    expect(analysis.actionableText).toContain("فردامو بچین");
+    expect(analysis.actionableText).not.toContain("امروزمو");
+    expect(isExplicitSchedulePlanDirective(text)).toBe(true);
+  });
+
+  it.each([
+    "کارامو برای فردا زمان‌بندی کنم؟",
+    "كارامو براي فردا زمان‌بندي كنم؟",
+    "کارامو   برای   فردا زمان‌بندی کنم؟",
+    "کارامو برای فردا زمان‌بندی کنم؟!",
+  ])("normalizes Persian/Arabic characters, spacing and punctuation for first-person questions: %s", (text) => {
+    const analysis = analyzeUserUtterance(text);
+    expect(analysis.mode).toBe("advice");
+    expect(analysis.actionableText).toBe("");
+    expect(isExplicitSchedulePlanDirective(text)).toBe(false);
+  });
+
   it.each(contrasts)("distinguishes: $text", ({ text, mode, route, draft, requiredTools = [], forbiddenTools = [] }) => {
     const result = trace(text);
     expect(result.utterance.mode).toBe(mode);

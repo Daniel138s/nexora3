@@ -36,6 +36,8 @@
     "ai:context:check": "tsx scripts/ai-context-check.ts",
     "test:unit": "prisma generate && vitest run --config ./vitest.config.ts tests/unit src",
     "test:integration": "prisma generate && vitest run --config ./vitest.config.ts tests/integration",
+    "test:acceptance": "prisma generate && vitest run --config ./vitest.config.ts tests/acceptance",
+    "test:worker:e2e": "prisma generate && vitest run --config ./vitest.config.ts tests/e2e",
     "db:validate": "prisma validate --schema ./prisma/schema.prisma"
   },
   "dependencies": {
