@@ -258,6 +258,7 @@ export function classifySemanticIntent(input: string): SemanticIntentFrame {
   const hasReadAction = actionMatches.some((entry) => ["inspect", "analyze", "explain"].includes(entry.action));
   const explicitSchedulePlanningDirective = isExplicitSchedulePlanDirective(input);
   const explicitScheduleRescheduleDirective = isExplicitRescheduleDirective(input);
+  const hasTemporalReference = TEMPORAL.test(text);
   const workloadSchedulePlanning = explicitSchedulePlanningDirective && domains.includes("task")
     && actionMatches.some((entry) => entry.action === "schedule") && !explicitCalendarScheduleVerb;
   // In Persian, «یه تسک برای مطالعه ریاضی بزار» is a task creation even though
@@ -272,6 +273,12 @@ export function classifySemanticIntent(input: string): SemanticIntentFrame {
   const colloquialTaskCreation = /(?:تسک|وظیفه|کار(?:ها|های)?)(?!\s*(?:رو|را))[^.!؟?]{0,80}(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?)/iu.test(text)
     && !hasGoalPlanSignal
     && !actionMatches.some((entry) => ["delete", "update", "reschedule", "complete", "assign"].includes(entry.action));
+  const actionMatchesShape = (
+    /(?:\b(?:put|place|book|add|move|schedule)\b)/iu.test(text)
+    && domains.includes("calendar")
+    && hasTemporalReference
+    && !actionMatches.some((entry) => entry.action !== "inspect" && entry.action !== "explain")
+  );
   const action = instructional ? "explain"
     : personalScheduleRead ? (/(?:how\s+was|چطور\s+بود|چطور\s+شد)/iu.test(text) ? "analyze" : "inspect")
       : hasGoalPlanSignal ? "plan"
@@ -281,12 +288,11 @@ export function classifySemanticIntent(input: string): SemanticIntentFrame {
         : explicitSchedulePlanningDirective ? "plan"
           : hasReadAction && !explicitMutationVerb && !explicitCalendarScheduleVerb
             ? (actionMatches.find((entry) => ["analyze", "inspect", "explain"].includes(entry.action))?.action ?? "inspect")
-            : actionMatches[0]?.action ?? "unknown";
+            : actionMatches[0]?.action ?? (actionMatchesShape ? "schedule" : "unknown");
   if (action === "plan" && explicitSchedulePlanningDirective && !domains.includes("goal") && !domains.some((item) => ["task", "calendar"].includes(item))) {
     domains.push("calendar");
   }
   if (action === "reschedule" && explicitScheduleRescheduleDirective && !domains.includes("task")) domains.push("task");
-  const hasTemporalReference = TEMPORAL.test(text);
   const primaryDomain = domainMatches[0]?.domain ?? domains[0];
   const hasMultipleDomains = domains.length > 1 && (domainMatches[1]?.score ?? 0) >= Math.max(0.9, (domainMatches[0]?.score ?? 0) * 0.55);
   const domain: SemanticDomain = !primaryDomain ? "general" : hasMultipleDomains ? "mixed" : primaryDomain;
@@ -303,7 +309,12 @@ export function classifySemanticIntent(input: string): SemanticIntentFrame {
   const colloquialCreateWrite = colloquialTaskCreation
     ? [{ action: "create" as const, score: 1.6, evidence: ["colloquial-task-create"] }]
     : [];
-  const writeActions = hasGoalPlanSignal ? [] : [...colloquialCreateWrite, ...actionMatches.filter((entry) =>
+  // «Put study on my calendar tomorrow from 9 to 10» carries its action in its
+  // object, not in a matched phrase; the shape still counts as a write.
+  const calendarShapeWrite = action === "schedule" && !actionMatches.some((entry) => entry.action === "schedule")
+    ? [{ action: "schedule" as const, score: 1.2, evidence: ["calendar-shape-write"] }]
+    : [];
+  const writeActions = hasGoalPlanSignal ? [] : [...colloquialCreateWrite, ...calendarShapeWrite, ...actionMatches.filter((entry) =>
     ["create", "update", "delete", "complete", "assign", "schedule", "reschedule"].includes(entry.action)
     && !(entry.action === "schedule" && (ignoreScheduleNoun || colloquialTaskCreation || calendarReschedule))
     && !(calendarReschedule && ["delete", "update"].includes(entry.action))

@@ -33,10 +33,14 @@ function contentWindowExpiry(tool: string, args: unknown, defaultExpiry: Date): 
   if (tool !== "commit_schedule" || !isRecord(args)) return defaultExpiry;
   const starts = asArray(args.blocks)
     .filter(isRecord)
-    .map((block) => stringValue(block.startsAt))
-    .filter((value): value is string => Boolean(value))
-    .map((value) => new Date(value))
-    .filter((date) => Number.isFinite(date.getTime()))
+    .map((block) => {
+      // Validated tool args may already hold Date instances, not ISO strings.
+      const raw = block.startsAt;
+      if (raw instanceof Date) return raw;
+      const text = stringValue(raw);
+      return text ? new Date(text) : undefined;
+    })
+    .filter((date): date is Date => Boolean(date) && Number.isFinite(date.getTime()))
     .sort((a, b) => a.getTime() - b.getTime());
   const earliest = starts[0];
   if (!earliest || earliest.getTime() <= defaultExpiry.getTime()) return defaultExpiry;

@@ -9,6 +9,13 @@ export type DraftAuthorizationContext = {
   blockedByUserRestriction: boolean;
   activeGoalPlanRequest?: boolean;
   activeGoalScheduleRequest?: boolean;
+  /**
+   * Set only by a deterministic path that verified, from stored user data, that
+   * the user already asked for this calendar write (for example an executed
+   * create whose calendar block is missing and that the user just reported).
+   * Provider-driven calls never set it.
+   */
+  verifiedCalendarCommit?: boolean;
 };
 
 /**
@@ -67,7 +74,7 @@ export function isApprovalToolAuthorized(toolName: string, context: DraftAuthori
     case "delete_calendar_block": return userApprovedIntent && hasIntent(intent, "calendar", "delete");
     case "commit_schedule":
       return userApprovedIntent
-        && hasExplicitCalendarCommitDirective(context.requestText)
+        && (hasExplicitCalendarCommitDirective(context.requestText) || context.verifiedCalendarCommit === true)
         && !isUserEffectForbidden(context.requestText, "calendar.write")
         && hasIntent(intent, "calendar", "create", "schedule", "update", "reschedule");
     default: return false;

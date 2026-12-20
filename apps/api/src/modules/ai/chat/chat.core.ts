@@ -339,7 +339,11 @@ function toolAuthorizationForRequest(
   contextText: string,
   intent = classifySemanticIntent(contextText),
   restrictionText = contextText,
-  verified: { domains?: Array<SemanticIntentFrame["domains"][number]>; action?: SemanticIntentFrame["action"] } = {},
+  verified: {
+    domains?: Array<SemanticIntentFrame["domains"][number]>;
+    action?: SemanticIntentFrame["action"];
+    calendarCommitConfirmed?: boolean;
+  } = {},
 ) {
   // A clarification answer is not a write request on its own, but the user's own
   // earlier request in the same chain is. Denials are still read from the raw
@@ -365,6 +369,7 @@ function toolAuthorizationForRequest(
     intent: mergedIntent,
     requestText: authorizationText,
     blockedByUserRestriction: blocksDraftAuthorization(restrictionText),
+    ...(verified.calendarCommitConfirmed ? { verifiedCalendarCommit: true } : {}),
   };
 }
 
@@ -1913,7 +1918,7 @@ async function completeChat(
     const routine = await prisma.routine.findFirst({ where: { id: completedDialogueRoutineId, userId, isActive: true }, select: { id: true, title: true } });
     if (routine) {
       const personalWorkspaceId = await getPersonalWorkspaceId(userId);
-      const queued = await queuePendingAction(userId, personalWorkspaceId, "delete_routine", { routineId: routine.id }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+      const queued = await queuePendingAction(userId, personalWorkspaceId, "delete_routine", { routineId: routine.id }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, { domains: ["routine"], action: "delete" }));
       return {
         reply: chatLocale === "fa" ? `بایگانی برنامهٔ تکرارشوندهٔ «${routine.title}» آمادهٔ تأیید است. نوبت‌های آینده و بلوک‌های برنامه‌ریزی‌شده حذف می‌شوند، اما تاریخچهٔ قبلی حفظ می‌شود.` : `Archiving recurring routine "${routine.title}" is ready for approval. Future occurrences and planned calendar blocks will stop, while history is retained.`,
         toolsUsed: ["delete_routine"],
@@ -1963,7 +1968,7 @@ async function completeChat(
       const queued = await queuePendingAction(userId, personalWorkspaceId, "update_routine", {
         routineId: routine.id,
         updates: { timeOfDay, durationMinutes },
-      }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+      }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, { domains: ["routine"], action: "update" }));
       return {
         reply: chatLocale === "fa" ? `تغییر زمان برنامهٔ «${routine.title}» به ${timeOfDay} با مدت ${durationMinutes} دقیقه آمادهٔ تأیید است. نوبت‌های آینده پس از تأیید دوباره زمان‌بندی می‌شوند.` : `Updating "${routine.title}" to ${timeOfDay} for ${durationMinutes} minutes is ready for approval. Future occurrences will be rescheduled after approval.`,
         toolsUsed: ["update_routine"],
@@ -2035,7 +2040,7 @@ async function completeChat(
         blockId: block.id,
         startsAt: parsedWindow.startsAt.toISOString(),
         endsAt: parsedWindow.endsAt.toISOString(),
-      }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+      }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, { domains: ["calendar"], action: "reschedule" }));
       const range = formatCalendarRange(parsedWindow.startsAt, parsedWindow.endsAt, chatLocale, user.timezone);
       return {
         reply: chatLocale === "fa" ? `انتقال «${block.title}» به ${range} آمادهٔ تأیید است. تا وقتی تأیید نکنی، زمان قبلی در تقویم باقی می‌ماند.` : `Moving "${block.title}" to ${range} is ready for approval. The old time remains until you approve.`,
@@ -2117,7 +2122,7 @@ async function completeChat(
       timeOfDay,
       durationMinutes,
       isActive: true,
-    }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+    }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, { domains: ["routine"], action: "create" }));
     return {
       reply: chatLocale === "fa"
         ? `برنامهٔ تکرارشوندهٔ «${title}» هر روز از ${timeOfDay} به مدت ${durationMinutes} دقیقه تا پایان هفته آمادهٔ تأیید است. این مورد به‌صورت برنامهٔ تکرارشونده در تقویم ثبت می‌شود، نه چند تسک جداگانه. هنوز هیچ نوبتی ساخته نشده؛ برای ثبت، «تأیید و اجرا» را بزن.`
@@ -2540,7 +2545,11 @@ async function completeChat(
         startsAt: task.startAt,
         endsAt: task.dueAt,
       }],
-    }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+    }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, {
+      domains: ["calendar"],
+      action: "schedule",
+      calendarCommitConfirmed: true,
+    }));
     const pendingActions = await loadActions(userId, [queued.action.id], task.workspaceId);
     const range = formatCalendarRange(task.startAt, task.dueAt, chatLocale, user.timezone);
     return {
@@ -2674,7 +2683,7 @@ async function completeChat(
       ...(window ? { startAt: window.startsAt, dueAt: window.endsAt } : dateOnlyDueAt ? { dueAt: dateOnlyDueAt } : {}),
       ...(calendarRequested && window ? { calendarBlock: { startsAt: window.startsAt, endsAt: window.endsAt } } : {}),
     };
-    const queued = await queuePendingAction(userId, workspaceId ?? (await getWorkspaceAccess(userId)).id, "create_task", args, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+    const queued = await queuePendingAction(userId, workspaceId ?? (await getWorkspaceAccess(userId)).id, "create_task", args, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, { domains: ["task"], action: "create" }));
     const pendingActions = await loadActions(userId, [queued.action.id], workspaceId);
     const range = window ? formatCalendarRange(window.startsAt, window.endsAt, chatLocale, user.timezone) : undefined;
     const reply = calendarRequested && range
@@ -2775,7 +2784,7 @@ async function completeChat(
     const queued = await queuePendingAction(userId, selectedWorkspace.id, "commit_schedule", {
       workspaceTarget: wantsTeamWorkspace ? "selected" : "personal",
       blocks,
-    }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+    }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, { domains: ["calendar"], action: "schedule" }));
     const pendingActions = await loadActions(userId, [queued.action.id], selectedWorkspace.id);
     const scheduleSummary = blocks.map((block) => `«${block.title}»، ${formatCalendarRange(block.startsAt, block.endsAt, chatLocale, user.timezone)}`).join("؛ ");
     const reply = blocks.length > 1
