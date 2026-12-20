@@ -1502,6 +1502,7 @@ async function completeChat(
   const commitDirectiveOnLatestTurn = isCommitOperation(classifySemanticIntent(latestTurnText).operation)
     && hasExplicitCalendarCommitDirective(latestTurnText);
   const commitDirectiveInClarificationChain = calendarTimeAnswer
+    && !isTaskCreationCommand(routingContextText)
     && isCommitOperation(classifySemanticIntent(routingContextText).operation)
     && hasExplicitCalendarCommitDirective(routingContextText);
   const standaloneCalendarRequest = (commitDirectiveOnLatestTurn

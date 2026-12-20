@@ -255,9 +255,22 @@ export function classifySemanticIntent(input: string): SemanticIntentFrame {
   const explicitScheduleRescheduleDirective = isExplicitRescheduleDirective(input);
   const workloadSchedulePlanning = explicitSchedulePlanningDirective && domains.includes("task")
     && actionMatches.some((entry) => entry.action === "schedule") && !explicitCalendarScheduleVerb;
+  // In Persian, «یه تسک برای مطالعه ریاضی بزار» is a task creation even though
+  // the verb «بزار» is also part of the calendar vocabulary and the noun and
+  // verb are not adjacent. Detecting that shape must also *produce* the write
+  // signal, not only suppress the calendar one; otherwise the frame reports
+  // "operation: unknown" for an unambiguous create command and every write
+  // stays unauthorized.
+  // Only a creation: «تسک خواب را از تقویم حذف کن و برای پس فردا بزارش» is a
+  // move, and «بزارش برای پس فردا» alone is a reschedule. Those carry their own
+  // action signals and must keep them.
+  const colloquialTaskCreation = /(?:تسک|وظیفه|کار(?:ها|های)?)(?!\s*(?:رو|را))[^.!؟?]{0,80}(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?)/iu.test(text)
+    && !hasGoalPlanSignal
+    && !actionMatches.some((entry) => ["delete", "update", "reschedule", "complete", "assign"].includes(entry.action));
   const action = instructional ? "explain"
     : personalScheduleRead ? (/(?:how\s+was|چطور\s+بود|چطور\s+شد)/iu.test(text) ? "analyze" : "inspect")
       : hasGoalPlanSignal ? "plan"
+      : colloquialTaskCreation ? "create"
       : workloadSchedulePlanning ? "schedule"
       : explicitScheduleRescheduleDirective ? "reschedule"
         : explicitSchedulePlanningDirective ? "plan"
@@ -272,16 +285,24 @@ export function classifySemanticIntent(input: string): SemanticIntentFrame {
   const primaryDomain = domainMatches[0]?.domain ?? domains[0];
   const hasMultipleDomains = domains.length > 1 && (domainMatches[1]?.score ?? 0) >= Math.max(0.9, (domainMatches[0]?.score ?? 0) * 0.55);
   const domain: SemanticDomain = !primaryDomain ? "general" : hasMultipleDomains ? "mixed" : primaryDomain;
+  if (colloquialTaskCreation && !domains.includes("task")) domains.push("task");
+  // A bare create verb with a time reference and no domain noun still creates a
+  // task: «فردا فیزیک ۴ از ساعت شش تا هشت عصر بساز» names its object only in the
+  // title slot, which the deterministic frame does not see.
+  if (action === "create" && domains.length === 0 && hasTemporalReference) domains.push("task");
   const ignoreScheduleNoun = ["inspect", "analyze", "explain"].includes(action) && !explicitMutationVerb && !explicitCalendarScheduleVerb;
-  const colloquialTaskCreation = /(?:تسک|وظیفه|کار(?:ها|های)?)(?!\s*(?:رو|را))[^.!؟?]{0,80}(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?)/iu.test(text);
   // In Persian, «تسک بزار برای مطالعه» means create a task. The verb «بزار»
   // also appears in the generic schedule vocabulary, but must not turn this
   // single-domain task creation into a false mixed task+calendar operation.
   const calendarReschedule = domains.includes("calendar") && actionMatches.some((entry) => entry.action === "reschedule");
-  const writeActions = hasGoalPlanSignal ? [] : actionMatches.filter((entry) =>
+  const colloquialCreateWrite = colloquialTaskCreation
+    ? [{ action: "create" as const, score: 1.6, evidence: ["colloquial-task-create"] }]
+    : [];
+  const writeActions = hasGoalPlanSignal ? [] : [...colloquialCreateWrite, ...actionMatches.filter((entry) =>
     ["create", "update", "delete", "complete", "assign", "schedule", "reschedule"].includes(entry.action)
     && !(entry.action === "schedule" && (ignoreScheduleNoun || colloquialTaskCreation || calendarReschedule))
-    && !(calendarReschedule && ["delete", "update"].includes(entry.action)));
+    && !(calendarReschedule && ["delete", "update"].includes(entry.action))
+    && !(colloquialTaskCreation && entry.action === "create"))];
   const operation: SemanticOperation = instructional || personalScheduleRead ? "read" : workloadSchedulePlanning || explicitScheduleRescheduleDirective ? "write" : hasGoalPlanSignal || (action === "plan" && explicitSchedulePlanningDirective) ? "planning" : writeActions.length > 0 && (hasReadAction || writeActions.length > 1) ? "mixed" : writeActions.length > 0 ? "write" : action === "plan" ? "planning" : ["inspect", "analyze", "explain"].includes(action) ? "read" : "unknown";
 
   let route = actionRoute(action, domains);
