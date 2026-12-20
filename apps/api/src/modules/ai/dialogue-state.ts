@@ -484,8 +484,18 @@ export function deriveDialogueState(input: DeriveDialogueStateInput): DialogueSt
   const deterministicSemantic = classifySemanticIntent(combinedUserText);
   const currentTurnSemantic = classifySemanticIntent(currentUser);
   const understanding = input.understanding ?? null;
+  // A model that answers "general assistance / unknown" carries no signal; it
+  // must not erase the server's own deterministic frame. Otherwise a hesitant
+  // model turns an explicit calendar request into "no intent", the persisted
+  // dialogue state loses the request identity (startedAt, slots) and later
+  // turns cannot resume or reference the same request.
+  const understandingHasSignal = Boolean(
+    understanding
+    && !(understanding.route === "general_assistance" && understanding.action === "unknown"),
+  );
   const understandingCanDriveState = Boolean(
     understanding
+    && understandingHasSignal
     && understanding.confidence >= 0.72
     && understanding.route !== "follow_up",
   );
