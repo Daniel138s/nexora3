@@ -32,8 +32,11 @@ export function shouldPrepareTaskCreationDeterministically(input: {
   taskAssignmentMissingTitle: boolean;
   createTaskToolAvailable: boolean;
   isTaskTitleClarification: boolean;
+  /** The current turn asks to delete/cancel work; a create proposal would be wrong. */
+  latestTurnDeletes?: boolean;
 }): boolean {
-  return !input.blocksUnconfirmedWrite
+  return !input.latestTurnDeletes
+    && !input.blocksUnconfirmedWrite
     && !input.hasPendingTaskAction
     && (!input.taskAssignmentNeedsVerifiedMember || input.taskAssignmentMissingTitle)
     && (input.createTaskToolAvailable || input.isTaskTitleClarification);

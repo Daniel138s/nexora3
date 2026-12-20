@@ -1507,7 +1507,7 @@ async function completeChat(
     && hasExplicitCalendarCommitDirective(routingContextText);
   const standaloneCalendarRequest = (commitDirectiveOnLatestTurn
     || commitDirectiveInClarificationChain
-    || (flexibleCalendarRequest && (latestUtterance.mode === "command" || calendarTimeAnswer)))
+    || (flexibleCalendarRequest && latestUtterance.mode === "command"))
     && !isTaskCreationCommand(latestTurnText)
     && !goalExecutionRequest
     && activeGoalForTurn?.planStatus !== "draft";
@@ -2583,6 +2583,10 @@ async function completeChat(
     taskAssignmentMissingTitle,
     createTaskToolAvailable: selectedNames.includes("create_task"),
     isTaskTitleClarification,
+    // «حذفش کن» after a created task must resolve as a deletion; the dialogue
+    // still contains the creation wording, so without this the create guard
+    // would queue another create_task for the same title.
+    latestTurnDeletes: /(?:حذف|پاک|کنسل|\b(?:delete|remove|cancel)\b)/iu.test(normalizeDialogueText(lastUserText)),
   })) {
     // A short answer to "what should I call the task?" supplies the missing
     // title; it is not a correction. Only an explicit correction turn should
