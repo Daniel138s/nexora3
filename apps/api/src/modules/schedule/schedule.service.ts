@@ -84,6 +84,7 @@ async function prepareSchedule(
         energyRequirement: true,
         focusRequirement: true,
         splitAllowed: true,
+        deadlineType: true,
         dependencies: {
           include: { dependsOn: { select: { id: true, title: true, status: true } } },
         },
@@ -134,9 +135,10 @@ async function prepareSchedule(
       energyRequirement: task.energyRequirement,
       focusRequirement: task.focusRequirement,
       splitAllowed: task.splitAllowed,
-      blockedBy: task.dependencies
-        .filter((dependency) => dependency.dependsOn.status !== "done")
-        .map((dependency) => dependency.dependsOn.title),
+      deadlineType: task.deadlineType,
+      // Structured dependencies let the planner order prerequisites before
+      // dependents inside one proposal instead of blocking the dependent task.
+      dependencies: task.dependencies.map((dependency) => dependency.dependsOn),
       estimateAdjustmentFactor: adjusted.factor,
       estimateAdjustmentReason: adjusted.reason,
       estimateCalibrationSamples: profile.durationCalibrations.find((calibration) =>
