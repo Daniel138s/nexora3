@@ -20,6 +20,12 @@ const contrasts: Case[] = [
   { text: "What should I tackle first?", mode: "advice", route: "workspace_insight", requiredTools: ["get_my_work_next_actions"], forbiddenTools: ["propose_schedule", "propose_reschedule", "commit_schedule"] },
   { text: "به نظرت کدوم کار رو اول انجام بدم؟", mode: "advice", route: "workspace_insight", requiredTools: ["get_my_work_next_actions"], forbiddenTools: ["propose_schedule", "propose_reschedule", "commit_schedule"] },
   { text: "کارامو برای فردا زمان‌بندی کن", mode: "command", route: "workspace_change", draft: "propose_schedule", requiredTools: ["get_my_work_calendar", "list_my_work_tasks"], forbiddenTools: ["commit_schedule"] },
+  { text: "لازم نیست امروزمو بچینی", mode: "negated", forbiddenTools: ["propose_schedule", "propose_reschedule", "commit_schedule"] },
+  { text: "قرار نیست برنامه فردامو بچینی", mode: "negated", forbiddenTools: ["propose_schedule", "propose_reschedule", "commit_schedule"] },
+  { text: "نیازی نیست امروزمو بچینی", mode: "negated", forbiddenTools: ["propose_schedule", "propose_reschedule", "commit_schedule"] },
+  { text: "کارامو برای فردا زمان‌بندی کنم؟", mode: "advice", forbiddenTools: ["propose_schedule", "propose_reschedule", "commit_schedule"] },
+  { text: "میشه امروزمو نچینی؟", mode: "negated", forbiddenTools: ["propose_schedule", "propose_reschedule", "commit_schedule"] },
+  { text: "امروزمو نچین، ولی فردامو بچین", mode: "command", route: "planning", draft: "propose_schedule", forbiddenTools: ["commit_schedule"] },
   { text: "برنامه فردامو نشون بده", mode: "read", route: "workspace_insight", requiredTools: ["get_my_work_calendar"], forbiddenTools: ["propose_schedule", "propose_reschedule", "commit_schedule"] },
   { text: "برنامه دیروز چطور بود؟", mode: "read", route: "workspace_insight", requiredTools: ["get_my_work_calendar"], forbiddenTools: ["propose_schedule", "propose_reschedule", "commit_schedule"] },
 ];

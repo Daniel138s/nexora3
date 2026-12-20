@@ -227,7 +227,7 @@ function assertPlannerDemandReconciled(
   const unscheduledIds = new Set(result.unscheduled.map((item) => item.taskId));
   const fixedMinutes = new Map<string, number>();
   const allocatedMinutes = new Map<string, number>();
-  const countMinutes = (block: { taskId: string; startsAt: Date; endsAt: Date }) =>
+  const countMinutes = (block: Pick<PlannerExistingBlock, "startsAt" | "endsAt">) =>
     Math.ceil((block.endsAt.getTime() - block.startsAt.getTime()) / MINUTE);
 
   for (const block of fixedBlocks) {

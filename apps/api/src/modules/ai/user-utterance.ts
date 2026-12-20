@@ -22,7 +22,7 @@ const TEMPORAL_REFERENCE = /(?:\b(?:today|tomorrow|tonight|yesterday|next\s+week
 const SCHEDULE_VERB = /(?:\b(?:plan|organize|arrange|schedule|replan|reschedule|reorganize|rearrange|adjust|optimi[sz]e)\b|بچین(?:ی|ید|م)?|زمان.?بندی\s+کن(?:ی|ید)?|برنامه.?ریزی\s+کن(?:ی|ید)?|تنظیم\s+کن(?:ی|ید)?|بازچینی\s+کن(?:ی|ید)?)/iu;
 const MUTATION_VERB = /(?:\b(?:create|add|make|build|update|edit|change|move|delete|remove|save|persist|commit|apply|book|put|place|plan|schedule|replan|reschedule|organize|arrange|mark|complete|finish|assign)\b|بساز(?:ی|ید|م)?|ایجاد\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|تغییر\s+بده|جابه.?جا\s+کن|حذف\s+کن|ذخیره\s+کن|بچین(?:ی|ید|م)?|بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|قرار\s+بده(?:ی|ید)?|زمان.?بندی\s+کن(?:ی|ید)?|برنامه.?ریزی\s+کن(?:ی|ید)?|تنظیم\s+کن(?:ی|ید)?)/iu;
 const PERSIAN_FIRST_PERSON_ACTION = /(?:بچینم|زمان.?بندی\s+کنم|برنامه.?ریزی\s+کنم|تنظیم\s+کنم|بسازم|ایجاد\s+کنم|اضافه\s+کنم|ثبت\s+کنم|تغییر\s+بدم|جابه.?جا\s+کنم|حذف\s+کنم)/iu;
-const PERSIAN_NEGATED_DESIRE = /(?:نمی\s*(?:خوام|خواهم)|نمی\s*خواهم).{0,90}(?:بچین(?:ی|ید|م)?|زمان.?بندی\s+کن(?:ی|ید|م)?|برنامه.?ریزی\s+کن(?:ی|ید|م)?|تنظیم\s+کن(?:ی|ید|م)?|بساز(?:ی|ید|م)?|ایجاد\s+کن(?:ی|ید|م)?|اضافه\s+کن(?:ی|ید|م)?|ثبت\s+کن(?:ی|ید|م)?|تغییر\s+بده|جابه.?جا\s+کن)/iu;
+const PERSIAN_NEGATED_DESIRE = /(?:(?:نمی\s*(?:خوام|خواهم)|نمی\s*خواهم|لازم\s+نیست|نیازی\s+نیست|ضرورتی\s+نداره|ضرورتی\s+ندارد|قرار\s+نیست|نباید|نبایستی).{0,90}(?:بچین(?:ی|ید|م)?|زمان.?بندی\s+کن(?:ی|ید|م)?|برنامه.?ریزی\s+کن(?:ی|ید|م)?|تنظیم\s+کن(?:ی|ید|م)?|بساز(?:ی|ید|م)?|ایجاد\s+کن(?:ی|ید|م)?|اضافه\s+کن(?:ی|ید|م)?|ثبت\s+کن(?:ی|ید|م)?|تغییر\s+بده|جابه.?جا\s+کن)|(?:نچین(?:ی|ید|م)?|زمان.?بندی\s+نکن(?:ی|ید|م)?|برنامه.?ریزی\s+نکن(?:ی|ید|م)?|تنظیم\s+نکن(?:ی|ید|م)?|نساز(?:ی|ید|م)?|ایجاد\s+نکن(?:ی|ید|م)?|ثبت\s+نکن(?:ی|ید|م)?))/iu;
 const SELF_DIRECTED_ACTION = /(?:\b(?:i|we)\s+(?:want|need|intend|prefer)\b.{0,90}\b(?:myself|ourselves|on\s+my\s+own|on\s+our\s+own)\b|(?:می\s*(?:خوام|خواهم)|باید|لازمه|چطور|چگونه|چطوری).{0,90}(?:خودم.{0,45})?(?:بچینم|زمان.?بندی\s+کنم|برنامه.?ریزی\s+کنم|تنظیم\s+کنم|بسازم|ایجاد\s+کنم|اضافه\s+کنم|ثبت\s+کنم|تغییر\s+بدم|جابه.?جا\s+کنم))/iu;
 const TASK_CREATION_FRAME = /(?:\b(?:create|add|make)\b.{0,35}\b(?:a\s+)?tasks?\b|(?:تسک|وظیفه|کار).{0,25}(?:بساز|ایجاد\s+کن|درست\s+کن))/iu;
 const DIRECTIVE_FRAME = /^(?:please\b|kindly\b|help\s+me\b|can\s+you\b|could\s+you\b|would\s+you\b|will\s+you\b|i\s+want\s+you\s+to\b|i\s+need\s+you\s+to\b|میشه\b|می.?شه\b|لطفا\b|لطفاً\b|خواهشا\b|خواهشاً\b)/iu;
@@ -115,6 +115,7 @@ export function analyzeUserUtterance(input: string): UserUtteranceAnalysis {
       denied.forEach((effect) => forbiddenEffects.add(effect));
       continue;
     }
+    if (PERSIAN_FIRST_PERSON_ACTION.test(clause)) { sawAdvice = true; continue; }
     if (hasDirectedMutation(clause)) { actionable.push(clause); continue; }
     if (hasExplicitPersonalRead(clause)) { sawRead = true; asksPersonalData = true; actionable.push(clause); }
   }

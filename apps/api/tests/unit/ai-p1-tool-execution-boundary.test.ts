@@ -36,6 +36,9 @@ describe("P1.1 provider tool-call execution boundary", () => {
     "Should I replan my schedule?",
     "What if I replan my schedule tomorrow?",
     "I don’t want you to plan my day tomorrow",
+    "لازم نیست امروزمو بچینی",
+    "قرار نیست برنامه فردامو بچینی",
+    "کارامو برای فردا زمان‌بندی کنم؟",
   ])("rejects a provider-requested write tool before side effects for: %s", async (text) => {
     const commitSideEffect = vi.fn(async () => ({ queued: true }));
     mocks.tools.commit_schedule = tool("commit_schedule", "approval_write", commitSideEffect);
@@ -61,6 +64,11 @@ describe("P1.1 provider tool-call execution boundary", () => {
   it.each([
     "نمی‌خوام فردامو بچینی",
     "نمیخوام برنامه فردامو بچینی",
+    "لازم نیست امروزمو بچینی",
+    "قرار نیست برنامه فردامو بچینی",
+    "نیازی نیست امروزمو بچینی",
+    "کارامو برای فردا زمان‌بندی کنم؟",
+    "میشه امروزمو نچینی؟",
     "باید فردام رو بچینم؟",
     "برنامه فردامو چطور بچینم؟",
     "می‌خوام خودم فردامو بچینم",
@@ -94,6 +102,30 @@ describe("P1.1 provider tool-call execution boundary", () => {
     mocks.tools.propose_schedule = tool("propose_schedule", "draft", draftPersistence);
     mocks.tools.commit_schedule = tool("commit_schedule", "approval_write", commitSideEffect);
     const text = "میشه برنامه فردامو بچینی؟";
+    const messages = [{ role: "user" as const, content: text }];
+    const intent = resolveChatContextIntent(messages, buildDialogueFrame(messages));
+    const allowed = new Set(selectChatToolNames(intent, text));
+    const result = await executeAiTool({
+      toolName: "propose_schedule", input: { title: "tomorrow" },
+      context: {
+        source: "chat", userId: "test-user", workspaceId: "test-workspace", allowedToolNames: allowed,
+        authorization: {
+          intent: classifySemanticIntent(text), requestText: text,
+          blockedByUserRestriction: blocksDraftAuthorization(text),
+        },
+      },
+    });
+    expect(result).toMatchObject({ status: "success", toolName: "propose_schedule" });
+    expect(draftPersistence).toHaveBeenCalledOnce();
+    expect(commitSideEffect).not.toHaveBeenCalled();
+  });
+
+  it("does not let a negative clause suppress an independently delegated positive clause", async () => {
+    const draftPersistence = vi.fn(async () => ({ proposalId: "independent-positive-clause" }));
+    const commitSideEffect = vi.fn(async () => ({ queued: true }));
+    mocks.tools.propose_schedule = tool("propose_schedule", "draft", draftPersistence);
+    mocks.tools.commit_schedule = tool("commit_schedule", "approval_write", commitSideEffect);
+    const text = "امروزمو نچین، ولی فردامو بچین";
     const messages = [{ role: "user" as const, content: text }];
     const intent = resolveChatContextIntent(messages, buildDialogueFrame(messages));
     const allowed = new Set(selectChatToolNames(intent, text));
