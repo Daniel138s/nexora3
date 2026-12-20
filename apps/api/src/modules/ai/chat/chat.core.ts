@@ -2611,7 +2611,13 @@ async function completeChat(
     hasPendingTaskAction: Boolean(pendingTaskAction),
     taskAssignmentNeedsVerifiedMember,
     taskAssignmentMissingTitle,
-    createTaskToolAvailable: selectedNames.includes("create_task"),
+    // A turn that names a new title is a fresh creation even when the intent
+    // route did not select create_task (e.g. «… بزار خواب» reads as schedule).
+    createTaskToolAvailable: selectedNames.includes("create_task")
+      // A follow-up that answers a previous task creation with a new title
+      // («همین طور … بزار خواب») is still a creation; a standalone calendar
+      // placement is not, and its loose title extractor must not win.
+      || (isDistinctTaskCreation && dialogueFrame.referencesPreviousContext),
     isTaskTitleClarification,
     // «حذفش کن» after a created task must resolve as a deletion; the dialogue
     // still contains the creation wording, so without this the create guard

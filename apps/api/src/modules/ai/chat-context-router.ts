@@ -581,7 +581,6 @@ function selectChatToolNamesInternal(intent: ChatContextIntent, text: string): s
   }
 
   const names = new Set<string>();
-
   if (calendarBlockMutation) {
     names.add("get_my_work_calendar");
     names.add(calendarBlockMove ? "update_calendar_block" : "delete_calendar_block");
