@@ -30,7 +30,10 @@ export const createTaskSchema = z.object({
   priority: taskPrioritySchema.default("medium"),
   startAt: instantSchema.optional(),
   dueAt: instantSchema.optional(),
-  deadlineType: taskDeadlineTypeSchema.default("hard"),
+  // Keep this aligned with the `Task.deadlineType` column default in schema.prisma:
+  // a new task is a soft deadline unless the caller explicitly asks for a hard one
+  // (legacy rows that already carry `dueAt` are backfilled to `hard`).
+  deadlineType: taskDeadlineTypeSchema.default("soft"),
   estimatedMinutes: estimatedMinutesSchema.optional(),
   assigneeId: z.uuid().optional(),
   parentTaskId: z.uuid().optional(),

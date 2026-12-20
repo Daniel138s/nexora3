@@ -297,7 +297,7 @@ export const aiConversationQualityCases: ConversationBenchmarkCase[] = [
     messages: [{ role: "user", content: "Create a goal plan for learning conversational Spanish over the next 12 weeks." }],
     expectedIntent: "planning",
     expectedAllowedTools: ["propose_goal_plan"],
-    forbiddenAllowedTools: ["create_task", "create_goal", "commit_schedule"],
+    forbiddenAllowedTools: ["create_task", "create_project", "commit_schedule"],
     steps: [{
       tool: "propose_goal_plan",
       expectArgs: { milestoneWeeks: 12 },
