@@ -136,9 +136,15 @@ async function prepareSchedule(
       focusRequirement: task.focusRequirement,
       splitAllowed: task.splitAllowed,
       deadlineType: task.deadlineType,
-      // Structured dependencies let the planner order prerequisites before
-      // dependents inside one proposal instead of blocking the dependent task.
-      dependencies: task.dependencies.map((dependency) => dependency.dependsOn),
+      // A generated proposal may not place a task whose prerequisite is still
+      // unfinished, even when that prerequisite is planned in the same run:
+      // the planner would only *assume* the prerequisite finishes in time.
+      // ``blockedBy`` keeps that rule; the structured ``dependencies`` form is
+      // for callers that explicitly want prerequisite-before-dependent
+      // ordering (see the My Work scheduling path).
+      blockedBy: task.dependencies
+        .filter((dependency) => dependency.dependsOn.status !== "done")
+        .map((dependency) => dependency.dependsOn.title),
       estimateAdjustmentFactor: adjusted.factor,
       estimateAdjustmentReason: adjusted.reason,
       estimateCalibrationSamples: profile.durationCalibrations.find((calibration) =>
@@ -531,7 +537,13 @@ export async function updateBlock(
     if (!blockMembership) throw AppError.notFound("Schedule block");
     if (blockMembership.role === "guest") throw new AppError("Guests cannot update schedule blocks in this workspace", 403, { code: "WORKSPACE_FORBIDDEN" });
     const startsAt = input.startsAt ?? existing.startsAt;
-    const endsAt = input.endsAt ?? existing.endsAt;
+    // Moving a block by its start time carries its duration along; only an
+    // explicit `endsAt` may change how long the block lasts. Without this, a
+    // drag-style "startsAt only" PATCH would silently shrink or invert the
+    // block and be rejected as an invalid time range.
+    const existingDurationMs = Math.max(0, existing.endsAt.getTime() - existing.startsAt.getTime());
+    const endsAt = input.endsAt
+      ?? (input.startsAt !== undefined ? new Date(startsAt.getTime() + existingDurationMs) : existing.endsAt);
     if (endsAt <= startsAt) throw AppError.badRequest("endsAt must be after startsAt");
 
     const status = input.status ?? existing.status;
