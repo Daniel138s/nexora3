@@ -337,11 +337,26 @@ function classifyStandalone(message: ChatMessage): ChatContextIntent {
 export function resolveChatContextIntent(messages: ChatMessage[], frame: DialogueFrame): ChatContextIntent {
   const latest = messages.at(-1)?.content ?? "";
   const utterance = analyzeUserUtterance(latest);
-  if (["metalinguistic", "hypothetical", "negated"].includes(utterance.mode)) return "general_assistance";
+  if (utterance.mode === "metalinguistic" || utterance.mode === "hypothetical") return "general_assistance";
+  if (utterance.mode === "negated") {
+    // A "do not save/apply" clause narrows the write scope of the current turn;
+    // it does not turn an explicit plan-proposal or agenda request into small
+    // talk. Tool selection still filters the result down to read-only schemas.
+    if (EXPLICIT_PLAN_PROPOSAL_CUE.test(latest) || (SCHEDULE_PROPOSAL_CUE.test(latest) && SCHEDULE_CUE.test(latest))) return "planning";
+    if (DIRECT_AGENDA_REQUEST_CUE.test(latest) || isPersonalScheduleRead(latest)) return "workspace_insight";
+    return "general_assistance";
+  }
   if (utterance.mode === "advice") {
     const previousUserRequest = messages.slice(0, -1).reverse().find((message) => message.role === "user")?.content ?? "";
     const continuesPersonalRecommendation = frame.referencesPreviousContext && isRecommendationRequest(previousUserRequest);
-    return utterance.asksPersonalData || continuesPersonalRecommendation ? "workspace_insight" : "general_assistance";
+    // An advisory question about the user's own calendar cannot be answered
+    // without reading that data: "Should I reschedule my meetings?" is an
+    // insight request, while how-to advice stays general assistance.
+    const advisoryAboutOwnCalendar = (ADVISORY_RESCHEDULE_CUE.test(latest) || PERSONAL_AGENDA_QUERY_CUE.test(normalizeDialogueText(latest)))
+      && (CALENDAR_CUE.test(latest) || MY_WORK_CUE.test(latest) || isPersonalScheduleRead(latest));
+    return utterance.asksPersonalData || continuesPersonalRecommendation || advisoryAboutOwnCalendar
+      ? "workspace_insight"
+      : "general_assistance";
   }
   if (isPersonalScheduleRead(latest)) return "workspace_insight";
   if (utterance.mode === "command" && isExplicitSchedulePlanDirective(latest)) return explicitScheduleDirectiveRoute(latest);
@@ -684,6 +699,23 @@ function selectChatToolNamesInternal(intent: ChatContextIntent, text: string): s
 }
 
 /** Explicit prohibitions, hypothetical operations, and how-to questions cannot authorize draft persistence. */
+/**
+ * Authorization text for one chat turn. The current turn always governs
+ * denials, but a clarification answer ("خرید نان", "10 صبح") carries no speech
+ * act of its own: the user's own initiating request in the same chain is the
+ * authorizing utterance. Assistant prose is never included, so a discussed or
+ * quoted verb still cannot authorize a write.
+ */
+export function authorizationTextForTurn(contextText: string, currentTurnText: string): string {
+  const current = analyzeUserUtterance(currentTurnText);
+  const normalizedContext = normalizeDialogueText(contextText);
+  const normalizedCurrent = normalizeDialogueText(currentTurnText);
+  if (!normalizedContext || normalizedContext === normalizedCurrent) return currentTurnText;
+  const pureFieldAnswer = current.mode === "none"
+    && !blocksDraftAuthorization(currentTurnText);
+  return pureFieldAnswer ? contextText : currentTurnText;
+}
+
 export function blocksDraftAuthorization(text: string): boolean {
   const utterance = analyzeUserUtterance(text);
   return ["read", "advice", "hypothetical", "metalinguistic", "negated"].includes(utterance.mode)

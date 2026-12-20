@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isApprovalToolAuthorized, isDraftToolAuthorized } from "../../src/modules/ai/ai-tool-authorization.js";
 import { classifySemanticIntent } from "../../src/modules/ai/semantic-intent.js";
-import { blocksDraftAuthorization } from "../../src/modules/ai/chat-context-router.js";
+import { authorizationTextForTurn, blocksDraftAuthorization } from "../../src/modules/ai/chat-context-router.js";
 
 describe("AI draft authorization", () => {
   const authorize = (tool: string, text: string, flags: { activeGoalPlanRequest?: boolean; activeGoalScheduleRequest?: boolean } = {}) => isDraftToolAuthorized(tool, {
@@ -68,5 +68,31 @@ describe("AI draft authorization", () => {
     expect(authorize("propose_goal_plan", "continue", { activeGoalPlanRequest: true })).toBe(true);
     expect(authorize("propose_schedule", "continue", { activeGoalScheduleRequest: true })).toBe(true);
     expect(authorize("propose_schedule", "Do not save; only preview", { activeGoalScheduleRequest: true })).toBe(false);
+  });
+
+  it("lets a clarification answer inherit the user's own initiating request", () => {
+    const chain = "برای فردا یه تسک به نام خرید نان بساز\nخرید نان";
+    const authorizationText = authorizationTextForTurn(chain, "خرید نان");
+    expect(authorizationText).toBe(chain);
+    const context = {
+      intent: classifySemanticIntent(authorizationText),
+      requestText: authorizationText,
+      blockedByUserRestriction: blocksDraftAuthorization("خرید نان"),
+    };
+    expect(isApprovalToolAuthorized("create_task", context)).toBe(true);
+    // The bare field answer alone is not a write request.
+    expect(isApprovalToolAuthorized("create_task", {
+      intent: classifySemanticIntent("خرید نان"),
+      requestText: "خرید نان",
+      blockedByUserRestriction: false,
+    })).toBe(false);
+  });
+
+  it("does not inherit the chain when the current turn carries its own speech act", () => {
+    const chain = "برای فردا یه تسک به نام خرید نان بساز\nبرنامه‌ام رو نشون بده";
+    expect(authorizationTextForTurn(chain, "برنامه‌ام رو نشون بده")).toBe("برنامه‌ام رو نشون بده");
+    const denied = "برای فردا یه تسک به نام خرید نان بساز\nنه، این تسک رو نساز";
+    expect(authorizationTextForTurn(denied, "نه، این تسک رو نساز")).toBe("نه، این تسک رو نساز");
+    expect(blocksDraftAuthorization("نه، این تسک رو نساز")).toBe(true);
   });
 });

@@ -83,6 +83,7 @@ import {
   shouldLoadMemories,
   shouldLoadSituation,
   blocksDraftAuthorization,
+  authorizationTextForTurn,
   isFlexibleCalendarPlacementRequest,
 } from "../chat-context-router.js";
 import { analyzeUserUtterance, hasExplicitCalendarCommitDirective } from "../user-utterance.js";
@@ -334,12 +335,15 @@ async function updatePendingActionArgs(
   });
 }
 
-function toolAuthorizationForRequest(_contextText: string, intent = classifySemanticIntent(_contextText), restrictionText = _contextText) {
+function toolAuthorizationForRequest(contextText: string, intent = classifySemanticIntent(contextText), restrictionText = contextText) {
+  // A clarification answer is not a write request on its own, but the user's own
+  // earlier request in the same chain is. Denials are still read from the raw
+  // current turn so a fresh "do not ..." always wins, and assistant text is
+  // never part of the authorization text.
+  const authorizationText = authorizationTextForTurn(contextText, restrictionText);
   return {
-    intent,
-    // Authorization always evaluates the current raw user turn. Historical or
-    // assistant wording may inform context, but cannot erase a current denial.
-    requestText: restrictionText,
+    intent: authorizationText === restrictionText ? intent : classifySemanticIntent(authorizationText),
+    requestText: authorizationText,
     blockedByUserRestriction: blocksDraftAuthorization(restrictionText),
   };
 }

@@ -184,7 +184,14 @@ export function hasExplicitCalendarCommitDirective(input: string): boolean {
   const workloadPlan = TASK_REFERENCE.test(text) && SCHEDULE_VERB.test(text) && TEMPORAL_REFERENCE.test(text) && !EXACT_TIME.test(text);
   const contextualPlacement = /(?:\b(?:put|place|add)\b.{0,35}\b(?:it|that|this)\b|(?:بذار|بزار|بگذار).{0,8}(?:ش|شون)?)/iu.test(text)
     && (SCHEDULE_REFERENCE.test(text) || TEMPORAL_REFERENCE.test(text) || /(?:free|available|وقت|زمان|کی\s+خوبه)/iu.test(text));
-  return (hasEntity && explicitCalendarVerb || contextualPlacement) && !workloadPlan;
+  // Approving an already proposed plan is an explicit write on the schedule
+  // entity, in the same sense as placing a named item on the calendar. Without
+  // this branch a commit directive such as "Apply the proposed plan." or
+  // «برنامه پیشنهادی رو ثبت کن.» could never reach commit_schedule. The
+  // apply/commit verb is required, so planning requests ("plan my day") and
+  // non-persistent constraint turns stay planning/read-only.
+  const proposedPlanCommit = /(?:\b(?:apply|commit|accept)\b.{0,35}\b(?:the\s+|that\s+|this\s+)?(?:proposed\s+|suggested\s+|draft\s+)?(?:plan|schedule|proposal)\b|\b(?:proposed|suggested|draft)\s+(?:plan|schedule|proposal)\b.{0,25}\b(?:apply|commit|accept|save)\b|(?:برنامه|پلن|پیشنهاد)\s*(?:پیشنهادی|پیشنهاد\s*شده)[^.!؟?]{0,30}(?:ثبت|اعمال|اجرا|ذخیره)|(?:ثبت|اعمال|اجرا|ذخیره)[^.!؟?]{0,20}(?:برنامه|پلن)\s*(?:پیشنهادی|پیشنهاد\s*شده))/iu.test(text);
+  return proposedPlanCommit || ((hasEntity && explicitCalendarVerb || contextualPlacement) && !workloadPlan);
 }
 
 export function isExplicitSchedulePlanDirective(input: string): boolean {
