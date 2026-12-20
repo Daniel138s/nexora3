@@ -4,7 +4,7 @@ import type { ProviderMessage } from "./provider.js";
 import { buildDialogueFrame, isInstructionalQuestion, normalizeDialogueText } from "./dialogue-intelligence.js";
 import { classifySemanticIntent, type SemanticIntentFrame } from "./semantic-intent.js";
 import { isExplicitCalendarRequest } from "./chat-action-planner.js";
-import { analyzeUserUtterance, hasExplicitCalendarCommitDirective, isExplicitRescheduleDirective, isExplicitSchedulePlanDirective, isPersonalDataRequest, isPersonalScheduleRead, isUserEffectForbidden } from "./user-utterance.js";
+import { analyzeUserUtterance, hasExplicitCalendarCommitDirective, isExplicitRescheduleDirective, isExplicitSchedulePlanDirective, isPersonalScheduleRead, isUserEffectForbidden } from "./user-utterance.js";
 
 export type ChatContextIntent = Exclude<DialogueIntentHint, "follow_up">;
 
@@ -56,7 +56,6 @@ const AVAILABILITY_QUERY_CUE = /(?:\bwhen\s+(?:am\s+i|do\s+i)\s+free\b|\bwhat\s+
 const GOAL_OVERVIEW_QUERY_CUE = /\b(?:show|list|what is|what's|review)\b.{0,25}\bmy goal plan\b/iu;
 const HYPOTHETICAL_OPERATION_CUE = /(?:\b(?:what if|what would happen if|if i)\b.{0,55}\b(?:delete|remove|reschedule|move|change|apply|cancel)\b|(?:اگه|اگر).{0,55}(?:حذف|پاک|جابه.?جا|تغییر|بازچینی|برنامه.?ریزی|بچین|زمان.?بندی))/iu;
 const ADVISORY_RESCHEDULE_CUE = /(?:\b(?:should i|do you think i should|would it be better to)\b.{0,35}\b(?:reschedule|replan|move|change)\b|به نظرت.{0,40}(?:برنامه|جلسه).{0,30}(?:دوباره|عوض|تغییر|بازچینی))/iu;
-const EXPLICIT_RESCHEDULE_DIRECTIVE = /^(?:(?:please|kindly)[,\s]+)?(?:(?:can|could)\s+you\s+)?(?:reschedule|replan|adjust|rework|reorganize|rearrange|reset)\b|(?:برنامه|کارها|کارای|تسک(?:ها|های|‌های)?).{0,55}(?:دوباره بچین|مجدد زمان.?بندی کن|اصلاح کن|تنظیم کن|بازچینی کن|از نو بچین)|(?:زمان.?بندی|برنامه.?ریزی).{0,50}تسک.{0,30}عقب.{0,20}بازسازی کن/iu;
 // Colloquial Persian often uses inflected verbs such as بسازی؟، بزار and بذارم.
 // A bare existing-task reference such as «این تسک رو توی تقویم بزار» is not creation.
 const CREATE_TASK_CUE = /(?:\b(?:create|make|add|set\s+up)\s+(?:(?:me|my|a|an|the|new)\s+){0,3}tasks?\b|\bput\s+(?:(?:a|an|new)\s+)?tasks?\s+in\b(?!\s+(?:to|in|on)\s+(?:the\s+)?calendar)|(?:تسک|وظیفه|کار(?:ها|های)?)(?!\s*(?:رو|را))[^.!؟?]{0,80}?(?:بساز(?:ی|ید|م)?|درست\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|قرار\s+بده(?:ی|ید)?)|(?:بساز(?:ی|ید)?|درست\s+کن(?:ی|ید)?|ایجاد\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?)[^.!؟?]{0,50}(?:تسک|وظیفه|کار(?:ها|های)?)|(?:یه|یک)\s+(?:تسک|وظیفه|کار)\s+(?:(?:برام|واسم)\s+)?بزن(?:ی|ید)?)/iu;

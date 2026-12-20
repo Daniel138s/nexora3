@@ -91,6 +91,8 @@
 - `.github/workflows/ci.yml`
 - `apps/api/package.json`
 - `apps/api/src/modules/ai/ai-tool-authorization.ts`
+- `apps/api/src/modules/ai/chat-context-router.ts` (پس از گزارش خطای typecheck محلی: حذف import/constant استفاده‌نشده؛ رفتار runtime تغییر نکرده)
+- `apps/api/src/modules/ai/chat/chat.core.ts` (حذف import استفاده‌نشده؛ رفتار runtime تغییر نکرده)
 - `apps/api/src/modules/ai/user-utterance.ts`
 - `apps/api/tests/global-setup.ts`
 - `apps/api/tests/unit/ai-p1-utterance-contrastive.test.ts`

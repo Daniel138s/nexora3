@@ -83,7 +83,6 @@ import {
   shouldLoadMemories,
   shouldLoadSituation,
   blocksDraftAuthorization,
-  filterToolNamesForCurrentUtterance,
   isFlexibleCalendarPlacementRequest,
 } from "../chat-context-router.js";
 import { analyzeUserUtterance, hasExplicitCalendarCommitDirective } from "../user-utterance.js";
