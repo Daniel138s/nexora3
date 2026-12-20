@@ -714,16 +714,23 @@ export function authorizationTextForTurn(contextText: string, currentTurnText: s
   const pureFieldAnswer = current.mode === "none"
     && !blocksDraftAuthorization(currentTurnText);
   if (!pureFieldAnswer) return currentTurnText;
-  // Answer only with the directive that actually opened this step plus the
-  // answer itself. The whole dialogue would let an earlier, stronger verb win
-  // the action/domain vote — e.g. a create sentence followed by «زمانشو تغییر
-  // بده» and «۱۹ تا ۲۱» would authorize a reschedule with a create frame.
+  // Authorize with the directive that opened the current step plus every answer
+  // given since then. The whole dialogue would let an earlier, stronger verb win
+  // the action/domain vote — a create sentence followed by «زمانشو تغییر بده»
+  // and «۱۹ تا ۲۱» would authorize a reschedule with a create frame — while
+  // dropping the answers would lose the fields the user already supplied.
   const segments = contextText.split(/\n+/u).map((segment) => segment.trim()).filter(Boolean);
-  const previousDirective = [...segments]
-    .reverse()
-    .find((segment) => normalizeDialogueText(segment) !== normalizedCurrent
-      && analyzeUserUtterance(segment).mode === "command");
-  return previousDirective ? `${previousDirective}\n${currentTurnText}` : contextText;
+  let directiveIndex = -1;
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    if (analyzeUserUtterance(segments[index]).mode === "command") {
+      directiveIndex = index;
+      break;
+    }
+  }
+  if (directiveIndex < 0) return contextText;
+  const chain = segments.slice(directiveIndex);
+  if (!chain.some((segment) => normalizeDialogueText(segment) === normalizedCurrent)) chain.push(currentTurnText);
+  return chain.join("\n");
 }
 
 export function blocksDraftAuthorization(text: string): boolean {
