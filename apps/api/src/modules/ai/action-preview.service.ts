@@ -40,7 +40,7 @@ function contentWindowExpiry(tool: string, args: unknown, defaultExpiry: Date): 
       const text = stringValue(raw);
       return text ? new Date(text) : undefined;
     })
-    .filter((date): date is Date => Boolean(date) && Number.isFinite(date.getTime()))
+    .filter((date): date is Date => date !== undefined && Number.isFinite(date.getTime()))
     .sort((a, b) => a.getTime() - b.getTime());
   const earliest = starts[0];
   if (!earliest || earliest.getTime() <= defaultExpiry.getTime()) return defaultExpiry;

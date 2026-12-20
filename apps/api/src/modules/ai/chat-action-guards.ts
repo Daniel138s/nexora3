@@ -34,12 +34,31 @@ export function shouldPrepareTaskCreationDeterministically(input: {
   isTaskTitleClarification: boolean;
   /** The current turn asks to delete/cancel work; a create proposal would be wrong. */
   latestTurnDeletes?: boolean;
+  /**
+   * In an English "task called X" frame, X is a name. When X itself starts with
+   * an imperative verb ("Prepare release checklist") the sentence is ambiguous —
+   * it reads as a command too — so the deterministic path defers to the model
+   * instead of inventing a task from the phrase.
+   */
+  titledNameLooksLikeCommand?: boolean;
 }): boolean {
   return !input.latestTurnDeletes
+    && !input.titledNameLooksLikeCommand
     && !input.blocksUnconfirmedWrite
     && !input.hasPendingTaskAction
     && (!input.taskAssignmentNeedsVerifiedMember || input.taskAssignmentMissingTitle)
     && (input.createTaskToolAvailable || input.isTaskTitleClarification);
+}
+
+/**
+ * True when the user typed an English "task called/named/titled X" frame and X
+ * begins with an imperative verb, which makes the sentence ambiguous.
+ */
+export function titledNameReadsAsCommand(text: string): boolean {
+  const frame = normalizeDialogueText(text).match(/\btasks?\s+(?:called|named|titled)\s+(.+)$/iu);
+  const title = frame?.[1]?.trim();
+  if (!title) return false;
+  return /^(?:prepare|create|add|make|update|edit|change|move|delete|remove|schedule|plan|book|put|place|send|write|draft|review|fix|build|set)\b/iu.test(title);
 }
 
 export function evaluateDeterministicChatGuard(

@@ -1,6 +1,7 @@
 import { containsTimeRange, extractCalendarBlockTitle, extractTaskTitle, parseCalendarWindow, parseDateOnlyDueAt } from "./chat-action-planner.js";
 import { buildDialogueFrame, normalizeDialogueText, type DialogueMessage } from "./dialogue-intelligence.js";
 import { classifySemanticIntent, type SemanticIntentFrame } from "./semantic-intent.js";
+import { buildIntentContextText } from "./chat-context-router.js";
 import type { ConversationUnderstanding } from "./conversation-understanding.js";
 import {
   createGoalContext,
@@ -328,12 +329,19 @@ export function augmentMessagesWithDialogueState(
   // Append a compact synthetic context pair near the latest turn if either item
   // has fallen outside the bounded history window. Remove older copies first so
   // the restored sequence remains original-request -> assistant-context -> reply.
+  // The current turn already *is* the original request when the two are identical
+  // (a first turn whose wording references earlier context). Re-appending it would
+  // feed the same sentence to the parsers twice, where a repeated time range reads
+  // as two separate calendar events.
+  const currentIsOriginalRequest = normalizeDialogueText(current.content) === normalizedOriginal;
   if (!hasRecentOriginal || (assistantContextText && !hasRecentAssistantContext)) {
     augmentedBase = base.filter((message) =>
       !(message.role === "user" && normalizeDialogueText(message.content) === normalizedOriginal)
       && !(assistantContextText && message.role === "assistant" && message.content === assistantContextText),
     );
-    augmentedBase = [...augmentedBase, { role: "user", content: state.intent.originalRequest }];
+    if (!currentIsOriginalRequest) {
+      augmentedBase = [...augmentedBase, { role: "user", content: state.intent.originalRequest }];
+    }
     if (assistantContextText) augmentedBase.push({ role: "assistant", content: assistantContextText });
   }
   return [...augmentedBase, current];
@@ -473,7 +481,15 @@ export function deriveDialogueState(input: DeriveDialogueStateInput): DialogueSt
     frame.referencesPreviousContext || frame.turnKind === "short_reply" || frame.turnKind === "confirmation"
     || frame.turnKind === "correction" || frame.turnKind === "continuation" || sameRetry || approvalConfirmation
   ));
-  const originalRequest = continuation && previous?.intent ? previous.intent.originalRequest : currentUser;
+  // A restored or imported conversation can continue a field-collection dialogue
+  // without a saved state row. Rebuilding the request identity from the visible
+  // question chain keeps the fields already collected (title, time, date) instead
+  // of treating the latest answer as a brand-new request.
+  const originalRequest = continuation && previous?.intent
+    ? previous.intent.originalRequest
+    : !input.previous && frame.assistantAskedQuestion
+      ? buildIntentContextText(messages, frame)
+      : currentUser;
   const originalNorm = normalizeDialogueText(originalRequest);
   const originalIndex = userMessages.findIndex((message) => normalizeDialogueText(message.content) === originalNorm);
   const relevantUserMessages = continuation

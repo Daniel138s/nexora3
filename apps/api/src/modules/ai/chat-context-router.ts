@@ -721,7 +721,8 @@ export function authorizationTextForTurn(contextText: string, currentTurnText: s
   const segments = contextText.split(/\n+/u).map((segment) => segment.trim()).filter(Boolean);
   let directiveIndex = -1;
   for (let index = segments.length - 1; index >= 0; index -= 1) {
-    if (analyzeUserUtterance(segments[index]).mode === "command") {
+    const segment = segments[index];
+    if (segment && analyzeUserUtterance(segment).mode === "command") {
       directiveIndex = index;
       break;
     }

@@ -49,7 +49,7 @@ import {
 import { classifySemanticIntent, type SemanticIntentFrame } from "../semantic-intent.js";
 import { executeAiTool, executeApprovedAiAction } from "../tool-executor.js";
 import { extractRequestedAssigneeName, isTaskAssigneeRequest, normalizeCreateTaskAssigneeInput } from "../task-assignee-resolution.js";
-import { isDeterministicRecurringRoutineRequest, shouldPrepareTaskCreationDeterministically } from "../chat-action-guards.js";
+import { isDeterministicRecurringRoutineRequest, shouldPrepareTaskCreationDeterministically, titledNameReadsAsCommand } from "../chat-action-guards.js";
 import { parseCalendarScheduleEvents } from "../chat-calendar-schedule.js";
 import { chatOutputBudgetForProfile, chooseChatModelProfile, shouldUseCompactActionPrompt, shouldUseCompactReadPrompt } from "../chat-model-routing.js";
 import { resolveChatLocale } from "../chat-language.js";
@@ -1665,7 +1665,16 @@ async function completeChat(
   const isDistinctTaskCreation = (Boolean(latestUserTaskTitle) || isTaskCreationCommand(lastUserText))
     && !isTaskReference(lastUserText)
     && !isAffirmativeReply(lastUserText);
-  const pendingTaskAction = !isDistinctTaskCreation && fallbackPendingTaskActions.length === 1 ? fallbackPendingTaskActions[0] : undefined;
+  // A bare time/day-part answer continues collection of the request that asked the
+  // question. When that request is a brand-new task that still has no title, the answer
+  // must not be applied to an older, unrelated pending task that merely happens to be the
+  // only one in the conversation.
+  const answersUntitledTaskCollection = assistantAskedForCalendarTime(boundedHistory)
+    && isTaskCreationCommand(resolvedCalendarText)
+    && !extractTaskTitle(resolvedCalendarText);
+  const pendingTaskAction = !isDistinctTaskCreation && !answersUntitledTaskCollection && fallbackPendingTaskActions.length === 1
+    ? fallbackPendingTaskActions[0]
+    : undefined;
 
   // "Delete it" while a task is still waiting for approval means cancel the
   // proposed creation. There is no persisted task to delete yet. Reject the
@@ -2638,6 +2647,7 @@ async function completeChat(
     // still contains the creation wording, so without this the create guard
     // would queue another create_task for the same title.
     latestTurnDeletes: /(?:حذف|پاک|کنسل|\b(?:delete|remove|cancel)\b)/iu.test(normalizeDialogueText(lastUserText)),
+    titledNameLooksLikeCommand: titledNameReadsAsCommand(routingContextText),
   })) {
     // A short answer to "what should I call the task?" supplies the missing
     // title; it is not a correction. Only an explicit correction turn should
@@ -3151,6 +3161,12 @@ async function completeChat(
       && message.results.some((result) => result.name === "get_my_work_calendar" && !result.isError));
     const turnHasGoalScheduleProposal = conversation.some((message) => message.role === "tool"
       && message.results.some((result) => result.name === "propose_schedule" && !result.isError));
+    // Forcing a tool schema on a turn whose title phrase is ambiguous makes the
+    // provider's honest "I need more detail" answer look like a failure (502).
+    // Such turns keep the plain retry path instead.
+    const forcedTurnTool = titledNameReadsAsCommand(routingContextText)
+      ? undefined
+      : requiredToolForChatTurn(intent, routingContextText, names, conversation);
     const requiredToolName = goalPlanRequest && names.includes("propose_goal_plan")
       ? "propose_goal_plan"
       : goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && names.includes("propose_schedule") && !turnHasGoalScheduleProposal
@@ -3159,7 +3175,7 @@ async function completeChat(
           ? "commit_schedule"
           : goalExecutionRequest && names.includes("get_my_work_calendar") && !turnHasCalendarRead
             ? "get_my_work_calendar"
-            : requiredToolForChatTurn(intent, routingContextText, names, conversation);
+            : forcedTurnTool;
     const modelSystem = requiredToolName
       ? `${systemForModel}\n\nFor this response, call exactly the required registered tool \"${requiredToolName}\". Do not answer conversationally before making this tool call.`
       : systemForModel;
@@ -3242,7 +3258,10 @@ async function completeChat(
           : "The requested change is prepared and waiting for your approval in Action review. It has not been applied to your calendar or workspace yet. Select Approve & apply to finish."
         : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors)
           && (!isGroundedActionClarification(result.text) || unbackedApprovalClaim)
-          ? chatLocale === "fa"
+          // Canonical suppression notice for an unbacked action/approval claim. Notices about
+          // account state follow the saved account locale rather than the turn's language, and
+          // it never mentions approval so it cannot itself read as an approval claim.
+          ? preferences.locale === "fa"
             ? "درخواستت را فهمیدم، اما این بار ابزار اجرایی پاسخ معتبری برنگرداند؛ هیچ تغییری ثبت نشده است. لطفاً دوباره تلاش کن."
             : "I understood the request, but the execution tool did not return a valid action. No change was made. Please try again."
           : result.text.trim()
@@ -4217,6 +4236,10 @@ export async function approveAction(userId: string, id: string, requestedWorkspa
 
   const { action, tool, args } = claim;
   let executionResult: unknown;
+  // A dispatch failure leaves the action unexecuted, so its failed DTO can be
+  // returned to the caller. A *verification* failure is different: the write may
+  // already have happened, so a 200 would read as a successful approval.
+  let verificationFailed = false;
   try {
     // Arguments are read and validated after acquiring the row lock; ownership
     // is enforced again by the deterministic tool service during execution.
@@ -4234,7 +4257,12 @@ export async function approveAction(userId: string, id: string, requestedWorkspa
       throw new AppError("The approved action could not be executed.", 409, { code });
     }
     executionResult = dispatched.data;
-    await verifyInternalActionResult(action, args, executionResult);
+    try {
+      await verifyInternalActionResult(action, args, executionResult);
+    } catch (error) {
+      verificationFailed = true;
+      throw error;
+    }
   } catch (error) {
     const message = error instanceof AppError ? error.message : "The action failed.";
     await prisma.aiPendingAction.update({
@@ -4260,7 +4288,7 @@ export async function approveAction(userId: string, id: string, requestedWorkspa
         logger.error({ err: metadataError, actionId: id, proposalId: args.proposalId }, "Could not persist failed schedule execution state");
       }
     }
-    if (error instanceof AppError && error.statusCode === 409) throw error;
+    if (error instanceof AppError && (error.statusCode === 409 || verificationFailed)) throw error;
     return await toActionDto(await getOwnedAction(userId, id, action.workspaceId));
   }
 

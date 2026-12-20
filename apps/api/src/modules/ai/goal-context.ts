@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { normalizeDialogueText } from "./dialogue-intelligence.js";
+import { isExplicitCalendarRequest, isTaskCreationCommand } from "./chat-action-planner.js";
 
 export type GoalProvenance = {
   source: "user" | "system" | "model" | "verified_action";
@@ -117,6 +118,11 @@ export function referencesActiveGoal(text: string): boolean {
 }
 
 export function createGoalContext(input: { text: string; now: Date; conversationId?: string }): PersistedGoalContext | null {
+  // An explicit task or calendar command is an execution request, not a goal
+  // statement. Without this guard a title that merely contains a learning word
+  // ("Create a task called Conflict study …") would open a phantom learning goal,
+  // and that goal context then hides every write tool for the turn.
+  if (isTaskCreationCommand(input.text) || isExplicitCalendarRequest(input.text)) return null;
   const objective = extractLearningObjective(input.text);
   if (!objective) return null;
   const timestamp = input.now.toISOString();
