@@ -713,7 +713,17 @@ export function authorizationTextForTurn(contextText: string, currentTurnText: s
   if (!normalizedContext || normalizedContext === normalizedCurrent) return currentTurnText;
   const pureFieldAnswer = current.mode === "none"
     && !blocksDraftAuthorization(currentTurnText);
-  return pureFieldAnswer ? contextText : currentTurnText;
+  if (!pureFieldAnswer) return currentTurnText;
+  // Answer only with the directive that actually opened this step plus the
+  // answer itself. The whole dialogue would let an earlier, stronger verb win
+  // the action/domain vote — e.g. a create sentence followed by «زمانشو تغییر
+  // بده» and «۱۹ تا ۲۱» would authorize a reschedule with a create frame.
+  const segments = contextText.split(/\n+/u).map((segment) => segment.trim()).filter(Boolean);
+  const previousDirective = [...segments]
+    .reverse()
+    .find((segment) => normalizeDialogueText(segment) !== normalizedCurrent
+      && analyzeUserUtterance(segment).mode === "command");
+  return previousDirective ? `${previousDirective}\n${currentTurnText}` : contextText;
 }
 
 export function blocksDraftAuthorization(text: string): boolean {

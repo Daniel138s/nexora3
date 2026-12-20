@@ -335,14 +335,34 @@ async function updatePendingActionArgs(
   });
 }
 
-function toolAuthorizationForRequest(contextText: string, intent = classifySemanticIntent(contextText), restrictionText = contextText) {
+function toolAuthorizationForRequest(
+  contextText: string,
+  intent = classifySemanticIntent(contextText),
+  restrictionText = contextText,
+  verified: { domains?: Array<SemanticIntentFrame["domains"][number]>; action?: SemanticIntentFrame["action"] } = {},
+) {
   // A clarification answer is not a write request on its own, but the user's own
   // earlier request in the same chain is. Denials are still read from the raw
   // current turn so a fresh "do not ..." always wins, and assistant text is
   // never part of the authorization text.
   const authorizationText = authorizationTextForTurn(contextText, restrictionText);
+  const requestIntent = authorizationText === restrictionText ? intent : classifySemanticIntent(authorizationText);
+  // Deterministic paths resolve the target from server data (a verified task or
+  // calendar block). Their authority comes from the user's explicit directive
+  // plus that verified entity, not from the wording naming a domain: «زمانشو
+  // تغییر بده» + «۱۹ تا ۲۱» is a calendar move because we verified the block.
+  const verifiedDomains = verified.domains ?? [];
+  const mergedIntent = verifiedDomains.length === 0 && !verified.action
+    ? requestIntent
+    : {
+        ...requestIntent,
+        domains: [...new Set([...requestIntent.domains, ...verifiedDomains])],
+        ...(verified.action
+          ? { action: verified.action, actions: [...new Set([...requestIntent.actions, verified.action])] }
+          : {}),
+      };
   return {
-    intent: authorizationText === restrictionText ? intent : classifySemanticIntent(authorizationText),
+    intent: mergedIntent,
     requestText: authorizationText,
     blockedByUserRestriction: blocksDraftAuthorization(restrictionText),
   };
@@ -619,7 +639,7 @@ async function prepareDeterministicCalendarMutation(input: {
 
   const queued = await queuePendingAction(
     input.userId, input.workspaceId, toolName, args, input.now,
-    toolAuthorizationForRequest(input.contextText, classifySemanticIntent(input.contextText), input.lastUserText),
+    toolAuthorizationForRequest(input.contextText, classifySemanticIntent(input.contextText), input.lastUserText, { domains: ["calendar"], action: "reschedule" }),
   );
   const pendingActions = await loadActions(input.userId, [queued.action.id], input.workspaceId);
   const start = typeof block.startsAt === "string" ? new Date(block.startsAt) : undefined;
@@ -935,6 +955,7 @@ async function processConversationTurn(input: {
       pendingActions: finalActions,
       ...( "verifiedEntities" in result && result.verifiedEntities ? { verifiedEntities: result.verifiedEntities } : {}),
       understanding: turnAnalysis.conversationUnderstanding,
+      semanticIntent: result.semanticIntent,
       toolsUsed: result.toolsUsed,
       ...(turnAnalysis.activeGoalPlan ? { activeGoalPlan: turnAnalysis.activeGoalPlan } : {}),
       ...(turnAnalysis.activeGoalExecution ? { activeGoalExecution: turnAnalysis.activeGoalExecution } : {}),
@@ -1855,7 +1876,7 @@ async function completeChat(
   if (asksToDeleteVerifiedCalendarBlock && completedDialogueBlockId) {
     const block = await prisma.scheduleBlock.findFirst({ where: { id: completedDialogueBlockId, userId, status: "planned" }, select: { id: true, workspaceId: true, title: true } });
     if (block) {
-      const queued = await queuePendingAction(userId, block.workspaceId, "delete_calendar_block", { blockId: block.id }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+      const queued = await queuePendingAction(userId, block.workspaceId, "delete_calendar_block", { blockId: block.id }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, { domains: ["calendar"], action: "delete" }));
       return {
         reply: chatLocale === "fa" ? `حذف بلوک «${block.title}» از تقویم آمادهٔ تأیید است؛ خود تسک حفظ می‌شود. برای اعمال، «تأیید و اجرا» را بزن.` : `Removing "${block.title}" from the calendar is ready for approval; the task itself will remain. Select Approve & apply to continue.`,
         toolsUsed: ["delete_calendar_block"],
@@ -1872,7 +1893,7 @@ async function completeChat(
       try {
         const access = await getWorkspaceAccess(userId, task.workspaceId);
         if (access.role !== "guest") {
-          const queued = await queuePendingAction(userId, task.workspaceId, "delete_task", { taskId: task.id }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+          const queued = await queuePendingAction(userId, task.workspaceId, "delete_task", { taskId: task.id }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, { domains: ["task"], action: "delete" }));
           return {
             reply: chatLocale === "fa" ? `حذف تسک «${task.title}» آمادهٔ تأیید است. تا تأیید تو، تسک و زمان‌بندی آن باقی می‌ماند.` : `Deleting task "${task.title}" is ready for approval. It and its schedule will remain until you approve.`,
             toolsUsed: ["delete_task"],
@@ -1978,7 +1999,7 @@ async function completeChat(
         const target = parseDateOnlyDueAt(lastUserText, now, user.timezone);
         if (target) {
           const targetDate = toLocalIsoDate(target, user.timezone);
-          const queued = await queuePendingAction(userId, block.workspaceId, "update_calendar_block", { blockId: block.id, targetDate }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
+          const queued = await queuePendingAction(userId, block.workspaceId, "update_calendar_block", { blockId: block.id, targetDate }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText, { domains: ["calendar"], action: "update" }));
           return {
             reply: chatLocale === "fa" ? `انتقال «${block.title}» به ${targetDate} با حفظ ساعت فعلی آمادهٔ تأیید است.` : `Moving "${block.title}" to ${targetDate} while preserving its current time is ready for approval.`,
             toolsUsed: ["update_calendar_block"],

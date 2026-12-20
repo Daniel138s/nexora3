@@ -78,7 +78,9 @@ function hasDirectedMutation(clause: string): boolean {
   if (!MUTATION_VERB.test(clause) && !PLAN_REQUEST.test(clause) && !/\bhelp\s+me\b.{0,45}\b(?:catch\s+up|recover)\b/iu.test(clause)) return false;
   return DIRECTIVE_FRAME.test(clause)
     || /^(?:create|add|make|build|update|edit|change|move|delete|remove|save|persist|commit|apply|book|put|place|plan|schedule|replan|reschedule|organize|arrange|mark|complete|finish|assign)\b/iu.test(clause)
-    || /(?:بساز|ایجاد\s+کن|اضافه\s+کن|ثبت\s+کن|تغییر\s+بده|جابه.?جا\s+کن|حذف\s+کن|ذخیره\s+کن|بچین|بذار|بزار|بگذار|قرار\s+بده|زمان.?بندی\s+کن|برنامه.?ریزی\s+کن|تنظیم\s+کن)(?:ی|ید|ش|شون|م)?/iu.test(clause)
+    // An imperative may carry its object as an attached pronoun («حذفش کن»,
+    // «تغییرش بده», «ببرش»); that is still a directed mutation.
+    || /(?:بساز|ایجاد(?:\s*ش)?\s*کن|اضافه(?:\s*ش)?\s*کن|ثبت(?:\s*ش)?\s*کن|تغییر(?:ش|شون|مون|ت|تون)?\s*بده|جابه.?جا(?:ش)?\s*کن|حذف(?:ش|شون|مون|ت|تون)?\s*کن|پاک(?:ش|شون|مون|ت|تون)?\s*کن|تموم(?:ش|شون|مون|ت|تون)?\s*کن|کامل(?:ش|شون|مون|ت|تون)?\s*کن|عوض(?:ش|شون|مون|ت|تون)?\s*کن|انتقال(?:ش)?\s*بده|ببر(?:ش|شون|مون|ت|تون)?|بفرست(?:ش)?|ذخیره\s+کن|بچین|بذار|بزار|بگذار|قرار\s+بده|زمان.?بندی\s+کن|برنامه.?ریزی\s+کن|تنظیم\s+کن)(?:ی|ید|ش|شون|م)?/iu.test(clause)
     || /\bhelp\s+me\b.{0,45}\b(?:catch\s+up|recover)\b/iu.test(clause);
 }
 

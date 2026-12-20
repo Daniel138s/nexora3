@@ -92,6 +92,8 @@ export type DeriveDialogueStateInput = {
   pendingActions?: DialogueActionSnapshot[];
   verifiedEntities?: Partial<DialogueState["entities"]>;
   understanding?: ConversationUnderstanding | null;
+  /** The frame the server actually acted on for this turn, when it has one. */
+  semanticIntent?: SemanticIntentFrame;
   toolsUsed?: string[];
   workspaceId: string;
   workspaceScope: "personal" | "team";
@@ -519,7 +521,7 @@ export function deriveDialogueState(input: DeriveDialogueStateInput): DialogueSt
             && understanding.explicitness !== "explicit"),
         evidence: ["model-assisted-conversation-understanding"],
       }
-    : deterministicSemantic;
+    : input.semanticIntent ?? deterministicSemantic;
   const slots: Record<string, DialogueSlot> = continuation && previous ? { ...previous.slots } : {};
   const setSlot = (key: string, value: string, source: DialogueSlot["source"], confidence: number) => {
     slots[key] = { value: safeText(value, 500), source, confidence, updatedAt: now.toISOString() };

@@ -125,6 +125,11 @@ const ACTION_SIGNALS: Record<Exclude<SemanticAction, "unknown">, readonly Phrase
   delete: [
     { phrase: "delete", weight: 1.5, evidence: "delete" }, { phrase: "remove", weight: 1.4, evidence: "remove" },
     { phrase: "حذف کن", weight: 1.5, evidence: "حذف کن" }, { phrase: "پاک کن", weight: 1.4, evidence: "پاک کن" },
+    // Persian imperatives carry the object as an attached pronoun: «حذفش کن»
+    // means "delete it" and must outrank the creation verb of the sentence that
+    // introduced the entity, otherwise a delete turn is read as a create.
+    { phrase: "حذفش کن", weight: 1.7, evidence: "حذفش کن" }, { phrase: "پاکش کن", weight: 1.6, evidence: "پاکش کن" },
+    { phrase: "بندازش", weight: 1.5, evidence: "بندازش" }, { phrase: "حذفش کنید", weight: 1.7, evidence: "حذفش کنید" },
   ],
   complete: [
     { phrase: "complete", weight: 1.4, evidence: "complete" }, { phrase: "mark as done", weight: 1.5, evidence: "mark as done" },

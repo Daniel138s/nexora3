@@ -11,8 +11,24 @@ export type DraftAuthorizationContext = {
   activeGoalScheduleRequest?: boolean;
 };
 
+/**
+ * The frame the server actually acted on, cross-checked against the frame the
+ * raw user text produces. Callers may add what they resolved from verified
+ * server data (a task or calendar block they looked up), but a write can never
+ * appear from a turn whose own text is read-only: both views must agree that
+ * the user is asking for a change.
+ */
 function requestIntent(context: DraftAuthorizationContext): SemanticIntentFrame {
-  return classifySemanticIntent(context.requestText);
+  const fromText = classifySemanticIntent(context.requestText);
+  const declared = context.intent ?? fromText;
+  const writeFromText = ["write", "mixed"].includes(fromText.operation);
+  if (!writeFromText && !["write", "mixed"].includes(declared.operation)) return fromText;
+  return {
+    ...declared,
+    domains: [...new Set([...declared.domains, ...fromText.domains])],
+    actions: [...new Set([...declared.actions, ...fromText.actions])],
+    operation: writeFromText ? fromText.operation : declared.operation,
+  };
 }
 
 function hasIntent(intent: SemanticIntentFrame, domain: SemanticIntentFrame["domains"][number], ...actions: SemanticIntentFrame["action"][]): boolean {
