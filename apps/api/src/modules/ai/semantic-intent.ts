@@ -1,4 +1,4 @@
-import { normalizeDialogueText } from "./dialogue-intelligence.js";
+import { isInstructionalQuestion, normalizeDialogueText } from "./dialogue-intelligence.js";
 import { analyzeUserUtterance, hasExplicitCalendarCommitDirective, isExplicitRescheduleDirective, isExplicitSchedulePlanDirective, isPersonalScheduleRead } from "./user-utterance.js";
 
 export type SemanticDomain = "task" | "calendar" | "goal" | "project" | "team" | "document" | "routine" | "focus" | "mixed" | "general";
@@ -218,7 +218,9 @@ function actionRoute(action: SemanticAction, domains: SemanticDomain[]): Semanti
 
 export function classifySemanticIntent(input: string): SemanticIntentFrame {
   const utterance = analyzeUserUtterance(input);
-  if (["advice", "hypothetical", "metalinguistic", "negated"].includes(utterance.mode)) {
+  const instructionalUtterance = isInstructionalQuestion(normalizeDialogueText(input));
+  if (["advice", "hypothetical", "metalinguistic", "negated"].includes(utterance.mode)
+    && !(utterance.mode === "advice" && instructionalUtterance)) {
     return {
       version: 1, route: "general_assistance", domain: "general", domains: [], action: "unknown", actions: [],
       operation: "unknown", confidence: 0.25, explicitMutation: false, instructional: false,

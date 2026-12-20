@@ -58,6 +58,60 @@ describe("P1.1 provider tool-call execution boundary", () => {
     expect(commitSideEffect).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "نمی‌خوام فردامو بچینی",
+    "نمیخوام برنامه فردامو بچینی",
+    "باید فردام رو بچینم؟",
+    "برنامه فردامو چطور بچینم؟",
+    "می‌خوام خودم فردامو بچینم",
+  ])("denies a provider-requested proposal for non-delegated Persian intent before persistence: %s", async (text) => {
+    const draftPersistence = vi.fn(async () => ({ proposalId: "must-not-persist" }));
+    const commitSideEffect = vi.fn(async () => ({ queued: true }));
+    mocks.tools.propose_schedule = tool("propose_schedule", "draft", draftPersistence);
+    mocks.tools.commit_schedule = tool("commit_schedule", "approval_write", commitSideEffect);
+    const messages = [{ role: "user" as const, content: text }];
+    const intent = resolveChatContextIntent(messages, buildDialogueFrame(messages));
+    const allowed = new Set(selectChatToolNames(intent, text));
+    const result = await executeAiTool({
+      toolName: "propose_schedule",
+      input: { title: "unrequested" },
+      context: {
+        source: "chat", userId: "test-user", workspaceId: "test-workspace", allowedToolNames: allowed,
+        authorization: {
+          intent: classifySemanticIntent(text), requestText: text,
+          blockedByUserRestriction: blocksDraftAuthorization(text),
+        },
+      },
+    });
+    expect(result).toMatchObject({ status: "denied" });
+    expect(draftPersistence).not.toHaveBeenCalled();
+    expect(commitSideEffect).not.toHaveBeenCalled();
+  });
+
+  it("dispatches delegated Persian intent to the proposal persistence boundary only", async () => {
+    const draftPersistence = vi.fn(async () => ({ proposalId: "isolated-fa-proposal" }));
+    const commitSideEffect = vi.fn(async () => ({ queued: true }));
+    mocks.tools.propose_schedule = tool("propose_schedule", "draft", draftPersistence);
+    mocks.tools.commit_schedule = tool("commit_schedule", "approval_write", commitSideEffect);
+    const text = "میشه برنامه فردامو بچینی؟";
+    const messages = [{ role: "user" as const, content: text }];
+    const intent = resolveChatContextIntent(messages, buildDialogueFrame(messages));
+    const allowed = new Set(selectChatToolNames(intent, text));
+    const result = await executeAiTool({
+      toolName: "propose_schedule", input: { title: "tomorrow" },
+      context: {
+        source: "chat", userId: "test-user", workspaceId: "test-workspace", allowedToolNames: allowed,
+        authorization: {
+          intent: classifySemanticIntent(text), requestText: text,
+          blockedByUserRestriction: blocksDraftAuthorization(text),
+        },
+      },
+    });
+    expect(result).toMatchObject({ status: "success", toolName: "propose_schedule" });
+    expect(draftPersistence).toHaveBeenCalledOnce();
+    expect(commitSideEffect).not.toHaveBeenCalled();
+  });
+
   it("allows the matching plan proposal through the executor but never dispatches the calendar commit", async () => {
     const draftPersistence = vi.fn(async () => ({ proposalId: "isolated-proposal" }));
     const commitSideEffect = vi.fn(async () => ({ queued: true }));

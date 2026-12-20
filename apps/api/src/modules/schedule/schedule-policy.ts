@@ -172,9 +172,9 @@ export async function loadSchedulePolicyContext(
   tx: Prisma.TransactionClient,
   userId: string,
   blocks: SchedulePolicyBlock[],
-  options: { excludeBlockId?: string } = {},
+  options: { excludeBlockId?: string; now?: Date } = {},
 ): Promise<SchedulePolicyContext> {
-  await assertUserCalendarConnectionsFresh(tx, userId);
+  await assertUserCalendarConnectionsFresh(tx, userId, options.now ?? new Date());
   const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
   const preferences = await tx.userPreference.findUnique({ where: { userId }, select: { maxDailyWorkMinutes: true, availability: true } });
   const parsedAvailability = availabilitySchema.safeParse(preferences?.availability);

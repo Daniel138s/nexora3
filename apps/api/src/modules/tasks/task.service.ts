@@ -369,6 +369,7 @@ export async function createTaskWithSchedule(
   const implied = await assertRefsOwned(workspace.id, scheduledInput);
   const goalId = scheduledInput.goalId ?? implied.goalId;
   const taskId = await command.run(async (tx) => {
+    const now = new Date();
     const { task, dependencies } = await createTaskInTransaction(tx, userId, workspace, scheduledInput, goalId);
 
     const existingBlocks = await tx.scheduleBlock.findMany({
@@ -402,7 +403,7 @@ export async function createTaskWithSchedule(
     const dependencyIds = dependencies.map((dependency) => dependency.id);
     const existingDependencyBlocks = dependencyIds.length > 0
       ? await tx.scheduleBlock.findMany({
-          where: { userId, taskId: { in: dependencyIds }, status: "planned", endsAt: { gt: new Date() } },
+          where: { userId, taskId: { in: dependencyIds }, status: "planned", endsAt: { gt: now } },
           select: { taskId: true, endsAt: true },
         })
       : [];
@@ -412,12 +413,12 @@ export async function createTaskWithSchedule(
       existingDependencyBlocks,
     );
 
-    const policyContext = await loadSchedulePolicyContext(tx, userId, [block]);
+    const policyContext = await loadSchedulePolicyContext(tx, userId, [block], { now });
     // This is an exact time the user explicitly chose for a new personal/team task.
     // Keep conflict, future-time and daily-capacity checks, but don't reject an
     // explicit user choice merely because it falls outside the planner's default
     // working-hours window (for example, a Sunday study session).
-    assertScheduleBlocksWithinPolicy([block], policyContext, new Date(), { allowOutsideAvailability: true });
+    assertScheduleBlocksWithinPolicy([block], policyContext, now, { allowOutsideAvailability: true });
 
     await tx.scheduleBlock.create({
       data: {

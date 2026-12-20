@@ -8,6 +8,8 @@ import type { ScheduleBlockStatus } from "../../generated/prisma/client.js";
 import { availabilitySchema, DEFAULT_AVAILABILITY } from "../users/availability.js";
 import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, assertUserCalendarConnectionsFresh } from "./schedule-policy.js";
 import { planSchedule, type PlannerChangeSet, type PlannerExistingBlock, type PlannerResult } from "./planner.js";
+import { remainingEstimateMinutes } from "./schedule-replan-estimates.js";
+import { scheduleReplanHorizon } from "./schedule-replan-time.js";
 import { enqueueScheduleTrigger, type ScheduleTriggerType } from "./schedule-trigger.service.js";
 import { evaluateAutomaticReplanPolicy } from "./schedule-replan.policy.js";
 
@@ -136,11 +138,7 @@ async function buildReplan(tx: Tx, userId: string, triggers: Array<{
   if (personalIds.length > 0) clauses.push({ workspaceId: { in: personalIds }, userId });
   if (teamIds.length > 0) clauses.push({ workspaceId: { in: teamIds }, assigneeId: userId });
 
-  const requestedEnd = triggers.reduce((latest, trigger) => Math.max(latest, trigger.scopeEnd?.getTime() ?? 0), 0);
-  const horizonDays = requestedEnd > now.getTime()
-    ? Math.max(1, Math.min(30, Math.ceil((requestedEnd - now.getTime()) / 86_400_000)))
-    : 14;
-  const horizonEnd = new Date(now.getTime() + (horizonDays + 1) * 86_400_000);
+  const { horizonDays, horizonEnd } = scheduleReplanHorizon(now, user.timezone, triggers.map((trigger) => trigger.scopeEnd));
   const parsedAvailability = availabilitySchema.safeParse(preference?.availability);
   const availabilityValid = parsedAvailability.success;
   const availability = parsedAvailability.success ? parsedAvailability.data : DEFAULT_AVAILABILITY;
@@ -202,9 +200,7 @@ async function buildReplan(tx: Tx, userId: string, triggers: Array<{
   const tasks = taskRows.map((task) => {
     const fixedMinutes = fixedMinutesByTask.get(task.id) ?? 0;
     const movableMinutes = movableMinutesByTask.get(task.id) ?? 0;
-    const estimate = task.estimatedMinutes === null
-      ? fixedMinutes > 0 ? 0 : movableMinutes > 0 ? movableMinutes : null
-      : Math.max(0, task.estimatedMinutes - fixedMinutes);
+    const estimate = remainingEstimateMinutes(task.estimatedMinutes, fixedMinutes, movableMinutes);
     return {
       id: task.id,
       title: task.title,

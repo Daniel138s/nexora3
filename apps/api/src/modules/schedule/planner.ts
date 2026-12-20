@@ -196,7 +196,64 @@ function buildEstimateEvidence(task: PlannerTask): PlannerEstimateEvidence {
   return { source: "user_estimate", confidence: "low", sampleTasks: 0 };
 }
 
+function assertUniquePlannerDemand(input: PlannerInput): void {
+  const taskIds = new Set<string>();
+  for (const task of input.tasks) {
+    if (!task.id || taskIds.has(task.id)) {
+      throw new RangeError(`PlannerInput.tasks contains a missing or duplicate task id: ${task.id || "<empty>"}`);
+    }
+    taskIds.add(task.id);
+    if (task.estimatedMinutes !== null && (!Number.isFinite(task.estimatedMinutes) || task.estimatedMinutes < 0)) {
+      throw new RangeError(`Planner task ${task.id} has an invalid estimate; use null for an unknown estimate`);
+    }
+  }
+
+  const blockIds = new Set<string>();
+  for (const block of input.replanning?.existingBlocks ?? []) {
+    if (!block.id || blockIds.has(block.id)) {
+      throw new RangeError(`PlannerInput.replanning contains a missing or duplicate block id: ${block.id || "<empty>"}`);
+    }
+    blockIds.add(block.id);
+  }
+}
+
+function assertPlannerDemandReconciled(
+  input: PlannerInput,
+  result: PlannerResult,
+  fixedBlocks: PlannerExistingBlock[],
+): void {
+  const taskIds = new Set(input.tasks.map((task) => task.id));
+  const decisions = new Map(result.taskDecisions.map((decision) => [decision.taskId, decision]));
+  const unscheduledIds = new Set(result.unscheduled.map((item) => item.taskId));
+  const fixedMinutes = new Map<string, number>();
+  const allocatedMinutes = new Map<string, number>();
+  const countMinutes = (block: { taskId: string; startsAt: Date; endsAt: Date }) =>
+    Math.ceil((block.endsAt.getTime() - block.startsAt.getTime()) / MINUTE);
+
+  for (const block of fixedBlocks) {
+    if (block.taskId && taskIds.has(block.taskId)) {
+      fixedMinutes.set(block.taskId, (fixedMinutes.get(block.taskId) ?? 0) + countMinutes(block));
+    }
+  }
+  for (const block of result.blocks) {
+    allocatedMinutes.set(block.taskId, (allocatedMinutes.get(block.taskId) ?? 0) + countMinutes(block));
+  }
+
+  for (const task of input.tasks) {
+    const decision = decisions.get(task.id);
+    if (!decision) throw new Error(`Planner did not produce a decision for task ${task.id}`);
+    const fixed = fixedMinutes.get(task.id) ?? 0;
+    const totalAllocated = allocatedMinutes.get(task.id) ?? 0;
+    const newlyAllocated = totalAllocated - fixed;
+    const expectedNew = unscheduledIds.has(task.id) ? 0 : decision.planningEstimateMinutes;
+    if (newlyAllocated < 0 || newlyAllocated !== expectedNew) {
+      throw new Error(`Planner demand did not reconcile for task ${task.id}: expected ${expectedNew}, received ${newlyAllocated}`);
+    }
+  }
+}
+
 export function planSchedule(input: PlannerInput): PlannerResult {
+  assertUniquePlannerDemand(input);
   const horizonDays = positiveInteger(input.horizonDays, 14, 0, 30);
   const defaultMinutes = positiveInteger(input.defaultTaskMinutes, 30, 1, 24 * 60);
   const maxBlockMinutes = positiveInteger(input.maxBlockMinutes, 120, 1, 12 * 60);
@@ -375,7 +432,9 @@ export function planSchedule(input: PlannerInput): PlannerResult {
       (latest, dependency) => Math.max(latest, scheduledEndByTask.get(dependency.id) ?? latest),
       nowMs,
     );
-    const placementResult = tryPlace({
+    const preferredBlocksForTask = preferredBlocks.filter((block) => block.taskId === task.id);
+    const focusWindows = input.focusWindows ?? [];
+    const placementInput = {
       slots,
       needed: taskMinutes * MINUTE,
       notBefore: Math.max(
@@ -386,7 +445,7 @@ export function planSchedule(input: PlannerInput): PlannerResult {
       deadline: task.deadlineType === "soft" && input.replanning
         ? Number.POSITIVE_INFINITY
         : task.dueAt?.getTime() ?? Number.POSITIVE_INFINITY,
-      preferredBlocks: preferredBlocks.filter((block) => block.taskId === task.id),
+      preferredBlocks: preferredBlocksForTask,
       preferExisting: Boolean(input.replanning),
       maxBlock: maxBlockMinutes * MINUTE,
       minChunk: minChunkMinutes * MINUTE,
@@ -397,9 +456,24 @@ export function planSchedule(input: PlannerInput): PlannerResult {
       splitAllowed: task.splitAllowed ?? true,
       focusRequirement: task.focusRequirement ?? "medium",
       energyRequirement: task.energyRequirement ?? "medium",
-      focusWindows: input.focusWindows ?? [],
+      focusWindows,
       timezone: input.timezone,
-    });
+    };
+    let placementResult = tryPlace(placementInput);
+    const hasSoftPlacementPreference = (placementInput.preferExisting && preferredBlocksForTask.length > 0)
+      || focusWindows.some((window) => window.sampleCount >= 3 && window.score !== null);
+    if (!placementResult.placement && hasSoftPlacementPreference) {
+      // Retry exactly once from the original slots and counters. Movable-block
+      // locations and learned focus ratings rank candidates only; they are not
+      // hard constraints. Availability, busy blocks, capacity, deadlines,
+      // dependencies, buffers, chunking and explicit task constraints remain.
+      placementResult = tryPlace({
+        ...placementInput,
+        preferredBlocks: [],
+        preferExisting: false,
+        focusWindows: [],
+      });
+    }
 
     if (!placementResult.placement) {
       const reason: string = placementResult.failure === "daily-capacity"
@@ -428,7 +502,7 @@ export function planSchedule(input: PlannerInput): PlannerResult {
       });
     }
     const taskScheduledEnd = Math.max(...placement.chunks.map((chunk) => chunk.end));
-    scheduledEndByTask.set(task.id, taskScheduledEnd);
+    scheduledEndByTask.set(task.id, Math.max(scheduledEndByTask.get(task.id) ?? Number.NEGATIVE_INFINITY, taskScheduledEnd));
     if (task.deadlineType === "soft" && task.dueAt && taskScheduledEnd > task.dueAt.getTime()) {
       warnings.push(`"${task.title}" is planned after its soft deadline; review the due date or scope.`);
     }
@@ -523,6 +597,7 @@ export function planSchedule(input: PlannerInput): PlannerResult {
     },
   };
   if (input.replanning) result.changeSet = buildPlannerChangeSet(existingBlocks, blocks, input.replanning.reason);
+  assertPlannerDemandReconciled(input, result, fixedExistingBlocks);
   return result;
 }
 

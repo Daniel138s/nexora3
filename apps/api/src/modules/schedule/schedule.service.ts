@@ -351,7 +351,7 @@ export async function createBlocks(
 
     // Exact-time writes and AI-generated plans share one policy. A lighter-load
     // scenario keeps its stricter 85% daily cap; manual blocks use the normal cap.
-    const policyContext = await loadSchedulePolicyContext(tx, userId, blocks);
+    const policyContext = await loadSchedulePolicyContext(tx, userId, blocks, { now });
     assertScheduleBlocksWithinPolicy(blocks, policyContext, now, {
       maxDailyMultiplier: options.scenarioId === "lighter_load" ? 0.85 : 1,
       // Direct block creation represents an explicit user-selected time.
@@ -563,7 +563,7 @@ export async function updateBlock(
         );
       }
       if (status === "planned") {
-        const policyContext = await loadSchedulePolicyContext(tx, userId, [{ startsAt, endsAt }], { excludeBlockId: id });
+        const policyContext = await loadSchedulePolicyContext(tx, userId, [{ startsAt, endsAt }], { excludeBlockId: id, now });
         assertScheduleBlocksWithinPolicy([{ startsAt, endsAt }], policyContext, now, {
           allowOutsideAvailability: options.allowOutsideAvailability === true,
         });

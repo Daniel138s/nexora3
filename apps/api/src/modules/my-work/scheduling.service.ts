@@ -876,7 +876,7 @@ export async function createMyWorkScheduleBlocks(
   const taskIds = [...new Set(blocks.flatMap((block) => block.taskId ? [block.taskId] : []))];
   return prisma.$transaction(async (tx) => {
     await lockUserMutation(tx, userId);
-    const policyContext = await loadSchedulePolicyContext(tx, userId, blocks);
+    const policyContext = await loadSchedulePolicyContext(tx, userId, blocks, { now });
     assertScheduleBlocksWithinPolicy(blocks, policyContext, now);
 
     const memberships = await tx.workspaceMember.findMany({

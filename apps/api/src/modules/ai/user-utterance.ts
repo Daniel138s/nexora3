@@ -11,7 +11,7 @@ export type UserUtteranceAnalysis = {
   forbiddenEffects: UserWriteEffect[];
 };
 
-const META_LANGUAGE = /(?:\btranslate\b|\btranslation\b|\bdefine\b|\bmeaning\b|\bwhat\s+does\b.{0,50}\bmean\b|\bhow\s+do\s+you\s+say\b|\bexplain\s+(?:this\s+)?(?:phrase|sentence|expression|word)\b|ترجمه|معنی|مفهوم|یعنی\s*چی|یعنی\s*چه|عبارت.{0,40}توضیح|به\s+فارسی\s+چی\s+می.?شه)/iu;
+const META_LANGUAGE = /(?:\btranslate\b|\btranslation\b|\bdefine\b|\bmeaning\b|\bwhat\s+does\b.{0,50}\bmean\b|\bhow\s+do\s+you\s+say\b|\bexplain\s+(?:(?:the|this)\s+)?(?:phrase|sentence|expression|word)\b|ترجمه|معنی|مفهوم|یعنی\s*چی|یعنی\s*چه|عبارت.{0,40}توضیح|به\s+فارسی\s+چی\s+می.?شه)/iu;
 const HYPOTHETICAL = /(?:\bwhat\s+if\b|\bsuppose\b|\bimagine\s+if\b|\bif\s+i\s+(?:were\s+to\s+)?(?:plan|schedule|replan|reschedule|create|change|apply)\b|\bwhat\s+would\s+happen\s+if\b|اگه|اگر|فرض\s+کن(?:یم)?|تصور\s+کن(?:یم)?)/iu;
 const ADVICE = /(?:\bshould\s+i\b|\bshould\s+we\b|\bdo\s+you\s+think\s+i\s+should\b|\bwould\s+it\s+be\s+(?:wise|better|a\s+good\s+idea)\b|\bwould\s+you\s+recommend\b|\bwhat\s+do\s+you\s+recommend\s+i\b|به\s+نظرت|به\s+نظر\s+شما|فکر\s+می.?کنی.{0,35}(?:باید|بهتره|خوبه)|آیا.{0,45}(?:بهتره|خوبه|باید|پیشنهاد\s+می.?کنی))/iu;
 const PERSONAL_WORK_ADVICE = /(?:\bfocus\b|\bwhat\s+to\s+work\s+on\b|\bwhat\s+should\s+i\s+do\b|\bwhere\s+should\s+i\s+start\b|\bwhat\s+should\s+i\s+tackle\b|\bwhat\s+should\s+i\s+knock\s+out\b|\bwhat\s+should\s+i\s+work\s+on\b|\bwhat\s+comes\s+first\b|\bwhich\s+(?:task|item)\b|\btop\s+priority\b|\bbest\s+next\s+step\b|\bwith\s+everything\s+on\s+my\s+plate\b|\bwhat\s+do\s+you\s+recommend\s+i\s+do\b|\bbased\s+on\s+my\s+(?:tasks?|work)\b|(?:today|امروز).{0,40}(?:focus|work\s+on|روی\s+چی\s+کار|چه\s+کاری)|(?:کارام|کارهای\s+من).{0,35}(?:پیشنهاد|اول|اولویت)|(?:کدوم|چه).{0,25}(?:کار|تسک).{0,25}(?:اول|مهم)|اول.{0,20}(?:کدوم|چه).{0,15}(?:کار|تسک)|(?:از\s+کجا\s+شروع|با\s+این\s+همه\s+کار|اولویت.{0,20}امروز|چی\s+از\s+همه\s+مهم\s+تر|کار\s+بعدی))/iu;
@@ -21,6 +21,9 @@ const SCHEDULE_REFERENCE = /(?:\b(?:schedule|calendar|agenda|day|week|time.?bloc
 const TEMPORAL_REFERENCE = /(?:\b(?:today|tomorrow|tonight|yesterday|next\s+week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|امروز|فردا|دیروز|روز\s+قبل|پس\s*فردا|هفته\s+بعد)/iu;
 const SCHEDULE_VERB = /(?:\b(?:plan|organize|arrange|schedule|replan|reschedule|reorganize|rearrange|adjust|optimi[sz]e)\b|بچین(?:ی|ید|م)?|زمان.?بندی\s+کن(?:ی|ید)?|برنامه.?ریزی\s+کن(?:ی|ید)?|تنظیم\s+کن(?:ی|ید)?|بازچینی\s+کن(?:ی|ید)?)/iu;
 const MUTATION_VERB = /(?:\b(?:create|add|make|build|update|edit|change|move|delete|remove|save|persist|commit|apply|book|put|place|plan|schedule|replan|reschedule|organize|arrange|mark|complete|finish|assign)\b|بساز(?:ی|ید|م)?|ایجاد\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|تغییر\s+بده|جابه.?جا\s+کن|حذف\s+کن|ذخیره\s+کن|بچین(?:ی|ید|م)?|بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|قرار\s+بده(?:ی|ید)?|زمان.?بندی\s+کن(?:ی|ید)?|برنامه.?ریزی\s+کن(?:ی|ید)?|تنظیم\s+کن(?:ی|ید)?)/iu;
+const PERSIAN_FIRST_PERSON_ACTION = /(?:بچینم|زمان.?بندی\s+کنم|برنامه.?ریزی\s+کنم|تنظیم\s+کنم|بسازم|ایجاد\s+کنم|اضافه\s+کنم|ثبت\s+کنم|تغییر\s+بدم|جابه.?جا\s+کنم|حذف\s+کنم)/iu;
+const PERSIAN_NEGATED_DESIRE = /(?:نمی\s*(?:خوام|خواهم)|نمی\s*خواهم).{0,90}(?:بچین(?:ی|ید|م)?|زمان.?بندی\s+کن(?:ی|ید|م)?|برنامه.?ریزی\s+کن(?:ی|ید|م)?|تنظیم\s+کن(?:ی|ید|م)?|بساز(?:ی|ید|م)?|ایجاد\s+کن(?:ی|ید|م)?|اضافه\s+کن(?:ی|ید|م)?|ثبت\s+کن(?:ی|ید|م)?|تغییر\s+بده|جابه.?جا\s+کن)/iu;
+const SELF_DIRECTED_ACTION = /(?:\b(?:i|we)\s+(?:want|need|intend|prefer)\b.{0,90}\b(?:myself|ourselves|on\s+my\s+own|on\s+our\s+own)\b|(?:می\s*(?:خوام|خواهم)|باید|لازمه|چطور|چگونه|چطوری).{0,90}(?:خودم.{0,45})?(?:بچینم|زمان.?بندی\s+کنم|برنامه.?ریزی\s+کنم|تنظیم\s+کنم|بسازم|ایجاد\s+کنم|اضافه\s+کنم|ثبت\s+کنم|تغییر\s+بدم|جابه.?جا\s+کنم))/iu;
 const TASK_CREATION_FRAME = /(?:\b(?:create|add|make)\b.{0,35}\b(?:a\s+)?tasks?\b|(?:تسک|وظیفه|کار).{0,25}(?:بساز|ایجاد\s+کن|درست\s+کن))/iu;
 const DIRECTIVE_FRAME = /^(?:please\b|kindly\b|help\s+me\b|can\s+you\b|could\s+you\b|would\s+you\b|will\s+you\b|i\s+want\s+you\s+to\b|i\s+need\s+you\s+to\b|میشه\b|می.?شه\b|لطفا\b|لطفاً\b|خواهشا\b|خواهشاً\b)/iu;
 const PLAN_REQUEST = /(?:\b(?:i\s+want|i\s+need|give\s+me|make\s+me)\b.{0,24}\b(?:a\s+|my\s+|our\s+)?(?:plan|schedule)\b|برنامه.{0,18}(?:می.?خواهم|می.?خوام))/iu;
@@ -53,6 +56,13 @@ function splitClauses(value: string): string[] {
 
 function writeEffectForClause(clause: string): UserWriteEffect[] {
   if (NEGATED_DRAFT.test(clause)) return ["all.draft"];
+  if (PERSIAN_NEGATED_DESIRE.test(clause)) {
+    if (TASK_CREATION_FRAME.test(clause)) return ["task.create"];
+    if (/(?:\b(?:replan|reschedule)\b|دوباره|مجدد|بازچینی)/iu.test(clause)) return ["schedule.replan"];
+    if (SCHEDULE_VERB.test(clause)) return ["schedule.plan"];
+    if (TASK_REFERENCE.test(clause)) return ["task.create"];
+    return ["calendar.write"];
+  }
   const effects: UserWriteEffect[] = [];
   if (NEGATED_TASK_CREATE.test(clause)) effects.push("task.create");
   if (NEGATED_ACTION.test(clause) && !effects.length) {
@@ -98,6 +108,7 @@ export function analyzeUserUtterance(input: string): UserUtteranceAnalysis {
       asksPersonalData ||= hasExplicitPersonalRead(clause) || PERSONAL_WORK_ADVICE.test(clause);
       continue;
     }
+    if (SELF_DIRECTED_ACTION.test(clause)) { sawAdvice = true; continue; }
     const denied = writeEffectForClause(clause);
     if (denied.length > 0) {
       sawNegation = true;
