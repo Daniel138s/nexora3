@@ -75,8 +75,8 @@ describe("planPrefetch", () => {
     ]);
   });
 
-  it("never prefetches write tools or unknown names", () => {
-    expect(planPrefetch(["create_task", "update_task", "create_project", "drop_database"], now)).toEqual([]);
+  it("never prefetches writes, persistent drafts, or unknown names", () => {
+    expect(planPrefetch(["create_task", "update_task", "create_project", "propose_schedule", "propose_reschedule", "propose_goal_plan", "drop_database"], now)).toEqual([]);
   });
 
   it("covers every read tool the insight router can safely prefetch", () => {
@@ -111,9 +111,9 @@ describe("compactPrefetchValue", () => {
   it("preserves workspace labels in the user-wide calendar context", () => {
     const result = compactPrefetchValue("get_my_work_calendar", {
       sampleMayBeTruncated: false,
-      items: [{ kind: "schedule_block", title: "Prepare report", startsAt: "2026-11-02T09:00:00Z", endsAt: "2026-11-02T10:00:00Z", workspace: { id: "w1", name: "Product Team", type: "team" }, task: { id: "t1", title: "Prepare report", status: "todo" }, secret: "omit" }],
+      items: [{ kind: "schedule_block", id: "block-1", title: "Prepare report", startsAt: "2026-11-02T09:00:00Z", endsAt: "2026-11-02T10:00:00Z", workspace: { id: "w1", name: "Product Team", type: "team" }, task: { id: "t1", title: "Prepare report", status: "todo" }, secret: "omit" }],
     }) as { items: Array<Record<string, unknown>> };
-    expect(result.items[0]).toMatchObject({ workspace: { name: "Product Team", type: "team" }, task: { title: "Prepare report" } });
+    expect(result.items[0]).toMatchObject({ id: "block-1", workspace: { id: "w1", name: "Product Team", type: "team" }, task: { id: "t1", title: "Prepare report" } });
     expect(result.items[0]).not.toHaveProperty("secret");
   });
 
@@ -121,9 +121,9 @@ describe("compactPrefetchValue", () => {
     const result = compactPrefetchValue("list_my_work_tasks", {
       total: 1,
       sampleMayBeTruncated: false,
-      items: [{ id: "t1", title: "Prepare report", status: "todo", priority: "high", source: "team", dueAt: "2026-11-10T09:00:00Z", workspace: { id: "w1", name: "Product Team", role: "member" }, project: { id: "p1", name: "Launch", color: "red" }, secret: "omit" }],
+      items: [{ id: "t1", title: "Prepare report", status: "todo", priority: "high", source: "team", dueAt: "2026-11-10T09:00:00Z", workspace: { id: "w1", name: "Product Team", role: "member" }, project: { id: "p1", name: "Launch", color: "red" }, dependencies: [{ id: "d1", title: "Get approval", status: "todo" }], permissions: { canUpdate: true }, secret: "omit" }],
     }) as { items: Array<Record<string, unknown>> };
-    expect(result.items[0]).toMatchObject({ id: "t1", source: "team", workspace: { name: "Product Team", role: "member" }, project: { name: "Launch" } });
+    expect(result.items[0]).toMatchObject({ id: "t1", source: "team", workspace: { id: "w1", name: "Product Team", role: "member" }, project: { id: "p1", name: "Launch" }, dependencies: [{ id: "d1", title: "Get approval", status: "todo" }], permissions: { canUpdate: true } });
     expect(result.items[0]).not.toHaveProperty("secret");
   });
 
@@ -150,7 +150,7 @@ describe("compactPrefetchValue", () => {
       unassigned: { openTasks: 1, estimatedMinutes: 60, secret: "not needed" },
     }) as { summary: Record<string, unknown>; members: Array<{ user: Record<string, unknown> }>; unassigned: Record<string, unknown> };
     expect(result.summary).toMatchObject({ totalMembers: 1, totalOpenTasks: 3, totalEstimatedMinutes: 240, averageWorkloadPercent: 70 });
-    expect(result.members[0]!.user).toEqual({ name: "Alex", timezone: "UTC" });
+    expect(result.members[0]!.user).toEqual({ id: "u1", name: "Alex", timezone: "UTC" });
     expect(result.members[0]!.user).not.toHaveProperty("email");
     expect(result.unassigned).not.toHaveProperty("secret");
   });

@@ -521,10 +521,14 @@ export function deriveDialogueState(input: DeriveDialogueStateInput): DialogueSt
   const calendarTitle = extractCalendarBlockTitle(combinedUserText);
   if (continuation && previous?.lastQuestion?.expectedSlot === "title" && currentUser && !isTemporalOnly(currentUser)) {
     const normalized = normalizeDialogueText(currentUser);
+    const isTitleAcknowledgement = /^(?:آره|اره|بله|باشه|خوبه|خوبه\s+همین|اوکی|اوکیه|حتما|حتماً|موافقم|درسته|yes|yeah|yep|sure|ok|okay)(?:[.!؟?\s]*)$/iu.test(normalized);
+    if (isTitleAcknowledgement && slots.title && /^(?:خوبه|باشه|اوکی|اوکیه|بله|آره|اره|yes|sure|ok)$/iu.test(normalizeDialogueText(slots.title.value))) {
+      delete slots.title;
+    }
     const directAnswer = currentTaskTitle ?? (frame.turnKind !== "correction"
+      && !isTitleAcknowledgement
       && normalized.length >= 2
       && normalized.length <= 120
-      && !/^(?:آره|اره|بله|باشه|yes|no|خیر)$/iu.test(normalized)
       ? currentUser
       : undefined);
     if (directAnswer) setSlot("title", directAnswer, "user", currentTaskTitle ? 0.96 : 0.82);

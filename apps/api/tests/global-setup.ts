@@ -21,6 +21,23 @@ export default function setup() {
   if (!dbName.toLowerCase().includes("test")) {
     throw new Error(`Refusing to run tests: database "${dbName}" does not look like a test database.`);
   }
+  const hostname = new URL(url).hostname;
+  if (!["localhost", "127.0.0.1", "::1", "postgres"].includes(hostname)) {
+    throw new Error(`Refusing to run tests against non-local database host "${hostname}".`);
+  }
+
+  if (process.env.TEST_DATABASE_DISPOSABLE !== "1") {
+    throw new Error(
+      "Refusing to run database-backed Vitest setup without TEST_DATABASE_DISPOSABLE=1. "
+      + "Use the repository CI PostgreSQL service or an explicitly disposable local PostgreSQL instance.",
+    );
+  }
+  if (process.env.CI === "true") {
+    const parsed = new URL(url);
+    if (process.env.GITHUB_ACTIONS !== "true" || parsed.hostname !== "localhost" || dbName !== "nexora_test") {
+      throw new Error("CI database isolation check failed; expected this workflow's disposable PostgreSQL service and nexora_test database.");
+    }
+  }
 
   if (process.env.SKIP_DB_MIGRATE === "1") return;
 

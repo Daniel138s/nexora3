@@ -106,9 +106,11 @@ describe("compact read-only prompt eligibility", () => {
     expect(shouldUseCompactReadPrompt(base)).toBe(true);
   });
 
-  it("rejects writes, multiple tools, planning and active context", () => {
+  it("allows a small safe read set but rejects writes, oversized tool sets, planning and active context", () => {
     expect(shouldUseCompactReadPrompt({ ...base, toolNames: ["delete_task"] })).toBe(false);
-    expect(shouldUseCompactReadPrompt({ ...base, toolNames: ["list_tasks", "list_goals"] })).toBe(false);
+    expect(shouldUseCompactReadPrompt({ ...base, toolNames: ["list_goals", "goal_intelligence"] })).toBe(true);
+    expect(shouldUseCompactReadPrompt({ ...base, toolNames: ["list_tasks", "delete_task"] })).toBe(false);
+    expect(shouldUseCompactReadPrompt({ ...base, toolNames: ["list_tasks", "list_goals", "get_progress", "list_projects"] })).toBe(false);
     expect(shouldUseCompactReadPrompt({ ...base, hasContinuity: true })).toBe(false);
     expect(shouldUseCompactReadPrompt({ ...base, intent: "planning" })).toBe(false);
   });

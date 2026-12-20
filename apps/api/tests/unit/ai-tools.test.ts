@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { getTool, toolDefinitions } from "../../src/modules/ai/ai.tools.js";
+import { getTool, toolDefinitions, validateToolRegistry } from "../../src/modules/ai/ai.tools.js";
 
 describe("AI tool registry", () => {
+  it("attaches mandatory effect policy and keeps persistent drafts out of Prefetch", () => {
+    expect(() => validateToolRegistry()).not.toThrow();
+    for (const name of ["propose_goal_plan", "propose_schedule", "propose_reschedule"]) {
+      expect(getTool(name)?.policy).toMatchObject({ dispatch: "draft", prefetch: false, approval: "review" });
+      expect(getTool(name)?.policy.effects).toContain("draft_persistence");
+    }
+    for (const name of ["create_task", "commit_schedule", "delete_task"]) {
+      expect(getTool(name)?.policy).toMatchObject({ dispatch: "approval_write", prefetch: false, approval: "required" });
+    }
+    expect(getTool("list_tasks")?.policy).toMatchObject({ dispatch: "query", prefetch: true, approval: "none" });
+  });
   it("exposes context tools for goals, projects, routines, calendar, and focus history", () => {
     const names = toolDefinitions().map((tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining([
@@ -21,7 +32,15 @@ describe("AI tool registry", () => {
       "propose_reschedule",
       "update_calendar_block",
       "delete_calendar_block",
+      "get_recent_auto_changes",
     ]));
+  });
+
+  it("exposes recent automatic changes as a bounded read-only tool", () => {
+    const tool = getTool("get_recent_auto_changes");
+    expect(tool?.mode).toBe("read");
+    expect(tool?.schema.safeParse({}).success).toBe(true);
+    expect(tool?.schema.safeParse({ limit: 21 }).success).toBe(false);
   });
 
   it("can produce a small schema set for a single chat intent", () => {
@@ -30,7 +49,7 @@ describe("AI tool registry", () => {
   });
 
   it("keeps workspace context tools read-only and mutations approval-gated", () => {
-    for (const name of ["list_goals", "list_my_work_tasks", "list_projects", "list_routines", "get_calendar", "get_my_work_calendar", "get_focus_insights", "list_workspace_members", "search_documents", "search_workspace", "get_team_analytics", "get_project_timeline", "propose_reschedule"]) {
+    for (const name of ["list_goals", "list_my_work_tasks", "list_projects", "list_routines", "get_calendar", "get_my_work_calendar", "get_focus_insights", "list_workspace_members", "search_documents", "search_workspace", "get_team_analytics", "get_project_timeline", "propose_reschedule", "get_recent_auto_changes"]) {
       expect(getTool(name)?.mode).toBe("read");
     }
     for (const name of ["create_task", "create_task_recurrence", "update_task", "delete_task", "update_calendar_block", "delete_calendar_block", "create_project", "update_project", "create_document", "update_document"]) {

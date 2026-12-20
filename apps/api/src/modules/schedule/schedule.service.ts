@@ -1,5 +1,6 @@
 import { AppError } from "../../common/errors/app-error.js";
 import { lockUserMutation } from "../../common/utils/lock-user.js";
+import { enqueueScheduleTrigger } from "./schedule-trigger.service.js";
 import { localDate, planningHorizonEnd, zonedTimeToUtc } from "../../common/utils/time.js";
 import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import { getPreferences } from "../users/user.service.js";
@@ -10,7 +11,7 @@ import type { BehavioralLearningProfile } from "../adaptive/behavior-learning.js
 import { getAdaptiveProfile, getBehavioralLearningProfile, getPredictiveIntelligence } from "../adaptive/adaptive.service.js";
 import { getWorkspaceAccess } from "../workspaces/workspace-access.js";
 import { enqueueWorkspaceEvent } from "../workflows/workspace-events.js";
-import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, loadSchedulePolicyContext } from "./schedule-policy.js";
+import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, assertUserCalendarConnectionsFresh, loadSchedulePolicyContext } from "./schedule-policy.js";
 import type {
   BlockInput,
   CalendarFeedQuery,
@@ -44,6 +45,7 @@ async function prepareSchedule(
   requestedWorkspaceId?: string,
 ): Promise<PreparedSchedule> {
   const workspace = await getWorkspaceAccess(userId, requestedWorkspaceId);
+  await assertUserCalendarConnectionsFresh(prisma, userId, now);
   const workspaceId = workspace.id;
   const isTeamWorkspace = workspace.type === "team";
   const [user, preferences] = await Promise.all([
@@ -82,6 +84,7 @@ async function prepareSchedule(
         energyRequirement: true,
         focusRequirement: true,
         splitAllowed: true,
+        deadlineType: true,
         dependencies: {
           include: { dependsOn: { select: { id: true, title: true, status: true } } },
         },
@@ -132,9 +135,10 @@ async function prepareSchedule(
       energyRequirement: task.energyRequirement,
       focusRequirement: task.focusRequirement,
       splitAllowed: task.splitAllowed,
-      blockedBy: task.dependencies
-        .filter((dependency) => dependency.dependsOn.status !== "done")
-        .map((dependency) => dependency.dependsOn.title),
+      deadlineType: task.deadlineType,
+      // Structured dependencies let the planner order prerequisites before
+      // dependents inside one proposal instead of blocking the dependent task.
+      dependencies: task.dependencies.map((dependency) => dependency.dependsOn),
       estimateAdjustmentFactor: adjusted.factor,
       estimateAdjustmentReason: adjusted.reason,
       estimateCalibrationSamples: profile.durationCalibrations.find((calibration) =>
@@ -349,7 +353,7 @@ export async function createBlocks(
 
     // Exact-time writes and AI-generated plans share one policy. A lighter-load
     // scenario keeps its stricter 85% daily cap; manual blocks use the normal cap.
-    const policyContext = await loadSchedulePolicyContext(tx, userId, blocks);
+    const policyContext = await loadSchedulePolicyContext(tx, userId, blocks, { now });
     assertScheduleBlocksWithinPolicy(blocks, policyContext, now, {
       maxDailyMultiplier: options.scenarioId === "lighter_load" ? 0.85 : 1,
       // Direct block creation represents an explicit user-selected time.
@@ -373,6 +377,7 @@ export async function createBlocks(
             startsAt: block.startsAt,
             endsAt: block.endsAt,
             ...(block.taskId ? { taskId: block.taskId } : {}),
+            ...(options.acceptedProposal ? { createdByAI: true } : {}),
           },
         }),
       );
@@ -560,7 +565,7 @@ export async function updateBlock(
         );
       }
       if (status === "planned") {
-        const policyContext = await loadSchedulePolicyContext(tx, userId, [{ startsAt, endsAt }], { excludeBlockId: id });
+        const policyContext = await loadSchedulePolicyContext(tx, userId, [{ startsAt, endsAt }], { excludeBlockId: id, now });
         assertScheduleBlocksWithinPolicy([{ startsAt, endsAt }], policyContext, now, {
           allowOutsideAvailability: options.allowOutsideAvailability === true,
         });
@@ -590,6 +595,9 @@ export async function updateBlock(
         endsAt,
         status,
         ...(input.title !== undefined ? { title: input.title } : {}),
+        lockedByUser: true,
+        createdByAI: false,
+        version: { increment: 1 },
       },
     });
 
@@ -693,13 +701,34 @@ export async function sweepMissed(userId: string, workspaceId: string, now = new
     if (workspaceIds.length === 0) return { missedCount: 0, taskIds: [] as string[] };
     const overdue = await tx.scheduleBlock.findMany({
       where: { userId, workspaceId: { in: workspaceIds }, status: "planned", endsAt: { lt: now } },
-      select: { id: true, taskId: true, routineOccurrenceId: true },
+      select: { id: true, workspaceId: true, taskId: true, routineOccurrenceId: true, startsAt: true, endsAt: true, task: { select: { status: true } } },
     });
     if (overdue.length > 0) {
-      await tx.scheduleBlock.updateMany({
-        where: { id: { in: overdue.map((block) => block.id) }, userId, status: "planned" },
-        data: { status: "missed" },
-      });
+      for (const block of overdue) {
+        const updated = await tx.scheduleBlock.updateMany({
+          where: { id: block.id, userId, status: "planned" },
+          data: { status: "missed", version: { increment: 1 } },
+        });
+        if (updated.count !== 1) continue;
+        await enqueueScheduleTrigger(tx, {
+          userId,
+          workspaceId: block.workspaceId,
+          type: "block_missed",
+          scopeStart: block.startsAt,
+          scopeEnd: block.endsAt,
+          payload: { blockId: block.id, taskId: block.taskId },
+        });
+        if (block.taskId && block.task?.status !== "done" && block.task?.status !== "cancelled") {
+          await enqueueScheduleTrigger(tx, {
+            userId,
+            workspaceId: block.workspaceId,
+            type: "task_overrun",
+            scopeStart: block.startsAt,
+            scopeEnd: block.endsAt,
+            payload: { blockId: block.id, taskId: block.taskId },
+          });
+        }
+      }
     }
 
     const occurrenceIds = overdue.flatMap((block) => block.routineOccurrenceId ? [block.routineOccurrenceId] : []);

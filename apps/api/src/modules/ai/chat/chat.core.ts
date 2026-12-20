@@ -13,16 +13,17 @@ import { env } from "../../../config/env.js";
 import type { ProviderMessage } from "../provider.js";
 import { captureTaskVersionForAction, getTool, toolDefinitions } from "../ai.tools.js";
 import { isRetryingPendingTurn, selectAdaptiveModelHistory, trimConversation } from "../conversation.js";
+import { extractScheduleStartAfterDays } from "./schedule-start-window.js";
 import { buildWorkspaceSummary } from "../workspace-context.js";
 import { inferCalendarMutationTargetDate } from "../calendar-mutation.js";
-import { applyCalendarDayPartClarification, containsTimeRange, detectCalendarMutationKind, extractCalendarBlockTitle, extractTaskTitle, isExplicitCalendarRequest, isTaskCreationCommand, parseCalendarWindow, parseDateOnlyDueAt } from "../chat-action-planner.js";
+import { applyCalendarDayPartClarification, containsTimeRange, detectCalendarMutationKind, extractCalendarBlockTitle, extractTaskTitle, isExplicitCalendarRequest, isTaskCreationCommand, normalizeCalendarDayPartAnswer, parseCalendarWindow, parseDateOnlyDueAt } from "../chat-action-planner.js";
 import { getPersonalWorkspaceId, getWorkspaceAccess } from "../../workspaces/workspace-access.js";
 import { resumeAgentRunAfterAction } from "../agent-run.service.js";
 import { getPendingActionPreview, resolvePendingActionExpiry } from "../action-preview.service.js";
 import { captureExplicitMemory, retrieveRelevantMemories } from "../memory.service.js";
 import { buildMemoryContext, groupMemoryContext, MEMORY_CONTEXT_TYPES } from "../memory-context.js";
 import { explicitFact, personalizedQuery, recallKind } from "../memory-language.js";
-import { projectReference, projectSnapshot, recallAcrossConversations, recallThread } from "../continuity-context.js";
+import { projectReference, projectSnapshot, recallAcrossConversations, recallPreviousConversation, recallThread } from "../continuity-context.js";
 import { buildPersonalSituation } from "../situation-awareness.js";
 import { buildDialogueFrame, normalizeDialogueText } from "../dialogue-intelligence.js";
 import {
@@ -46,8 +47,10 @@ import {
   saveDialogueState,
 } from "../dialogue-state.repository.js";
 import { classifySemanticIntent, type SemanticIntentFrame } from "../semantic-intent.js";
+import { executeAiTool, executeApprovedAiAction } from "../tool-executor.js";
 import { extractRequestedAssigneeName, isTaskAssigneeRequest, normalizeCreateTaskAssigneeInput } from "../task-assignee-resolution.js";
 import { isDeterministicRecurringRoutineRequest, shouldPrepareTaskCreationDeterministically } from "../chat-action-guards.js";
+import { parseCalendarScheduleEvents } from "../chat-calendar-schedule.js";
 import { chatOutputBudgetForProfile, chooseChatModelProfile, shouldUseCompactActionPrompt, shouldUseCompactReadPrompt } from "../chat-model-routing.js";
 import { resolveChatLocale } from "../chat-language.js";
 import {
@@ -63,8 +66,11 @@ import {
   type PersistedGoalContext,
 } from "../goal-context.js";
 import { buildChatContextBudget, buildPromptAttribution, fitChatHistoryWithinBudget, type PromptSegment } from "../chat-context-budget.js";
+import { isGroundedActionClarification } from "./action-clarification.js";
+import { claimsPendingAction } from "./unbacked-action-claim.js";
 import { buildDecisionBriefing } from "../decision-core.js";
-import { formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
+import { compactPrefetchValue, formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
+import { compactEarlierChatToolResults } from "../chat-tool-history.js";
 import {
   buildIntentContextText,
   resolveChatContextIntent,
@@ -76,7 +82,11 @@ import {
   shouldLoadDecisionBriefing,
   shouldLoadMemories,
   shouldLoadSituation,
+  blocksDraftAuthorization,
+  authorizationTextForTurn,
+  isFlexibleCalendarPlacementRequest,
 } from "../chat-context-router.js";
+import { analyzeUserUtterance, hasExplicitCalendarCommitDirective } from "../user-utterance.js";
 
 const MAX_TOOL_ROUNDS = 5;
 const MAX_TOOL_RESULT_CHARS = 4500;
@@ -140,13 +150,6 @@ function buildDialogueScopedMessages(messages: ChatMessage[], state: DialogueSta
   ];
 }
 
-function isClarifyingQuestion(text: string): boolean {
-  const value = text.trim();
-  if (!value) return false;
-  if (/[؟?]\s*$/.test(value)) return true;
-  return /(?:\b(?:which task|what task|what title|what time|when should|how long should|which project|who should)\b|چه (?:تسکی|کاری|عنوانی|ساعتی|زمانی|پروژه ای|پروژه‌ای)|کدام (?:تسک|وظیفه|کار|پروژه)|برای چه کاری)/iu.test(value);
-}
-
 function isCalendarMissingReport(text: string): boolean {
   const value = normalizeDialogueText(text);
   return /(?:(?:توی|داخل|در|به)\s*(?:تقویم|calendar).{0,45}(?:نی(?:ی)?ست|نیامده|نیومده|نمایش\s*داده\s*نمی|نمی.?بینم|پیدا\s*نمی.?کنم|نمی.?اد)|(?:تقویم|calendar).{0,45}(?:خالیه|چیزی\s+نداره|نمایش\s+نمی.?ده|نشان\s+نمی.?ده)|(?:not\s+(?:in|on|showing\s+up\s+in)\s+(?:the|my)\s+calendar|(?:the|my)\s+calendar\s+(?:doesn.?t\s+show|is\s+missing)))/iu.test(value);
@@ -156,7 +159,7 @@ function isCalendarAttachmentRequest(text: string): boolean {
   const value = normalizeDialogueText(text);
   return isExplicitCalendarRequest(value)
     || isCalendarMissingReport(value)
-    || /(?:توی|داخل|به|در)\s*تقویم.{0,120}(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن)|(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن).{0,120}(?:توی|داخل|به|در)\s*تقویم|(?:calendar).{0,80}(?:too|also|as well|put|add|place)|(?:put|add|place).{0,80}(?:on|in|to)\s+(?:the|my)\s+calendar|\bschedule\s+(?:it|this|that|the task)\b/iu.test(value);
+    || /(?:توی|داخل|به|در)\s*(?:تقویم|برنامه(?:م|‌م|ام|‌ام|\s+من)?).{0,120}(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن)|(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن).{0,120}(?:توی|داخل|به|در)\s*(?:تقویم|برنامه(?:م|‌م|ام|‌ام|\s+من)?)|(?:calendar).{0,80}(?:too|also|as well|put|add|place)|(?:put|add|place).{0,80}(?:on|in|to)\s+(?:the|my)\s+calendar|\bschedule\s+(?:it|this|that|the task)\b/iu.test(value);
 }
 
 function isTaskReference(text: string): boolean {
@@ -183,7 +186,7 @@ function hasTimeRangeShape(text: string): boolean {
 }
 
 function isDayPartClarification(text: string): boolean {
-  return /^(?:صبح|بامداد|ظهر|بعد\s*از\s*ظهر|عصر|شب|morning|afternoon|evening|night|am|pm)$/iu.test(normalizeDialogueText(text).trim());
+  return Boolean(normalizeCalendarDayPartAnswer(text));
 }
 
 function isPendingTaskTimeChangeRequest(text: string): boolean {
@@ -245,11 +248,11 @@ function dayPartAnswerAfterClarification(messages: ChatMessage[]): string | unde
     }
   }
   if (questionIndex < 0) return undefined;
-  const answer = messages.slice(questionIndex + 1).find((message) => message.role === "user")?.content;
-  if (!answer) return undefined;
-  return /^(?:صبح|بامداد|ظهر|عصر|بعدازظهر|بعد از ظهر|شب|morning|afternoon|evening|night)$/iu.test(normalizeDialogueText(answer))
-    ? answer
-    : undefined;
+  const answers = messages.slice(questionIndex + 1)
+    .filter((message) => message.role === "user")
+    .map((message) => normalizeCalendarDayPartAnswer(message.content))
+    .filter((answer): answer is string => Boolean(answer));
+  return answers.at(-1);
 }
 
 function hasLegacyConflictingNoonClarification(messages: ChatMessage[], pendingTitle: string): boolean {
@@ -282,7 +285,8 @@ function hasLegacyConflictingNoonClarification(messages: ChatMessage[], pendingT
 
 function assistantAskedForCalendarTime(messages: ChatMessage[]): boolean {
   const value = normalizeDialogueText(lastAssistantMessage(messages));
-  return /(?:چه روز و چه ساعتی|چه روزی.{0,20}چه ساعتی|چه زمانی.{0,20}تقویم|چه ساعتی.{0,20}تقویم|کدام\s*(?:زمان|ساعت)|چه\s*(?:زمان|ساعت)\s*(?:جدیدی|جدید)|what date and time|what day and time|which time|what time should|بازه.{0,35}(?:صبح|بعدازظهر|عصر|شب).{0,30}(?:مشخص|روشن)|(?:AM\s*\/\s*PM|صبح\s*\/\s*شب))/iu.test(value);
+  if (DAY_PART_QUESTION.test(value)) return true;
+  return /(?:چه روز و چه ساعتی|چه روزی.{0,20}چه ساعتی|چه زمانی.{0,35}(?:تقویم|آزاد|بذار|بزار)|چه ساعتی.{0,20}تقویم|کدام\s*(?:زمان|ساعت)|چه\s*(?:زمان|ساعت)\s*(?:جدیدی|جدید)|ساعت\s*(?:شروع|پایان|مشخص).{0,30}(?:بگو|مشخص کن)|چه مدت|مدت هر نوبت|یک ساعت.{0,20}موافقی|what date and time|what day and time|which time|what time should|how long|what duration|broad duration.{0,20}okay|بازه.{0,35}(?:صبح|بعدازظهر|عصر|شب).{0,30}(?:مشخص|روشن)|(?:AM\s*\/\s*PM|صبح\s*\/\s*شب))/iu.test(value);
 }
 
 function assistantAskedForFinalApproval(messages: ChatMessage[]): boolean {
@@ -331,38 +335,62 @@ async function updatePendingActionArgs(
   });
 }
 
+function toolAuthorizationForRequest(contextText: string, intent = classifySemanticIntent(contextText), restrictionText = contextText) {
+  // A clarification answer is not a write request on its own, but the user's own
+  // earlier request in the same chain is. Denials are still read from the raw
+  // current turn so a fresh "do not ..." always wins, and assistant text is
+  // never part of the authorization text.
+  const authorizationText = authorizationTextForTurn(contextText, restrictionText);
+  return {
+    intent: authorizationText === restrictionText ? intent : classifySemanticIntent(authorizationText),
+    requestText: authorizationText,
+    blockedByUserRestriction: blocksDraftAuthorization(restrictionText),
+  };
+}
+
 async function queuePendingAction(
   userId: string,
   workspaceId: string,
   toolName: string,
   rawArgs: unknown,
   now: Date,
+  authorization: NonNullable<Parameters<typeof executeAiTool>[0]["context"]["authorization"]>,
 ) {
-  const tool = getTool(toolName);
-  if (!tool || tool.mode !== "write") throw AppError.unprocessable("This action is not available for approval.");
-  // Deterministic parsers produce Date instances while provider tool calls
-  // produce ISO strings. Tool schemas intentionally accept the public JSON
-  // contract (ISO strings), so normalize both paths before validation.
-  let serializableArgs: unknown;
+  let normalizedInput: unknown;
   try {
-    serializableArgs = JSON.parse(canonicalActionArgs(rawArgs)) as unknown;
+    // Deterministic planners may supply Date instances while provider calls
+    // use ISO strings; keep one canonical schema contract at the executor.
+    normalizedInput = JSON.parse(canonicalActionArgs(rawArgs)) as unknown;
   } catch {
     throw AppError.badRequest("The proposed action contains non-serializable arguments.");
   }
-  const parsed = tool.schema.safeParse(serializableArgs);
-  if (!parsed.success) {
-    const problems = parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ");
-    throw AppError.badRequest(`The proposed action is invalid: ${problems}`);
+  const prepared = await executeAiTool({
+    toolName,
+    input: normalizedInput,
+    context: {
+      source: "chat",
+      userId,
+      workspaceId,
+      authorization,
+      ...(authorization.blockedByUserRestriction ? { restrictions: { noMutation: true } } : {}),
+    },
+  });
+  if (prepared.status !== "approval_required") {
+    if (prepared.status === "invalid_input") throw AppError.badRequest("The proposed action is invalid.");
+    if (prepared.status === "denied") throw AppError.unprocessable("This action is not available for approval.");
+    if (prepared.status === "failed") throw new AppError(prepared.error.message, prepared.error.statusCode ?? 500, { code: prepared.error.code });
+    throw AppError.unprocessable("This action is not available for approval.");
   }
+  const parsedData = prepared.validatedArgs;
   // Resolve proposal-specific expiry before taking the user mutation lock.
-  const expiresAt = await resolvePendingActionExpiry(userId, tool.name, parsed.data, now, ACTION_TTL_MS);
+  const expiresAt = await resolvePendingActionExpiry(userId, toolName, parsedData, now, ACTION_TTL_MS);
 
   // The lookup and insert must be one serialized operation. A read-then-create
   // outside a transaction can race when two API replicas receive the same
   // retried request at the same time, producing duplicate approval cards.
   return prisma.$transaction(async (tx) => {
     await lockUserMutation(tx, userId);
-    const taskVersion = await captureTaskVersionForAction(tx, userId, toolName, parsed.data);
+    const taskVersion = await captureTaskVersionForAction(tx, userId, toolName, parsedData);
     const recent = await tx.aiPendingAction.findMany({
       where: {
         userId,
@@ -375,7 +403,7 @@ async function queuePendingAction(
       orderBy: { createdAt: "desc" },
       take: 12,
     });
-    const canonical = canonicalActionArgs(parsed.data);
+    const canonical = canonicalActionArgs(parsedData);
     const duplicate = recent.find((row) =>
       canonicalActionArgs(row.args) === canonical && row.taskVersion === (taskVersion ?? null),
     );
@@ -385,8 +413,8 @@ async function queuePendingAction(
       data: {
         userId,
         workspaceId,
-        tool: tool.name,
-        args: JSON.parse(JSON.stringify(parsed.data)) as Prisma.InputJsonValue,
+        tool: toolName,
+        args: JSON.parse(JSON.stringify(parsedData)) as Prisma.InputJsonValue,
         expiresAt,
         ...(taskVersion !== undefined ? { taskVersion } : {}),
       },
@@ -475,19 +503,32 @@ async function prepareDeterministicCalendarMutation(input: {
   timezone: string;
   locale: string;
   referencesPreviousContext: boolean;
+  signal?: AbortSignal;
 }) {
   const readTool = getTool("get_my_work_calendar");
   const from = new Date(input.now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const to = new Date(input.now.getTime() + 24 * 24 * 60 * 60 * 1000);
-  const parsedRead = readTool?.schema.safeParse({ from: from.toISOString(), to: to.toISOString(), limit: 60 });
-  if (!readTool || !parsedRead?.success) {
+  if (!readTool) {
     return { reply: input.locale === "fa" ? "در حال حاضر نتوانستم تقویم را برای پیدا کردن رویداد بررسی کنم؛ هیچ تغییری ثبت نشده است." : "I could not verify the calendar right now; no change was made.", toolsUsed: [] as string[], pendingActions: [] as Awaited<ReturnType<typeof loadActions>> };
   }
 
   let calendarResult: unknown;
   try {
-    calendarResult = await readTool.execute(input.userId, parsedRead.data as never, input.workspaceId);
+    const execution = await executeAiTool({
+      toolName: readTool.name,
+      input: { from: from.toISOString(), to: to.toISOString(), limit: 60 },
+      context: {
+        source: "chat",
+        userId: input.userId,
+        ...(input.workspaceId !== undefined ? { workspaceId: input.workspaceId } : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
+      },
+    });
+    if (execution.status === "cancelled") assertChatActive(input.signal);
+    if (execution.status !== "success") throw new Error("Calendar query was not completed.");
+    calendarResult = execution.data;
   } catch (error) {
+    if (input.signal?.aborted) throw error;
     logger.warn({ err: error, feature: "chat", tool: "get_my_work_calendar" }, "Calendar lookup failed before a deterministic mutation");
     return {
       reply: input.locale === "fa" ? "نتوانستم تقویم را با اطمینان بررسی کنم؛ برای جلوگیری از تغییر اشتباه، هیچ اقدامی انجام ندادم." : "I could not verify the calendar safely, so I made no change.",
@@ -576,7 +617,10 @@ async function prepareDeterministicCalendarMutation(input: {
     args = { ...args, targetDate };
   }
 
-  const queued = await queuePendingAction(input.userId, input.workspaceId, toolName, args, input.now);
+  const queued = await queuePendingAction(
+    input.userId, input.workspaceId, toolName, args, input.now,
+    toolAuthorizationForRequest(input.contextText, classifySemanticIntent(input.contextText), input.lastUserText),
+  );
   const pendingActions = await loadActions(input.userId, [queued.action.id], input.workspaceId);
   const start = typeof block.startsAt === "string" ? new Date(block.startsAt) : undefined;
   const end = typeof block.endsAt === "string" ? new Date(block.endsAt) : undefined;
@@ -1172,6 +1216,9 @@ async function completeChat(
   let activeGoalForTurn: PersistedGoalContext | undefined = goalResolution.goal ?? undefined;
   const previousUserTurns = boundedHistory.filter((message) => message.role === "user").slice(0, -1);
   const goalExecutionRequest = isGoalExecutionRequest(latestTurnText)
+    || (activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0
+      && (referencesActiveGoal(latestTurnText) || isFlexibleCalendarPlacementRequest(latestTurnText)
+        || (assistantAskedForCalendarTime(boundedHistory) && previousUserTurns.some((message) => isGoalExecutionRequest(message.content)))))
     || (referencesActiveGoal(latestTurnText) && previousUserTurns.some((message) => isGoalExecutionRequest(message.content)));
   const goalPlanNeedsRefresh = Boolean(activeGoalForTurn
     && (activeGoalForTurn.planStatus === "not_generated" || activeGoalForTurn.planStatus === "stale"));
@@ -1230,6 +1277,19 @@ async function completeChat(
       reply: chatLocale === "fa"
         ? `برنامهٔ «${activeGoalForTurn.title}» چند هفته باشد؟ مثلاً هشت هفته.`
         : `How many weeks should the plan for “${activeGoalForTurn.title}” cover? For example, eight weeks.`,
+      toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
+    };
+  }
+  const calendarRequestForDraftGoal = Boolean(activeGoalForTurn?.planStatus === "draft"
+    && previousUserTurns.some((message) => isLearningPlanRequest(message.content)
+      || isGoalExecutionRequest(message.content)
+      || referencesActiveGoal(message.content))
+    && (isExplicitCalendarRequest(latestTurnText) || isFlexibleCalendarPlacementRequest(latestTurnText)));
+  if (calendarRequestForDraftGoal && activeGoalForTurn) {
+    return {
+      reply: chatLocale === "fa"
+        ? `پیش‌نویس برنامهٔ «${activeGoalForTurn.title}» هنوز باید در Planner بازبینی و اعمال شود. بعد از اعمال، می‌توانم زمان‌های آزاد را بررسی و زمان‌بندی را برای تأیید آماده کنم؛ هنوز چیزی در تقویم ثبت نشده.`
+        : `The “${activeGoalForTurn.title}” plan is still a draft. Review and apply it in Planner first; then I can check free times and prepare the schedule for your approval. Nothing has been added to the calendar yet.`,
       toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
     };
   }
@@ -1415,12 +1475,45 @@ async function completeChat(
     trustedConversationUnderstanding = null;
   }
   let selectedNames = isCompletedTaskReadFollowUp
-    ? conversationPlan.selectedToolNames.filter((name) => getTool(name)?.mode === "read")
+    ? conversationPlan.selectedToolNames.filter((name) => getTool(name)?.policy.dispatch === "query")
     : conversationPlan.selectedToolNames;
   if (goalPlanRequest) selectedNames = ["propose_goal_plan"];
   else if (goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0) {
-    selectedNames = ["propose_schedule", "commit_schedule"];
+    selectedNames = ["propose_schedule"];
   } else if (goalContextRelevant) selectedNames = [];
+  // A one-off, explicitly requested calendar block must not be swallowed by
+  // an unrelated active learning-goal context or routed as plan execution.
+  const calendarTimeAnswer = assistantAskedForCalendarTime(boundedHistory)
+    && (isDayPartClarification(latestTurnText)
+      || /(?:morning|afternoon|evening|night|صبح|بامداد|ظهر|عصر|شب|\b\d{1,2}(?::\d{2})?\b|\b\d+\s*(?:hours?|hrs?)\b|\d+\s*ساعت|خودت.{0,20}(?:انتخاب|تنظیم|بذار|بزار))/iu.test(latestTurnText)
+      || isAffirmativeReply(latestTurnText));
+  const flexibleCalendarRequest = isFlexibleCalendarPlacementRequest(routingContextText) || calendarTimeAnswer;
+  const latestUtterance = analyzeUserUtterance(latestTurnText);
+  const standaloneCalendarRequest = ((hasExplicitCalendarCommitDirective(latestTurnText)
+    && classifySemanticIntent(latestTurnText).operation === "write")
+    || (flexibleCalendarRequest && latestUtterance.mode === "command"))
+    && !isTaskCreationCommand(latestTurnText)
+    && !goalExecutionRequest
+    && activeGoalForTurn?.planStatus !== "draft";
+  if (standaloneCalendarRequest) {
+    intent = "workspace_change";
+    semanticIntent = {
+      ...semanticIntent,
+      route: "workspace_change",
+      domain: "calendar",
+      domains: ["calendar"],
+      action: "schedule",
+      actions: ["schedule"],
+      operation: "write",
+      explicitMutation: true,
+      requiresClarification: false,
+      confidence: Math.max(semanticIntent.confidence, 0.92),
+      evidence: [...semanticIntent.evidence, "explicit_standalone_calendar_request"],
+    };
+    modelBlocksUnconfirmedWrite = false;
+    trustedConversationUnderstanding = null;
+    selectedNames = ["get_my_work_calendar", "commit_schedule"];
+  }
   if (isCompletedTaskReadFollowUp) {
     logger.info({
       feature: "chat",
@@ -1746,7 +1839,7 @@ async function completeChat(
   if (asksToDeleteVerifiedCalendarBlock && completedDialogueBlockId) {
     const block = await prisma.scheduleBlock.findFirst({ where: { id: completedDialogueBlockId, userId, status: "planned" }, select: { id: true, workspaceId: true, title: true } });
     if (block) {
-      const queued = await queuePendingAction(userId, block.workspaceId, "delete_calendar_block", { blockId: block.id }, now);
+      const queued = await queuePendingAction(userId, block.workspaceId, "delete_calendar_block", { blockId: block.id }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
       return {
         reply: chatLocale === "fa" ? `حذف بلوک «${block.title}» از تقویم آمادهٔ تأیید است؛ خود تسک حفظ می‌شود. برای اعمال، «تأیید و اجرا» را بزن.` : `Removing "${block.title}" from the calendar is ready for approval; the task itself will remain. Select Approve & apply to continue.`,
         toolsUsed: ["delete_calendar_block"],
@@ -1763,7 +1856,7 @@ async function completeChat(
       try {
         const access = await getWorkspaceAccess(userId, task.workspaceId);
         if (access.role !== "guest") {
-          const queued = await queuePendingAction(userId, task.workspaceId, "delete_task", { taskId: task.id }, now);
+          const queued = await queuePendingAction(userId, task.workspaceId, "delete_task", { taskId: task.id }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
           return {
             reply: chatLocale === "fa" ? `حذف تسک «${task.title}» آمادهٔ تأیید است. تا تأیید تو، تسک و زمان‌بندی آن باقی می‌ماند.` : `Deleting task "${task.title}" is ready for approval. It and its schedule will remain until you approve.`,
             toolsUsed: ["delete_task"],
@@ -1783,7 +1876,7 @@ async function completeChat(
     const routine = await prisma.routine.findFirst({ where: { id: completedDialogueRoutineId, userId, isActive: true }, select: { id: true, title: true } });
     if (routine) {
       const personalWorkspaceId = await getPersonalWorkspaceId(userId);
-      const queued = await queuePendingAction(userId, personalWorkspaceId, "delete_routine", { routineId: routine.id }, now);
+      const queued = await queuePendingAction(userId, personalWorkspaceId, "delete_routine", { routineId: routine.id }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
       return {
         reply: chatLocale === "fa" ? `بایگانی برنامهٔ تکرارشوندهٔ «${routine.title}» آمادهٔ تأیید است. نوبت‌های آینده و بلوک‌های برنامه‌ریزی‌شده حذف می‌شوند، اما تاریخچهٔ قبلی حفظ می‌شود.` : `Archiving recurring routine "${routine.title}" is ready for approval. Future occurrences and planned calendar blocks will stop, while history is retained.`,
         toolsUsed: ["delete_routine"],
@@ -1833,7 +1926,7 @@ async function completeChat(
       const queued = await queuePendingAction(userId, personalWorkspaceId, "update_routine", {
         routineId: routine.id,
         updates: { timeOfDay, durationMinutes },
-      }, now);
+      }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
       return {
         reply: chatLocale === "fa" ? `تغییر زمان برنامهٔ «${routine.title}» به ${timeOfDay} با مدت ${durationMinutes} دقیقه آمادهٔ تأیید است. نوبت‌های آینده پس از تأیید دوباره زمان‌بندی می‌شوند.` : `Updating "${routine.title}" to ${timeOfDay} for ${durationMinutes} minutes is ready for approval. Future occurrences will be rescheduled after approval.`,
         toolsUsed: ["update_routine"],
@@ -1869,7 +1962,7 @@ async function completeChat(
         const target = parseDateOnlyDueAt(lastUserText, now, user.timezone);
         if (target) {
           const targetDate = toLocalIsoDate(target, user.timezone);
-          const queued = await queuePendingAction(userId, block.workspaceId, "update_calendar_block", { blockId: block.id, targetDate }, now);
+          const queued = await queuePendingAction(userId, block.workspaceId, "update_calendar_block", { blockId: block.id, targetDate }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
           return {
             reply: chatLocale === "fa" ? `انتقال «${block.title}» به ${targetDate} با حفظ ساعت فعلی آمادهٔ تأیید است.` : `Moving "${block.title}" to ${targetDate} while preserving its current time is ready for approval.`,
             toolsUsed: ["update_calendar_block"],
@@ -1905,7 +1998,7 @@ async function completeChat(
         blockId: block.id,
         startsAt: parsedWindow.startsAt.toISOString(),
         endsAt: parsedWindow.endsAt.toISOString(),
-      }, now);
+      }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
       const range = formatCalendarRange(parsedWindow.startsAt, parsedWindow.endsAt, chatLocale, user.timezone);
       return {
         reply: chatLocale === "fa" ? `انتقال «${block.title}» به ${range} آمادهٔ تأیید است. تا وقتی تأیید نکنی، زمان قبلی در تقویم باقی می‌ماند.` : `Moving "${block.title}" to ${range} is ready for approval. The old time remains until you approve.`,
@@ -1987,7 +2080,7 @@ async function completeChat(
       timeOfDay,
       durationMinutes,
       isActive: true,
-    }, now);
+    }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
     return {
       reply: chatLocale === "fa"
         ? `برنامهٔ تکرارشوندهٔ «${title}» هر روز از ${timeOfDay} به مدت ${durationMinutes} دقیقه تا پایان هفته آمادهٔ تأیید است. این مورد به‌صورت برنامهٔ تکرارشونده در تقویم ثبت می‌شود، نه چند تسک جداگانه. هنوز هیچ نوبتی ساخته نشده؛ برای ثبت، «تأیید و اجرا» را بزن.`
@@ -2410,7 +2503,7 @@ async function completeChat(
         startsAt: task.startAt,
         endsAt: task.dueAt,
       }],
-    }, now);
+    }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
     const pendingActions = await loadActions(userId, [queued.action.id], task.workspaceId);
     const range = formatCalendarRange(task.startAt, task.dueAt, chatLocale, user.timezone);
     return {
@@ -2456,6 +2549,7 @@ async function completeChat(
       timezone: user.timezone,
       locale: chatLocale,
       referencesPreviousContext: dialogueFrame.referencesPreviousContext,
+      ...(signal ? { signal } : {}),
     });
     return { ...result, semanticIntent };
   }
@@ -2539,7 +2633,7 @@ async function completeChat(
       ...(window ? { startAt: window.startsAt, dueAt: window.endsAt } : dateOnlyDueAt ? { dueAt: dateOnlyDueAt } : {}),
       ...(calendarRequested && window ? { calendarBlock: { startsAt: window.startsAt, endsAt: window.endsAt } } : {}),
     };
-    const queued = await queuePendingAction(userId, workspaceId ?? (await getWorkspaceAccess(userId)).id, "create_task", args, now);
+    const queued = await queuePendingAction(userId, workspaceId ?? (await getWorkspaceAccess(userId)).id, "create_task", args, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
     const pendingActions = await loadActions(userId, [queued.action.id], workspaceId);
     const range = window ? formatCalendarRange(window.startsAt, window.endsAt, chatLocale, user.timezone) : undefined;
     const reply = calendarRequested && range
@@ -2557,16 +2651,20 @@ async function completeChat(
   // prepared deterministically when the user explicitly says to put them on
   // the calendar. Task-linked requests above stay on the atomic create_task path.
   if (!selectedNames.includes("create_task") && selectedNames.includes("commit_schedule") && isExplicitCalendarRequest(contextText)) {
+    const multiEventResult = parseCalendarScheduleEvents(contextText, now, user.timezone);
+    if (multiEventResult && "clarification" in multiEventResult) {
+      return { reply: multiEventResult.clarification, toolsUsed: [], pendingActions: [], semanticIntent };
+    }
     const latestUserCalendarTitle = extractCalendarBlockTitle(lastUserText);
     const isDistinctCalendarCreation = isExplicitCalendarRequest(lastUserText) && !isCalendarAttachmentRequest(lastUserText);
-    const title = latestNluCalendarTitle
-      ?? (isDistinctCalendarCreation
-        ? latestUserCalendarTitle
-        : persistedDialogueState?.slots.calendarTitle?.value
-          ?? contextualNluCalendarTitle
-          ?? extractCalendarBlockTitle(contextText)
-          ?? trustedConversationUnderstanding?.slots.calendarTitle?.value);
-    if (!title) {
+    const isAcknowledgementTitle = (value: string | undefined) => Boolean(value
+      && /^(?:آره|اره|بله|باشه|خوبه|اوکی|اوکیه|حتما|حتماً|موافقم|درسته|yes|yeah|yep|sure|ok|okay)$/iu.test(normalizeDialogueText(value)));
+    const titleCandidates = isDistinctCalendarCreation
+      ? [latestNluCalendarTitle, latestUserCalendarTitle]
+      : [latestNluCalendarTitle, persistedDialogueState?.slots.calendarTitle?.value, contextualNluCalendarTitle,
+        extractCalendarBlockTitle(contextText), trustedConversationUnderstanding?.slots.calendarTitle?.value];
+    const title = titleCandidates.find((candidate): candidate is string => Boolean(candidate) && !isAcknowledgementTitle(candidate));
+    if (!multiEventResult && !title) {
       return {
         reply: chatLocale === "fa" ? "عنوان برنامه‌ای که باید در تقویم ثبت کنم چیست؟" : "What title should I use for the calendar block?",
         toolsUsed: [],
@@ -2574,7 +2672,7 @@ async function completeChat(
         semanticIntent,
       };
     }
-    if (!containsTimeRange(contextText)) {
+    if (!multiEventResult && !containsTimeRange(contextText)) {
       return {
         reply: chatLocale === "fa" ? "برای ثبت در تقویم، روز و بازهٔ دقیق شروع و پایان را مشخص کن؛ مثلاً فردا از ۱۸:۰۰ تا ۱۹:۰۰." : "Please provide the day and exact start/end time range, for example tomorrow from 18:00 to 19:00.",
         toolsUsed: [],
@@ -2582,31 +2680,73 @@ async function completeChat(
         semanticIntent,
       };
     }
-    const parsedWindow = parseCalendarWindow(resolvedCalendarText, now, user.timezone);
-    if (!parsedWindow) {
-      return {
-        reply: chatLocale === "fa" ? "روز و ساعت معتبر را مشخص کن؛ مثلاً فردا ساعت ۱۸:۰۰ تا ۱۹:۰۰." : "Please provide a valid day and time range.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
+    let blocks: Array<{ title: string; startsAt: Date; endsAt: Date }>;
+    if (multiEventResult) {
+      blocks = multiEventResult.events;
+    } else {
+      const parsedWindow = parseCalendarWindow(resolvedCalendarText, now, user.timezone);
+      if (!parsedWindow) {
+        return {
+          reply: chatLocale === "fa" ? "روز و ساعت معتبر را مشخص کن؛ مثلاً فردا ساعت ۱۸:۰۰ تا ۱۹:۰۰." : "Please provide a valid day and time range.",
+          toolsUsed: [],
+          pendingActions: [],
+          semanticIntent,
+        };
+      }
+      if ("clarification" in parsedWindow) {
+        return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: [], semanticIntent };
+      }
+      blocks = [{ title: title!, startsAt: parsedWindow.startsAt, endsAt: parsedWindow.endsAt }];
     }
-    if ("clarification" in parsedWindow) {
-      return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: [], semanticIntent };
+    const calendarReadTool = getTool("get_my_work_calendar");
+    if (!calendarReadTool) {
+      return { reply: chatLocale === "fa" ? "نتوانستم تقویم را بررسی کنم؛ چیزی برای ثبت آماده نکردم." : "I could not verify the calendar, so I did not prepare anything to save.", toolsUsed: [], pendingActions: [], semanticIntent };
+    }
+    const calendarFrom = new Date(Math.min(...blocks.map((block) => block.startsAt.getTime())));
+    const calendarTo = new Date(Math.max(...blocks.map((block) => block.endsAt.getTime())));
+    let calendarResult: unknown;
+    try {
+      const execution = await executeAiTool({
+        toolName: calendarReadTool.name,
+        input: { from: calendarFrom.toISOString(), to: calendarTo.toISOString(), limit: 60 },
+        context: { source: "chat", userId, ...(signal ? { signal } : {}) },
+      });
+      if (execution.status === "cancelled") assertChatActive(signal);
+      if (execution.status !== "success") throw new Error("Calendar query was not completed.");
+      calendarResult = execution.data;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      logger.warn({ err: error, feature: "chat", tool: "get_my_work_calendar" }, "Calendar lookup failed before preparing an exact schedule block");
+      return { reply: chatLocale === "fa" ? "نتوانستم تقویم را با اطمینان بررسی کنم؛ هیچ برنامه‌ای برای تأیید آماده نکردم." : "I could not safely check the calendar, so I did not prepare a schedule for approval.", toolsUsed: [], pendingActions: [], semanticIntent };
+    }
+    if (!isRecord(calendarResult) || !Array.isArray(calendarResult.items) || calendarResult.sampleMayBeTruncated === true) {
+      return { reply: chatLocale === "fa" ? "نتیجهٔ بررسی تقویم کامل نبود؛ برای جلوگیری از تداخل، چیزی برای ثبت آماده نکردم." : "The calendar result was incomplete, so I did not prepare a potentially conflicting block.", toolsUsed: ["get_my_work_calendar"], pendingActions: [], semanticIntent };
+    }
+    const conflicts = calendarResult.items.filter((item) => isRecord(item)
+      && typeof item.startsAt === "string" && typeof item.endsAt === "string"
+      && blocks.some((block) => new Date(item.startsAt as string) < block.endsAt && new Date(item.endsAt as string) > block.startsAt));
+    if (conflicts.length > 0) {
+      const labels = conflicts.slice(0, 4).map((item) => isRecord(item) && typeof item.title === "string" ? `«${item.title}»` : "رویداد تقویم");
+      return { reply: chatLocale === "fa" ? `این بازه با ${labels.join("، ")} تداخل دارد. زمان دیگری انتخاب کن؛ چیزی ثبت نشده است.` : `That time conflicts with ${labels.join(", ")}. Please choose another time; nothing was saved.`, toolsUsed: ["get_my_work_calendar"], pendingActions: [], semanticIntent };
     }
     const selectedWorkspace = await getWorkspaceAccess(userId, workspaceId);
     const wantsTeamWorkspace = selectedWorkspace.type === "team" && /(?:تیم|گروه|workspace|team|project)/iu.test(contextText);
     const queued = await queuePendingAction(userId, selectedWorkspace.id, "commit_schedule", {
       workspaceTarget: wantsTeamWorkspace ? "selected" : "personal",
-      blocks: [{ title, startsAt: parsedWindow.startsAt, endsAt: parsedWindow.endsAt }],
-    }, now);
+      blocks,
+    }, now, toolAuthorizationForRequest(contextText, semanticIntent, lastUserText));
     const pendingActions = await loadActions(userId, [queued.action.id], selectedWorkspace.id);
-    const range = formatCalendarRange(parsedWindow.startsAt, parsedWindow.endsAt, chatLocale, user.timezone);
+    const scheduleSummary = blocks.map((block) => `«${block.title}»، ${formatCalendarRange(block.startsAt, block.endsAt, chatLocale, user.timezone)}`).join("؛ ");
+    const reply = blocks.length > 1
+      ? chatLocale === "fa"
+        ? `این برنامه‌ها برای ثبت در تقویم آمادهٔ تأیید هستند: ${scheduleSummary}. همه با یک تأیید ثبت می‌شوند؛ هنوز چیزی تغییر نکرده است.`
+        : `These calendar blocks are ready for approval: ${blocks.map((block) => `"${block.title}" at ${formatCalendarRange(block.startsAt, block.endsAt, chatLocale, user.timezone)}`).join("; ")}. They will be applied together; nothing has changed yet.`
+      : chatLocale === "fa"
+        ? `برنامهٔ «${blocks[0]!.title}» برای ${formatCalendarRange(blocks[0]!.startsAt, blocks[0]!.endsAt, chatLocale, user.timezone)} آمادهٔ تأیید است و منتظر تأیید توست. هنوز در تقویم ثبت نشده؛ «تأیید و اجرا» را بزن.`
+        : `Calendar block "${blocks[0]!.title}" for ${formatCalendarRange(blocks[0]!.startsAt, blocks[0]!.endsAt, chatLocale, user.timezone)} is ready for approval. It has not been added yet; select Approve & apply.`;
     return {
-      reply: chatLocale === "fa"
-        ? `برنامهٔ «${title}» برای ${range} آمادهٔ تأیید است و منتظر تأیید توست. هنوز در تقویم ثبت نشده؛ «تأیید و اجرا» را بزن.`
-        : `Calendar block "${title}" for ${range} is ready for approval. It has not been added yet; select Approve & apply.`,
-      toolsUsed: ["commit_schedule"],
+      reply,
+      toolsUsed: ["get_my_work_calendar", "commit_schedule"],
       pendingActions,
       semanticIntent,
     };
@@ -2621,7 +2761,7 @@ async function completeChat(
   const needsSituation = !goalContextRelevant && (shouldLoadSituation(intent, routingContextText) || recall === "episodes" || recall === "behavioral");
   const threadQuery = recall === "first" || recall === "thread";
   const personal = personalizedQuery(latestTurnText);
-  const crossConversationQuery = recall === "thread" || recall === "name" || recall === "decisions" || recall === "episodes" || recall === "behavioral" || recall === "workspace" || personal;
+  const crossConversationQuery = recall === "thread" || recall === "previous_conversation" || recall === "name" || recall === "decisions" || recall === "episodes" || recall === "behavioral" || recall === "workspace" || personal;
   const needsMemories = !goalContextRelevant && !threadQuery && (Boolean(recall) || personal || shouldLoadMemories(intent, routingContextText));
   const reference = projectReference(latestTurnText, messages.slice(0, -1).reverse().find(m => m.role === "user")?.content);
 
@@ -2637,10 +2777,12 @@ async function completeChat(
     needsSituation
       ? buildPersonalSituation(userId, user.timezone, preferences.maxDailyWorkMinutes, now)
       : Promise.resolve(null),
-    usePrefetch ? runPrefetch(userId, prefetchCalls, prefetchBudget.prefetchResultMaxChars, workspaceId) : Promise.resolve([] as PrefetchResult[]),
+    usePrefetch ? runPrefetch(userId, prefetchCalls, prefetchBudget.prefetchResultMaxChars, workspaceId, signal) : Promise.resolve([] as PrefetchResult[]),
     threadQuery && workspaceId && turnAnalysis ? recallThread(userId, workspaceId, turnAnalysis.conversationId, latestTurnText, recall === "first") : null,
     crossConversationQuery && workspaceId && turnAnalysis
-      ? recallAcrossConversations(userId, workspaceId, turnAnalysis.conversationId, latestTurnText)
+      ? recall === "previous_conversation"
+        ? recallPreviousConversation(userId, workspaceId, turnAnalysis.conversationId)
+        : recallAcrossConversations(userId, workspaceId, turnAnalysis.conversationId, latestTurnText)
       : Promise.resolve([]),
     reference && workspaceId ? projectSnapshot(userId, workspaceId, reference) : null,
   ]);
@@ -2729,7 +2871,7 @@ async function completeChat(
   const baseSystemPrompt = compactActionPrompt
     ? CHAT_SYSTEM_ACTION_COMPACT(promptOptions)
     : compactReadPrompt
-      ? CHAT_SYSTEM_READ_COMPACT(promptOptions)
+      ? CHAT_SYSTEM_READ_COMPACT({ ...promptOptions, toolNames: names })
       : needsWorkspace || hasModelTools
         ? CHAT_SYSTEM(promptOptions)
         : CHAT_SYSTEM_LITE({ ...promptOptions, prefetched: usePrefetch, situation: Boolean(situation) });
@@ -2862,6 +3004,8 @@ async function completeChat(
   }> = [];
   const historyChars = modelHistory.reduce((sum, message) => sum + message.content.length, 0);
   const toolSchemaChars = JSON.stringify(tools).length;
+  let compactedToolResultCount = 0;
+  let compactedToolResultCharsSaved = 0;
 
   logger.info({
     feature: "chat",
@@ -2913,6 +3057,8 @@ async function completeChat(
         rounds: roundAttributions,
       },
       prefetchedChars,
+      compactedToolResultCount,
+      compactedToolResultCharsSaved,
     }, "AI chat workflow completed");
 
   // Only a plain answer (no tools offered) is streamed token by token; tool rounds may end in
@@ -2921,8 +3067,9 @@ async function completeChat(
   const streamDelta = onTextDelta && tools.length === 0
     ? (delta: string) => { streamedChars += delta.length; onTextDelta(delta); }
     : undefined;
-  const writableTools = tools.filter((definition) => getTool(definition.name)?.mode === "write");
-  const hasExplicitActionIntent = writableTools.length > 0 && (intent === "workspace_change" || intent === "planning");
+  const writableTools = tools.filter((definition) => getTool(definition.name)?.policy.dispatch === "approval_write");
+  const hasExplicitActionIntent = writableTools.length > 0
+    && (intent === "workspace_change" || intent === "planning" || deterministicSemanticIntent.explicitMutation);
   let actionRetryUsed = false;
   let hadToolErrors = false;
   let systemForModel = system;
@@ -2993,17 +3140,22 @@ async function completeChat(
     if (result.toolCalls.length === 0) {
       // A create command without a title is not an unavailable capability. Ask
       // for the one missing field deterministically instead of exposing a model refusal.
-      if (names.includes("create_task") && !hasExplicitTaskTitle(contextText) && !isClarifyingQuestion(result.text)) {
+      if (names.includes("create_task") && !hasExplicitTaskTitle(contextText) && !isGroundedActionClarification(result.text, ["title"])) {
         const clarification = chatLocale === "fa" ? "حتماً. عنوان تسک چی باشه؟" : "Sure. What should I call the task?";
         logWorkflow(round + 1);
         const pending = await loadActions(userId, pendingActionIds, workspaceId);
         return { reply: clarification, toolsUsed, pendingActions: pending, semanticIntent };
       }
 
+      const pending = await loadActions(userId, pendingActionIds, workspaceId);
+      const unbackedApprovalClaim = pending.length === 0 && claimsPendingAction(result.text);
+
       // Small/fast models sometimes answer an explicit action request conversationally
-      // even though a write tool is available. Give them one bounded retry. The next
-      // round also forces the specific safe tool when the request is fully specified.
-      if (hasExplicitActionIntent && pendingActionIds.length === 0 && !actionRetryUsed && !isClarifyingQuestion(result.text)) {
+      // even though a write tool is available. A generic offer is not a real clarification,
+      // and an approval claim without a persisted action is not a valid outcome. Give them
+      // one bounded retry; the next round forces the required tool when possible.
+      if (hasExplicitActionIntent && pending.length === 0 && !actionRetryUsed
+        && (!isGroundedActionClarification(result.text) || unbackedApprovalClaim)) {
         actionRetryUsed = true;
         conversation.push({ role: "assistant", text: result.text || "I have not prepared the requested change yet." });
         const availableWrites = writableTools.map((definition) => definition.name).join(", ");
@@ -3012,13 +3164,13 @@ async function completeChat(
       }
       logWorkflow(round + 1);
       if (onTextDelta && streamedChars === 0 && result.text) onTextDelta(result.text);
-      const pending = await loadActions(userId, pendingActionIds, workspaceId);
       assertChatActive(signal);
       const safeReply = pending.length > 0
         ? chatLocale === "fa"
           ? "تغییر موردنظر آماده شده و در «مرکز بررسی تغییرات» منتظر تأیید توست. هنوز در تقویم یا اطلاعات فضای کاری اعمال نشده است. برای ثبت نهایی، «تأیید و اجرا» را بزن."
           : "The requested change is prepared and waiting for your approval in Action review. It has not been applied to your calendar or workspace yet. Select Approve & apply to finish."
-        : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors) && !isClarifyingQuestion(result.text)
+        : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors)
+          && (!isGroundedActionClarification(result.text) || unbackedApprovalClaim)
           ? chatLocale === "fa"
             ? "درخواستت را فهمیدم، اما این بار ابزار اجرایی پاسخ معتبری برنگرداند؛ هیچ تغییری ثبت نشده است. لطفاً دوباره تلاش کن."
             : "I understood the request, but the execution tool did not return a valid action. No change was made. Please try again."
@@ -3047,7 +3199,7 @@ async function completeChat(
     const firstRequiredCallIndex = requiredToolName
       ? result.toolCalls.findIndex((call) => call.name === requiredToolName)
       : -1;
-    const firstWriteCallIndex = result.toolCalls.findIndex((call) => getTool(call.name)?.mode === "write");
+    const firstWriteCallIndex = result.toolCalls.findIndex((call) => getTool(call.name)?.policy.dispatch === "approval_write");
     const results = await Promise.all(result.toolCalls.map(async (call, index) => {
       assertChatActive(signal);
       if (index >= env.AI_MAX_TOOL_CALLS_PER_ROUND) {
@@ -3075,7 +3227,7 @@ async function completeChat(
         };
       }
       const registeredTool = getTool(call.name);
-      if (registeredTool?.mode === "write") {
+      if (registeredTool?.policy.dispatch === "approval_write") {
         if (pendingActionIds.length > 0) {
           return {
             callId: call.id,
@@ -3103,10 +3255,20 @@ async function completeChat(
       }
       let normalizedCall = call;
       if (call.name === "create_task" && isCalendarAttachmentRequest(contextText)) {
-        const createTool = getTool("create_task");
-        const parsedCreate = createTool?.schema.safeParse(call.input);
-        if (parsedCreate?.success) {
-          const args = parsedCreate.data as PendingTaskArgs;
+        const preparedCreate = await executeAiTool({
+          toolName: "create_task",
+          input: call.input,
+          context: {
+            source: "chat",
+            userId,
+            ...(workspaceId !== undefined ? { workspaceId } : {}),
+            allowedToolNames,
+            authorization: toolAuthorizationForRequest(contextText, semanticIntent, lastUserText),
+            ...(blocksDraftAuthorization(lastUserText) ? { restrictions: { noMutation: true } } : {}),
+          },
+        });
+        if (preparedCreate.status === "approval_required") {
+          const args = preparedCreate.validatedArgs as PendingTaskArgs;
           const rawArgs = call.input && typeof call.input === "object" && !Array.isArray(call.input)
             ? call.input as Record<string, unknown>
             : {};
@@ -3128,7 +3290,17 @@ async function completeChat(
           }
         }
       }
-      return runToolCall(userId, normalizedCall, pendingActionIds, now, allowedToolNames, workspaceId, signal, contextText, user.timezone, conversation, lastUserText, turnAnalysis, activeGoalForTurn);
+      return runToolCall(
+        userId, normalizedCall, pendingActionIds, now, allowedToolNames, workspaceId, signal,
+        contextText, user.timezone, conversation, lastUserText, turnAnalysis, activeGoalForTurn,
+        {
+          intent: semanticIntent,
+          requestText: lastUserText,
+          blockedByUserRestriction: blocksDraftAuthorization(lastUserText),
+          activeGoalPlanRequest: goalPlanRequest,
+          activeGoalScheduleRequest: goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0,
+        },
+      );
     }));
     assertChatActive(signal);
     hadToolErrors ||= results.some((item) => item.isError === true);
@@ -3138,6 +3310,10 @@ async function completeChat(
       if (!item.isError && !toolsUsed.includes(item.name)) toolsUsed.push(item.name);
     }
     conversation.push({ role: "tool", results });
+    const compactedHistory = compactEarlierChatToolResults(conversation, compactPrefetchValue);
+    conversation.splice(0, conversation.length, ...compactedHistory.messages);
+    compactedToolResultCount += compactedHistory.compactedResults;
+    compactedToolResultCharsSaved += compactedHistory.charsSaved;
   }
 
   logWorkflow(MAX_TOOL_ROUNDS);
@@ -3279,7 +3455,7 @@ async function persistGoalScheduleByProposal(input: {
     const drafts = await tx.aiDraft.findMany({
       where: { userId: input.userId, kind: "goal_plan", status: "applied" },
       select: { id: true, input: true },
-      orderBy: { updatedAt: "desc" },
+      orderBy: { createdAt: "desc" },
       take: 100,
     });
     const draft = drafts.find((item) => isRecord(item.input)
@@ -3304,7 +3480,7 @@ async function persistScheduleExecutionResult(input: {
     const drafts = await tx.aiDraft.findMany({
       where: { userId: input.userId, kind: "goal_plan", status: "applied" },
       select: { id: true, input: true },
-      orderBy: { updatedAt: "desc" },
+      orderBy: { createdAt: "desc" },
       take: 100,
     });
     const draft = drafts.find((item) => isRecord(item.input)
@@ -3350,14 +3526,11 @@ async function runToolCall(
   lastUserText = "",
   turnAnalysis?: ChatTurnAnalysis,
   activeGoal?: PersistedGoalContext,
+  draftAuthorization?: Parameters<typeof executeAiTool>[0]["context"]["authorization"],
 ) {
   assertChatActive(signal);
   if (!allowedToolNames.has(call.name)) {
     return { callId: call.id, name: call.name, content: "This tool is not enabled for the current request.", isError: true };
-  }
-  const tool = getTool(call.name);
-  if (!tool) {
-    return { callId: call.id, name: call.name, content: `Unknown tool "${call.name}".`, isError: true };
   }
 
   const resolvedCalendarCall = normalizeCalendarMutationCall(call, contextText, conversation, now, timezone, lastUserText);
@@ -3381,9 +3554,20 @@ async function runToolCall(
       },
     };
   }
-  if (effectiveCall.name === "propose_schedule" && activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0) {
+  if (effectiveCall.name === "propose_schedule") {
     const raw = isRecord(effectiveCall.input) ? effectiveCall.input : {};
-    effectiveCall = { ...effectiveCall, input: { ...raw, taskIds: activeGoal.associatedTasks } };
+    const requestedStartAfterDays = extractScheduleStartAfterDays(lastUserText, now, timezone);
+    effectiveCall = {
+      ...effectiveCall,
+      input: {
+        ...raw,
+        ...(activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0
+          ? { taskIds: activeGoal.associatedTasks } : {}),
+        ...(requestedStartAfterDays !== null ? { startAfterDays: requestedStartAfterDays } : {}),
+        ...(activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0 && activeGoal.availableDailyMinutes
+          ? { dailyCapacityMinutes: activeGoal.availableDailyMinutes } : {}),
+      },
+    };
   }
   if (effectiveCall.name === "commit_schedule" && activeGoal?.planStatus === "applied") {
     const proposalResult = [...conversation].reverse().flatMap((message) => message.role === "tool" ? message.results : [])
@@ -3420,45 +3604,74 @@ async function runToolCall(
       effectiveCall = { ...effectiveCall, input: assignee.input };
     }
   }
-  const parsed = tool.schema.safeParse(effectiveCall.input);
-  if (!parsed.success) {
-    const problems = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
-    return { callId: call.id, name: call.name, content: `Invalid arguments: ${problems}`, isError: true };
+  const execution = await executeAiTool({
+    toolName: effectiveCall.name,
+    input: effectiveCall.input,
+    context: {
+      source: "chat",
+      userId,
+      ...(workspaceId !== undefined ? { workspaceId } : {}),
+      ...(signal ? { signal } : {}),
+      allowedToolNames,
+      ...(draftAuthorization ? { authorization: draftAuthorization } : {}),
+      ...(draftAuthorization?.blockedByUserRestriction ? { restrictions: { noMutation: true } } : {}),
+    },
+  });
+  if (execution.status === "cancelled") {
+    assertChatActive(signal);
+    return { callId: call.id, name: call.name, content: "The tool execution was cancelled.", isError: true };
+  }
+  if (execution.status === "invalid_input") {
+    const issues = execution.issues.map((issue) => issue.path || "arguments").join(", ");
+    return { callId: call.id, name: call.name, content: `Invalid arguments${issues ? `: ${issues}` : "."}`, isError: true };
+  }
+  if (execution.status === "denied") {
+    const content = execution.code === "POLICY_DENIED"
+      ? "This operation is not authorized by the current user request. Do not retry it or create a pending action."
+      : execution.code === "TOOL_NOT_ALLOWED"
+        ? "This tool is not enabled for the current request."
+        : "This tool is unavailable for the current request.";
+    return { callId: call.id, name: call.name, content, isError: true };
+  }
+  if (execution.status === "failed") {
+    return { callId: call.id, name: call.name, content: execution.error.message, isError: true };
+  }
+
+  if (execution.status === "success") {
+    const data = execution.data;
+    if (execution.toolName === "propose_goal_plan" && activeGoal && isRecord(data)
+      && typeof data.draftId === "string" && isRecord(data.plan) && turnAnalysis) {
+      turnAnalysis.activeGoalPlan = { goalId: activeGoal.id, draftId: data.draftId, plan: data.plan };
+    }
+    if (execution.toolName === "propose_schedule" && activeGoal && isRecord(data)
+      && typeof data.proposalId === "string" && turnAnalysis?.activeGoalExecution) {
+      turnAnalysis.activeGoalExecution.scheduleProposalId = data.proposalId;
+      activeGoal.scheduleProposalId = data.proposalId;
+      if (activeGoal.planDraftId) {
+        try {
+          await persistGoalScheduleMetadata({
+            userId, workspaceId, draftId: activeGoal.planDraftId,
+            patch: { scheduleProposalId: data.proposalId, schedulingStatus: "proposal_ready", userApprovalStatus: "calendar_review", associatedTasks: activeGoal.associatedTasks },
+          });
+        } catch (error) {
+          logger.warn({ err: error, draftId: activeGoal.planDraftId }, "Could not persist schedule proposal link on the goal draft");
+        }
+      }
+    }
+    const text = JSON.stringify(data);
+    return {
+      callId: call.id,
+      name: call.name,
+      content: text.length > MAX_TOOL_RESULT_CHARS ? `${text.slice(0, MAX_TOOL_RESULT_CHARS)}…[truncated]` : text,
+    };
   }
 
   try {
-    if (tool.mode === "read") {
-      const data = await tool.execute(userId, parsed.data, workspaceId);
-      assertChatActive(signal);
-      if (tool.name === "propose_goal_plan" && activeGoal && isRecord(data)
-        && typeof data.draftId === "string" && isRecord(data.plan) && turnAnalysis) {
-        turnAnalysis.activeGoalPlan = { goalId: activeGoal.id, draftId: data.draftId, plan: data.plan };
-      }
-      if (tool.name === "propose_schedule" && activeGoal && isRecord(data)
-        && typeof data.proposalId === "string" && turnAnalysis?.activeGoalExecution) {
-        turnAnalysis.activeGoalExecution.scheduleProposalId = data.proposalId;
-        activeGoal.scheduleProposalId = data.proposalId;
-        if (activeGoal.planDraftId) {
-          try {
-            await persistGoalScheduleMetadata({
-              userId, workspaceId, draftId: activeGoal.planDraftId,
-              patch: { scheduleProposalId: data.proposalId, schedulingStatus: "proposal_ready", userApprovalStatus: "calendar_review", associatedTasks: activeGoal.associatedTasks },
-            });
-          } catch (error) {
-            logger.warn({ err: error, draftId: activeGoal.planDraftId }, "Could not persist schedule proposal link on the goal draft");
-          }
-        }
-      }
-      const text = JSON.stringify(data);
-      return {
-        callId: call.id,
-        name: call.name,
-        content: text.length > MAX_TOOL_RESULT_CHARS ? `${text.slice(0, MAX_TOOL_RESULT_CHARS)}…[truncated]` : text,
-      };
-    }
-
     const actionWorkspaceId = workspaceId ?? (await getWorkspaceAccess(userId)).id;
-    const queued = await queuePendingAction(userId, actionWorkspaceId, tool.name, parsed.data, now);
+    const queued = await queuePendingAction(
+      userId, actionWorkspaceId, execution.toolName, execution.validatedArgs, now,
+      draftAuthorization ?? toolAuthorizationForRequest(contextText, classifySemanticIntent(contextText), lastUserText),
+    );
     const action = queued.action;
     if (signal?.aborted) {
       if (!queued.deduplicated) {
@@ -3469,7 +3682,7 @@ async function runToolCall(
       }
       assertChatActive(signal);
     }
-    if (tool.name === "commit_schedule" && activeGoal?.planDraftId && activeGoal.scheduleProposalId) {
+    if (execution.toolName === "commit_schedule" && activeGoal?.planDraftId && activeGoal.scheduleProposalId) {
       try {
         await persistGoalScheduleMetadata({
           userId, workspaceId, draftId: activeGoal.planDraftId,
@@ -3936,16 +4149,34 @@ export async function approveAction(userId: string, id: string, requestedWorkspa
   try {
     // Arguments are read and validated after acquiring the row lock; ownership
     // is enforced again by the deterministic tool service during execution.
-    executionResult = await tool.execute(userId, args, action.workspaceId, {
-      idempotencyKey: `ai-action:${action.id}`,
-      ...(action.taskVersion !== null ? { expectedTaskVersion: action.taskVersion } : {}),
+    const dispatched = await executeApprovedAiAction({
+      actionId: action.id,
+      context: { source: "approval", userId, workspaceId: action.workspaceId },
     });
+    if (dispatched.status !== "success") {
+      if (dispatched.status === "failed") {
+        throw new AppError(dispatched.error.message, dispatched.error.statusCode ?? 500, { code: dispatched.error.code });
+      }
+      const code = dispatched.status === "invalid_input" ? "INVALID_TOOL_INPUT"
+        : dispatched.status === "cancelled" ? "EXECUTION_CANCELLED"
+          : dispatched.status === "denied" ? dispatched.code : "EXECUTION_FAILED";
+      throw new AppError("The approved action could not be executed.", 409, { code });
+    }
+    executionResult = dispatched.data;
     await verifyInternalActionResult(action, args, executionResult);
   } catch (error) {
     const message = error instanceof AppError ? error.message : "The action failed.";
     await prisma.aiPendingAction.update({
       where: { id },
-      data: { status: "failed", result: { error: message }, resolvedAt: now },
+      data: {
+        status: "failed",
+        result: {
+          error: message,
+          code: error instanceof AppError ? error.code : "EXECUTION_FAILED",
+          ...(error instanceof AppError && error.code === "EXECUTION_STATE_UNKNOWN" ? { outcome: "unknown" } : {}),
+        },
+        resolvedAt: now,
+      },
     });
     await recordAudit({ userId, action: "ai.action_failed", entity: "AiPendingAction", entityId: id, metadata: { tool: tool.name } });
     if (tool.name === "commit_schedule" && isRecord(args) && typeof args.proposalId === "string") {

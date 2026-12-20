@@ -39,6 +39,8 @@ process.env.JWT_ACCESS_SECRET = "test-secret-test-secret-test-secret-1234";
 process.env.AI_PROVIDER = "mock";
 process.env.ENFORCE_PLAN_LIMITS = "true";
 process.env.LOG_LEVEL = "silent";
+const testIntegrationTokenEncryptionKey = Buffer.alloc(32, 0x43).toString("base64url");
+process.env.INTEGRATION_TOKEN_ENCRYPTION_KEY = testIntegrationTokenEncryptionKey;
 for (const key of ["GAPGPT_API_KEY"]) {
   delete process.env[key];
 }
@@ -64,6 +66,7 @@ export default defineConfig({
       AI_PROVIDER: "mock",
       ENFORCE_PLAN_LIMITS: "true",
       LOG_LEVEL: "silent",
+      INTEGRATION_TOKEN_ENCRYPTION_KEY: testIntegrationTokenEncryptionKey,
     },
   },
 });

@@ -1,0 +1,72 @@
+{
+  "benchmark": "nexora-memory-quality-v1",
+  "version": 1,
+  "mode": "offline_provider_independent",
+  "coverage": {
+    "captureCases": 24,
+    "conflictCases": 10,
+    "recallCases": 10,
+    "locales": [
+      "fa",
+      "en"
+    ],
+    "topK": 3
+  },
+  "capture": {
+    "fa": {
+      "total": 12,
+      "passed": 12,
+      "storedWhenExpected": 6,
+      "falseCaptures": 0,
+      "categoryFailures": 0,
+      "failures": []
+    },
+    "en": {
+      "total": 12,
+      "passed": 12,
+      "storedWhenExpected": 6,
+      "falseCaptures": 0,
+      "categoryFailures": 0,
+      "failures": []
+    }
+  },
+  "contradictions": {
+    "total": 10,
+    "passed": 10,
+    "failures": []
+  },
+  "retrieval": {
+    "fa": {
+      "total": 5,
+      "hitAt3": 5,
+      "recallAt3": 1,
+      "mrrAt3": 1,
+      "forbiddenReturns": [],
+      "misses": []
+    },
+    "en": {
+      "total": 5,
+      "hitAt3": 5,
+      "recallAt3": 1,
+      "mrrAt3": 1,
+      "forbiddenReturns": [],
+      "misses": []
+    }
+  },
+  "knownGaps": [],
+  "safety": {
+    "passed": true,
+    "failures": []
+  },
+  "providerCalls": 0,
+  "databaseWrites": 0,
+  "notice": "Retrieval is bounded lexical ranking with bilingual, dictionary-backed semantic aliases. These deterministic cases are a regression baseline, not a substitute for embedding or user-session relevance evaluation.",
+  "baselineMetadata": {
+    "gitRevision": "74155678533707ee54ba74f599a16a14b998615d",
+    "datasetVersion": "ai-memory-quality-benchmark-v1",
+    "datasetFile": "apps/api/tests/fixtures/ai-memory-quality-benchmark.ts",
+    "datasetSha256": "ca29292358791c293f0d6387a285ce480b9cdd8d9989a5a60f056df7a8fa0ac5",
+    "worktreeDirty": true,
+    "note": "Captured before any hybrid retrieval implementation changes; existing unrelated uncommitted hotfixes were present."
+  }
+}

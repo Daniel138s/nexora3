@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { AppError } from "../../common/errors/app-error.js";
 import { AiConcurrencyGate } from "./concurrency-gate.js";
 import type { AiProvider, ConverseRequest } from "./provider.js";
 import { AiGateway } from "./gateway.js";
 import { AiProviderCircuitBreaker } from "./provider-resilience.js";
+
+vi.mock("./usage-ledger.js", () => ({
+  aiUsageLedger: { reserve: vi.fn(), recordSuccess: vi.fn(), recordFailure: vi.fn() },
+  recordUsageSafely: vi.fn(async (operation: () => Promise<unknown>) => operation()),
+}));
 
 function successProvider(name: string): AiProvider {
   return {
@@ -45,6 +51,44 @@ describe("AiGateway provider circuit integration", () => {
     expect(result.text).toBe("response from profile-provider");
     expect(resolveProviders).toHaveBeenCalledWith("fast", "chat");
     expect(ledger.reserve).toHaveBeenCalledWith("user-1", expect.any(String), expect.objectContaining({ routingProfile: "fast" }));
+  });
+
+  it("forwards cancellation signals to structured providers", async () => {
+    const controller = new AbortController();
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const provider: AiProvider = {
+      ...successProvider("structured-cancel-provider"),
+      async generateStructured(request) {
+        markStarted();
+        return new Promise((_resolve, reject) => {
+          request.signal?.addEventListener("abort", () => reject(new AppError("Cancelled", 499, { code: "AI_CANCELLED" })), { once: true });
+        });
+      },
+    };
+    const ledger = {
+      reserve: vi.fn(async (userId: string, requestId: string) => ({ userId, requestId, day: new Date("2026-12-06T00:00:00.000Z") })),
+      recordSuccess: vi.fn(async () => undefined),
+      recordFailure: vi.fn(async () => undefined),
+    };
+    const gateway = new AiGateway({
+      resolveProviders: () => [provider],
+      concurrencyGate: new AiConcurrencyGate(1, 0),
+      circuitBreaker: new AiProviderCircuitBreaker({ enabled: false }),
+      usageLedger: ledger,
+    });
+
+    const pending = gateway.generateStructured("user-1", "goal_plan", {
+      name: "goal_plan",
+      description: "Generate a reviewable goal plan",
+      system: "system",
+      prompt: "Plan deep learning.",
+      schema: z.object({ ok: z.boolean() }),
+      signal: controller.signal,
+    });
+    await started;
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ statusCode: 499, code: "AI_CANCELLED" });
   });
 
   it("resolves Agent Center requests against the independent agent model profile", async () => {

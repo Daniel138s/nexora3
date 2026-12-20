@@ -1,5 +1,6 @@
 import { AppError } from "../../common/errors/app-error.js";
 import { lockUserMutation } from "../../common/utils/lock-user.js";
+import { enqueueScheduleTrigger } from "../schedule/schedule-trigger.service.js";
 import { prisma } from "../../infrastructure/prisma.js";
 import { getElapsedSeconds } from "./focus-time.js";
 import { getWorkspaceAccess } from "../workspaces/workspace-access.js";
@@ -124,6 +125,7 @@ export async function updateFocusSession(userId: string, id: string, input: Upda
 
   if (input.action === "timer_elapsed") {
     return prisma.$transaction(async (tx) => {
+      await lockUserMutation(tx, userId);
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "FocusSession"
         WHERE "id" = ${id}::uuid AND "userId" = ${userId}::uuid AND "workspaceId" = ${workspaceId}::uuid
@@ -139,6 +141,16 @@ export async function updateFocusSession(userId: string, id: string, input: Upda
         where: { id },
         data: { status: "completed", elapsedSeconds, lastResumedAt: null, endedAt: now },
       });
+      if (current.mode === "focus") {
+        await enqueueScheduleTrigger(tx, {
+          userId,
+          workspaceId,
+          type: "focus_session_completed",
+          scopeStart: current.startedAt,
+          scopeEnd: now,
+          payload: { focusSessionId: current.id, taskId: current.taskId, elapsedSeconds },
+        });
+      }
       return tx.focusSession.findFirstOrThrow({
         where: { id, userId, workspaceId },
         include: { task: { select: { id: true, title: true, status: true } } },
@@ -151,6 +163,7 @@ export async function updateFocusSession(userId: string, id: string, input: Upda
   }
 
   return prisma.$transaction(async (tx) => {
+    await lockUserMutation(tx, userId);
     const locked = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "FocusSession"
       WHERE "id" = ${id}::uuid AND "userId" = ${userId}::uuid
@@ -166,15 +179,26 @@ export async function updateFocusSession(userId: string, id: string, input: Upda
     if (current.status !== "running" && current.status !== "paused") {
       throw AppError.conflict("This focus session has already ended");
     }
+    const elapsedSeconds = getElapsedSeconds(current, now);
     await tx.focusSession.update({
       where: { id },
       data: {
         status: input.action === "complete" ? "completed" : "abandoned",
-        elapsedSeconds: getElapsedSeconds(current, now),
+        elapsedSeconds,
         lastResumedAt: null,
         endedAt: now,
       },
     });
+    if (input.action === "complete" && current.mode === "focus") {
+      await enqueueScheduleTrigger(tx, {
+        userId,
+        workspaceId,
+        type: "focus_session_completed",
+        scopeStart: current.startedAt,
+        scopeEnd: now,
+        payload: { focusSessionId: current.id, taskId: current.taskId, elapsedSeconds },
+      });
+    }
     return tx.focusSession.findFirstOrThrow({
       where: { id, userId, workspaceId },
       include: { task: { select: { id: true, title: true, status: true } } },

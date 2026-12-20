@@ -5,12 +5,16 @@ import { getTool } from "../../src/modules/ai/ai.tools.js";
 import { buildPersonalSituation } from "../../src/modules/ai/situation-awareness.js";
 import { getPendingActionPreview, resolvePendingActionExpiry } from "../../src/modules/ai/action-preview.service.js";
 import { expireStaleSchedulePlanProposals } from "../../src/modules/my-work/scheduling.service.js";
+import { addDays, localDate } from "../../src/common/utils/time.js";
 import { processWorkspaceEventBatch } from "../../src/modules/workflows/workflow.worker.js";
+import { processScheduleReplanBatch } from "../../src/modules/schedule/schedule-replan.service.js";
 import { API, app, bearer, signUp, useCleanDatabase } from "../helpers.js";
 
 useCleanDatabase();
 
 const everyDay = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: "00:00", end: "23:59" }));
+const localIsoDate = (date: { year: number; month: number; day: number }) =>
+  `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
 
 async function setup() {
   const me = await signUp();
@@ -54,76 +58,37 @@ async function processTaskCreatedEvent(taskId: string) {
   return event.id;
 }
 
-describe("opt-in automatic scheduling for new tasks", () => {
-  it("schedules a new personal task only after the user enables the preference", async () => {
+describe("trust-level schedule automation", () => {
+  it("routes auto_schedule through the durable audited trigger pipeline", async () => {
     const user = await setup();
-    const defaultPreferences = await request(app).get(`${API}/users/me/preferences`).set(bearer(user.token));
-    expect(defaultPreferences.body.data.autoScheduleNewTasks).toBe(false);
-
-    await request(app).patch(`${API}/users/me/preferences`).set(bearer(user.token)).send({ autoScheduleNewTasks: true });
+    await request(app).patch(`${API}/users/me/preferences`).set(bearer(user.token)).send({ automationLevel: "auto_schedule" }).expect(200);
     const task = await createTask(user.token, "Automatically scheduled study", user.personalWorkspaceId);
-    const eventId = await processTaskCreatedEvent(task.id);
-
-    const blocks = await prisma.scheduleBlock.findMany({ where: { userId: user.user.id, taskId: task.id, status: "planned" } });
-    expect(blocks).toHaveLength(1);
-    expect(blocks[0]!.startsAt.getTime()).toBeGreaterThanOrEqual(Date.now() - 60_000);
-    expect(await prisma.workspaceNotification.count({ where: { recipientId: user.user.id, type: "auto_schedule", dedupeKey: `auto-schedule:${eventId}` } })).toBe(1);
-    expect(await prisma.behaviorEvent.count({ where: { userId: user.user.id, eventType: "proposal_auto_applied" } })).toBe(1);
-    expect(await prisma.behaviorEvent.count({ where: { userId: user.user.id, eventType: "proposal_accepted" } })).toBe(0);
-
-    // Simulate a worker replay after the schedule commit. Idempotency must keep
-    // both the calendar block and the notification unique.
-    await prisma.workspaceEvent.update({ where: { id: eventId }, data: { status: "pending", availableAt: new Date(0), lockedAt: null } });
-    await processWorkspaceEventBatch();
-    expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, taskId: task.id, status: "planned" } })).toBe(1);
-    expect(await prisma.workspaceNotification.count({ where: { recipientId: user.user.id, type: "auto_schedule", dedupeKey: `auto-schedule:${eventId}` } })).toBe(1);
-  });
-
-  it("leaves new tasks untouched when automatic scheduling is disabled", async () => {
-    const user = await setup();
-    const task = await createTask(user.token, "Manual planner task", user.personalWorkspaceId);
     await processTaskCreatedEvent(task.id);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, taskId: task.id } })).toBe(0);
-    expect(await prisma.workspaceNotification.count({ where: { recipientId: user.user.id, type: "auto_schedule" } })).toBe(0);
+    expect(await prisma.scheduleTrigger.count({ where: { userId: user.user.id, type: "task_created" } })).toBe(1);
+
+    const batchTime = new Date(Date.now() + 60_000);
+    await processScheduleReplanBatch(10, batchTime);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, taskId: task.id, status: "planned", createdByAI: true } })).toBe(1);
+    expect(await prisma.scheduleChangeSet.count({ where: { userId: user.user.id, actor: "ai_auto", automatic: true, status: "applied" } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { userId: user.user.id, action: "schedule.auto_applied" } })).toBe(1);
   });
 
-  it("uses the assigned team member's preference rather than the task creator's preference", async () => {
-    const owner = await setup();
-    const member = await signUp();
-    await prisma.user.update({ where: { id: member.user.id }, data: { emailVerifiedAt: new Date() } });
-    await request(app).patch(`${API}/users/me/preferences`).set(bearer(owner.token)).send({ autoScheduleNewTasks: true });
-    await request(app).patch(`${API}/users/me/preferences`).set(bearer(member.token)).send({ availability: everyDay, maxDailyWorkMinutes: 600 });
-
-    const invitation = await request(app)
-      .post(`${API}/workspaces/${owner.teamWorkspaceId}/invitations`)
-      .set(bearer(owner.token))
-      .send({ email: member.user.email, role: "member" });
-    expect(invitation.status).toBe(201);
-    await request(app).post(`${API}/workspaces/invitations/accept`).set(bearer(member.token)).send({ token: invitation.body.data.token }).expect(200);
-
-    const first = await createTask(owner.token, "Assigned while member auto scheduling is off", owner.teamWorkspaceId, member.user.id);
-    await processTaskCreatedEvent(first.id);
-    expect(await prisma.scheduleBlock.count({ where: { userId: member.user.id, taskId: first.id } })).toBe(0);
-    expect(await prisma.scheduleBlock.count({ where: { userId: owner.user.id, taskId: first.id } })).toBe(0);
-
-    await request(app).patch(`${API}/users/me/preferences`).set(bearer(member.token)).send({ autoScheduleNewTasks: true });
-    const second = await createTask(owner.token, "Assigned after member opts in", owner.teamWorkspaceId, member.user.id);
-    await processTaskCreatedEvent(second.id);
-    expect(await prisma.scheduleBlock.count({ where: { userId: member.user.id, taskId: second.id, status: "planned" } })).toBe(1);
-    expect(await prisma.scheduleBlock.count({ where: { userId: owner.user.id, taskId: second.id } })).toBe(0);
-    expect(await prisma.workspaceNotification.count({ where: { recipientId: member.user.id, type: "auto_schedule" } })).toBe(1);
-  });
-
-  it("notifies the user and leaves the task unscheduled when no availability exists", async () => {
+  it("suggest creates a proposal but does not write schedule blocks", async () => {
     const user = await setup();
-    await request(app).patch(`${API}/users/me/preferences`).set(bearer(user.token)).send({ autoScheduleNewTasks: true, availability: [] });
-    const task = await createTask(user.token, "Task without a free slot", user.personalWorkspaceId);
-    await processTaskCreatedEvent(task.id);
-
+    const task = await createTask(user.token, "Suggestion-only task", user.personalWorkspaceId);
+    await processScheduleReplanBatch(10, new Date(Date.now() + 60_000));
     expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, taskId: task.id } })).toBe(0);
-    const notification = await prisma.workspaceNotification.findFirstOrThrow({ where: { recipientId: user.user.id, type: "auto_schedule" } });
-    expect(notification.title).toContain("زمان خالی");
-    expect(notification.body).toContain("ثبت نشد");
+    expect(await prisma.scheduleChangeSet.count({ where: { userId: user.user.id, status: "proposed", automatic: false } })).toBe(1);
+  });
+
+  it("ignores the deprecated boolean preference and never auto-writes from a workspace workflow", async () => {
+    const user = await setup();
+    await request(app).patch(`${API}/users/me/preferences`).set(bearer(user.token)).send({ autoScheduleNewTasks: true }).expect(200);
+    const task = await createTask(user.token, "Legacy toggle must not write", user.personalWorkspaceId);
+    await processTaskCreatedEvent(task.id);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, taskId: task.id } })).toBe(0);
+    expect(await prisma.scheduleChangeSet.count({ where: { userId: user.user.id, automatic: true } })).toBe(0);
   });
 });
 
@@ -161,6 +126,34 @@ describe("unified My Work scheduling", () => {
     expect(duplicateCommit.status).toBe(201);
     expect(duplicateCommit.body.data.blocks).toHaveLength(commit.body.data.blocks.length);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id } })).toBe(created.length);
+  });
+
+  it("keeps an approved schedule proposal on or after the user's explicit start day", async () => {
+    const user = await setup();
+    const task = await createTask(user.token, "Learning plan task", user.personalWorkspaceId);
+    const timezone = (await prisma.user.findUniqueOrThrow({ where: { id: user.user.id }, select: { timezone: true } })).timezone;
+    const tomorrow = localIsoDate(addDays(localDate(new Date(), timezone), 1));
+
+    const proposalResponse = await request(app)
+      .post(`${API}/my-work/plans/propose`)
+      .set(bearer(user.token))
+      .send({ horizonDays: 3, taskIds: [task.id], startAfterDays: 1 });
+    expect(proposalResponse.status).toBe(200);
+    const proposal = proposalResponse.body.data;
+    const balanced = proposal.proposal.scenarios.find((scenario: { id: string }) => scenario.id === "balanced");
+    expect(balanced.proposal.blocks).toHaveLength(1);
+    expect(balanced.proposal.blocks.every((block: { startsAt: string }) =>
+      localIsoDate(localDate(new Date(block.startsAt), timezone)) >= tomorrow)).toBe(true);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, taskId: task.id } })).toBe(0);
+
+    const commit = await request(app)
+      .post(`${API}/my-work/plans/${proposal.id}/commit`)
+      .set(bearer(user.token))
+      .send({ scenarioId: "balanced" });
+    expect(commit.status).toBe(201);
+    const created = await prisma.scheduleBlock.findMany({ where: { userId: user.user.id, taskId: task.id } });
+    expect(created).toHaveLength(1);
+    expect(localIsoDate(localDate(created[0]!.startsAt, timezone)) >= tomorrow).toBe(true);
   });
 
   it("exposes task-level estimate evidence from the user's tracked completion history", async () => {
@@ -299,21 +292,25 @@ describe("unified My Work scheduling", () => {
     expect(response.status).toBe(200);
     const plan = response.body.data;
     expect(plan.proposal.rescheduling).toMatchObject({
-      tasksReviewed: 4,
-      tasksWithMissedBlocks: 3,
-      missedBlocks: 3,
+      tasksReviewed: 3,
+      tasksWithMissedBlocks: 2,
+      missedBlocks: 2,
       overdueTasks: 1,
       noAutomaticBlockCreation: true,
-      elapsedBlocksMarkedMissed: 1,
+      elapsedBlocksMarkedMissed: 0,
       noTaskDeletion: true,
       noAutomaticDelegation: true,
     });
     expect(plan.proposal.scenarios.every((scenario: { rescheduling?: { taskActions: Array<{ taskId: string }> } }) =>
-      [missedPersonal.id, missedTeam.id, overdueTask.id, stalePlannedTask.id].every((id) => scenario.rescheduling?.taskActions.some((action) => action.taskId === id)),
+      [missedPersonal.id, missedTeam.id, overdueTask.id].every((id) => scenario.rescheduling?.taskActions.some((action) => action.taskId === id)),
+    )).toBe(true);
+    expect(plan.proposal.scenarios.every((scenario: { rescheduling?: { taskActions: Array<{ taskId: string }> } }) =>
+      !scenario.rescheduling?.taskActions.some((action) => action.taskId === stalePlannedTask.id),
     )).toBe(true);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id } })).toBe(3);
-    expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, status: "missed" } })).toBe(3);
-    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "missed" } })).toBe(3);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, status: "missed" } })).toBe(2);
+    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "missed" } })).toBe(2);
+    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "planned" } })).toBe(1);
 
     const commit = await request(app)
       .post(`${API}/my-work/plans/${plan.id}/commit`)
@@ -322,8 +319,8 @@ describe("unified My Work scheduling", () => {
     expect(commit.status).toBe(201);
     expect(commit.body.data.blocks.length).toBeGreaterThan(0);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.user.id, status: "planned" } })).toBeGreaterThan(0);
-    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "missed" } })).toBe(3);
-    expect(await prisma.scheduleBlock.count({ where: { taskId: stalePlannedTask.id, status: "missed" } })).toBe(1);
+    expect(await prisma.scheduleBlock.count({ where: { id: { in: missedBlocks.map((block) => block.id) }, status: "missed" } })).toBe(2);
+    expect(await prisma.scheduleBlock.count({ where: { taskId: stalePlannedTask.id, status: "planned" } })).toBe(1);
   });
 
   it("exposes the adaptive rescheduler as an AI tool and preserves the approval flow", async () => {

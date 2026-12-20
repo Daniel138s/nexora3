@@ -51,6 +51,32 @@ type AgentRunUsageSummary = {
   unpricedCalls: number;
 };
 
+type ChatTurnUsageSummary = {
+  turns: number;
+  modelInvocations: number;
+  structuredInvocations: number;
+  conversationInvocations: number;
+  turnsWithExactInput: number;
+  turnsWithExactOutput: number;
+  exactInputAvg: number | null;
+  exactInputP50: number | null;
+  exactInputP95: number | null;
+  exactOutputAvg: number | null;
+  exactOutputP50: number | null;
+  exactOutputP95: number | null;
+  bestEffortInputAvg: number | null;
+  bestEffortInputP50: number | null;
+  bestEffortInputP95: number | null;
+  bestEffortOutputAvg: number | null;
+  bestEffortOutputP50: number | null;
+  bestEffortOutputP95: number | null;
+  structuredProviderInputTokens: string;
+  structuredProviderOutputTokens: string;
+  conversationProviderInputTokens: string;
+  conversationProviderOutputTokens: string;
+  averageCostMicrosUsd: number | null;
+};
+
 type UsageTotals = Omit<UsageGroup,
   | "feature" | "operation" | "routingProfile" | "provider" | "model" | "status" | "usageSource" | "pricingSource"
   | "errorCode" | "errorStatusCode" | "attemptNumber"
@@ -111,7 +137,7 @@ async function main(): Promise<void> {
     ),
   );
 
-  const [totalsRows, groups, agentRunRows] = await Promise.all([
+  const [totalsRows, groups, agentRunRows, chatTurnRows] = await Promise.all([
     prisma.$queryRaw<UsageTotals[]>`
       SELECT
         COUNT(*)::int AS "calls",
@@ -198,6 +224,56 @@ async function main(): Promise<void> {
       WHERE usage_event."createdAt" >= ${since}
         AND usage_event."agentRunId" IS NOT NULL
     `,
+    prisma.$queryRaw<ChatTurnUsageSummary[]>`
+      WITH per_turn AS (
+        SELECT
+          "conversationTurnId",
+          COUNT(*)::int AS "modelInvocations",
+          COUNT(*) FILTER (WHERE "operation" = 'structured')::int AS "structuredInvocations",
+          COUNT(*) FILTER (WHERE "operation" = 'conversation')::int AS "conversationInvocations",
+          CASE WHEN BOOL_AND("providerInputTokens" IS NOT NULL)
+            THEN SUM("providerInputTokens")::float8 ELSE NULL END AS "exactInputTokens",
+          CASE WHEN BOOL_AND("providerOutputTokens" IS NOT NULL)
+            THEN SUM("providerOutputTokens")::float8 ELSE NULL END AS "exactOutputTokens",
+          SUM(COALESCE("inputTokens", "estimatedInputTokens"))::float8 AS "bestEffortInputTokens",
+          SUM(COALESCE("outputTokens", "estimatedOutputTokens"))::float8 AS "bestEffortOutputTokens",
+          COALESCE(SUM("providerInputTokens") FILTER (WHERE "operation" = 'structured'), 0)::text AS "structuredProviderInputTokens",
+          COALESCE(SUM("providerOutputTokens") FILTER (WHERE "operation" = 'structured'), 0)::text AS "structuredProviderOutputTokens",
+          COALESCE(SUM("providerInputTokens") FILTER (WHERE "operation" = 'conversation'), 0)::text AS "conversationProviderInputTokens",
+          COALESCE(SUM("providerOutputTokens") FILTER (WHERE "operation" = 'conversation'), 0)::text AS "conversationProviderOutputTokens",
+          SUM("costMicrosUsd")::float8 AS "costMicrosUsd"
+        FROM "AiUsageEvent"
+        WHERE "createdAt" >= ${since}
+          AND "feature" = 'chat'
+          AND "conversationTurnId" IS NOT NULL
+        GROUP BY "conversationTurnId"
+      )
+      SELECT
+        COUNT(*)::int AS "turns",
+        COALESCE(SUM("modelInvocations"), 0)::int AS "modelInvocations",
+        COALESCE(SUM("structuredInvocations"), 0)::int AS "structuredInvocations",
+        COALESCE(SUM("conversationInvocations"), 0)::int AS "conversationInvocations",
+        COUNT(*) FILTER (WHERE "exactInputTokens" IS NOT NULL)::int AS "turnsWithExactInput",
+        COUNT(*) FILTER (WHERE "exactOutputTokens" IS NOT NULL)::int AS "turnsWithExactOutput",
+        AVG("exactInputTokens")::float8 AS "exactInputAvg",
+        PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY "exactInputTokens")::float8 AS "exactInputP50",
+        PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY "exactInputTokens")::float8 AS "exactInputP95",
+        AVG("exactOutputTokens")::float8 AS "exactOutputAvg",
+        PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY "exactOutputTokens")::float8 AS "exactOutputP50",
+        PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY "exactOutputTokens")::float8 AS "exactOutputP95",
+        AVG("bestEffortInputTokens")::float8 AS "bestEffortInputAvg",
+        PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY "bestEffortInputTokens")::float8 AS "bestEffortInputP50",
+        PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY "bestEffortInputTokens")::float8 AS "bestEffortInputP95",
+        AVG("bestEffortOutputTokens")::float8 AS "bestEffortOutputAvg",
+        PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY "bestEffortOutputTokens")::float8 AS "bestEffortOutputP50",
+        PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY "bestEffortOutputTokens")::float8 AS "bestEffortOutputP95",
+        COALESCE(SUM("structuredProviderInputTokens"::bigint), 0)::text AS "structuredProviderInputTokens",
+        COALESCE(SUM("structuredProviderOutputTokens"::bigint), 0)::text AS "structuredProviderOutputTokens",
+        COALESCE(SUM("conversationProviderInputTokens"::bigint), 0)::text AS "conversationProviderInputTokens",
+        COALESCE(SUM("conversationProviderOutputTokens"::bigint), 0)::text AS "conversationProviderOutputTokens",
+        AVG("costMicrosUsd")::float8 AS "averageCostMicrosUsd"
+      FROM per_turn
+    `,
   ]);
 
   const agentRunSummary = agentRunRows[0] ?? {
@@ -229,6 +305,32 @@ async function main(): Promise<void> {
     pricedCallsPct: agentRunSummary.correlatedCalls > 0
       ? Number((agentRunSummary.pricedCalls / agentRunSummary.correlatedCalls * 100).toFixed(2))
       : null,
+  };
+
+  const chatTurnUsage = chatTurnRows[0] ?? {
+    turns: 0,
+    modelInvocations: 0,
+    structuredInvocations: 0,
+    conversationInvocations: 0,
+    turnsWithExactInput: 0,
+    turnsWithExactOutput: 0,
+    exactInputAvg: null,
+    exactInputP50: null,
+    exactInputP95: null,
+    exactOutputAvg: null,
+    exactOutputP50: null,
+    exactOutputP95: null,
+    bestEffortInputAvg: null,
+    bestEffortInputP50: null,
+    bestEffortInputP95: null,
+    bestEffortOutputAvg: null,
+    bestEffortOutputP50: null,
+    bestEffortOutputP95: null,
+    structuredProviderInputTokens: "0",
+    structuredProviderOutputTokens: "0",
+    conversationProviderInputTokens: "0",
+    conversationProviderOutputTokens: "0",
+    averageCostMicrosUsd: null,
   };
 
   const totals = totalsRows[0] ?? {
@@ -314,6 +416,40 @@ async function main(): Promise<void> {
         ? Number((totals.pricedCalls / totals.calls * 100).toFixed(2))
         : null,
     },
+    chatTurns: {
+      ...chatTurnUsage,
+      inputExactCoveragePct: chatTurnUsage.turns > 0
+        ? Number((chatTurnUsage.turnsWithExactInput / chatTurnUsage.turns * 100).toFixed(2))
+        : null,
+      outputExactCoveragePct: chatTurnUsage.turns > 0
+        ? Number((chatTurnUsage.turnsWithExactOutput / chatTurnUsage.turns * 100).toFixed(2))
+        : null,
+      averageCostUsdPerTurn: chatTurnUsage.averageCostMicrosUsd === null
+        ? null
+        : (chatTurnUsage.averageCostMicrosUsd / 1_000_000).toFixed(6),
+      phases: {
+        structured: {
+          invocations: chatTurnUsage.structuredInvocations,
+          providerInputTokens: chatTurnUsage.structuredProviderInputTokens,
+          providerOutputTokens: chatTurnUsage.structuredProviderOutputTokens,
+          note: "Structured chat invocations include Conversation Understanding; verify other structured chat callers before treating this as NLU-only.",
+        },
+        conversation: {
+          invocations: chatTurnUsage.conversationInvocations,
+          providerInputTokens: chatTurnUsage.conversationProviderInputTokens,
+          providerOutputTokens: chatTurnUsage.conversationProviderOutputTokens,
+          note: "Conversation invocations include assistant replies, tool-calling rounds, and any repair round.",
+        },
+      },
+      exactProviderTokenDistribution: {
+        input: { average: chatTurnUsage.exactInputAvg, p50: chatTurnUsage.exactInputP50, p95: chatTurnUsage.exactInputP95 },
+        output: { average: chatTurnUsage.exactOutputAvg, p50: chatTurnUsage.exactOutputP50, p95: chatTurnUsage.exactOutputP95 },
+      },
+      bestEffortTokenDistribution: {
+        input: { average: chatTurnUsage.bestEffortInputAvg, p50: chatTurnUsage.bestEffortInputP50, p95: chatTurnUsage.bestEffortInputP95 },
+        output: { average: chatTurnUsage.bestEffortOutputAvg, p50: chatTurnUsage.bestEffortOutputP50, p95: chatTurnUsage.bestEffortOutputP95 },
+      },
+    },
     agentRuns: agentRunCost,
     groups: groups.map((group) => ({
       ...group,
@@ -323,6 +459,9 @@ async function main(): Promise<void> {
       "This report reads existing AiUsageEvent rows only; it does not call an AI provider or change user data.",
       "One event now represents one actual GapGPT invocation. gatewayRequestId groups attempts belonging to one Gateway invocation.",
       "conversationTurnId groups structured understanding, conversational answers and tool-repair model calls caused by the same chat turn; older rows remain uncorrelated.",
+      "chatTurns exact input/output percentiles include only turns whose every recorded invocation has the corresponding provider counter; bestEffortTokenDistribution also includes fallback estimates.",
+      "chatTurns.phases separates structured from conversation operations, not exact semantic subphases. Structured chat invocations are a proxy for understanding until callers are audited; conversation invocations can include tool rounds and repair rounds.",
+      "Provider counters give exact totals per invocation/turn, not exact token attribution to system prompt, history, schemas, prefetch or tool results. PromptAttribution logs remain character-based estimates.",
       "providerInputTokens/providerOutputTokens contain provider-reported counters. estimatedInputTokens/estimatedOutputTokens contain estimates only for missing counters.",
       "Best-effort token totals combine provider counters with estimates. The character-based fallback is not a tokenizer and may be inaccurate for Persian text, JSON and tool schemas.",
       "Failed provider attempts are individually recorded. If a provider consumed tokens but returned no usage metadata, its input cost is an estimate and actual billing may be higher.",

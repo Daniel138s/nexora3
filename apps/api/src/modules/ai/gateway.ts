@@ -200,7 +200,7 @@ export class AiGateway {
         toolCalls: 0,
         ...(result.usage ? { usage: result.usage } : {}),
       };
-    }, undefined, usageContext, "balanced");
+    }, normalized.signal, usageContext, "balanced");
   }
 
   private async execute<T>(

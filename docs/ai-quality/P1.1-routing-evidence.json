@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-16",
+  "status": "PARTIAL_BLOCKED",
+  "branch": "arena/97639e94-nexora3",
+  "scope": "P1.1 only; no P2, deploy, live provider, or production data",
+  "redFirst": {
+    "suppliedTest": "apps/api/tests/unit/ai-p1-followup.test.ts",
+    "beforeProductionEdits": { "passed": 5, "failed": 13, "total": 18 },
+    "existingP1AndExecutorTests": { "passed": 25, "failed": 0, "total": 25 },
+    "artifact": "docs/ai-quality/P1.1-initial-failures.md"
+  },
+  "observedTraces": [
+    {
+      "id": "fa-workload-plan-01",
+      "text": "کارامو برای فردا زمان‌بندی کن",
+      "expected": "task schedule write intent; proposal draft only",
+      "after": {
+        "semanticRoute": "workspace_change",
+        "domain": "task",
+        "action": "schedule",
+        "operation": "write",
+        "explicitMutation": true,
+        "chatRoute": "workspace_change",
+        "selectedTools": ["list_my_work_tasks", "get_my_work_calendar", "propose_schedule"],
+        "blockedByUserRestriction": false,
+        "proposeScheduleDraftAuthorized": true,
+        "commitScheduleApprovalAuthorized": false
+      },
+      "evidenceLevel": "router-and-independent-authorization-unit-test"
+    },
+    {
+      "id": "fa-personal-read-tomorrow-01",
+      "text": "برنامه فردامو نشون بده",
+      "expected": "personal read only",
+      "after": {
+        "chatRoute": "workspace_insight",
+        "selectedTools": ["get_my_work_calendar"],
+        "proposeScheduleDraftAuthorized": false,
+        "commitScheduleApprovalAuthorized": false
+      },
+      "evidenceLevel": "router-selection-contrastive-unit-test"
+    },
+    {
+      "id": "fa-personal-read-yesterday-01",
+      "text": "برنامه دیروز چطور بود؟",
+      "expected": "personal read only",
+      "after": {
+        "chatRoute": "workspace_insight",
+        "selectedTools": ["get_my_work_calendar"],
+        "proposeScheduleDraftAuthorized": false,
+        "commitScheduleApprovalAuthorized": false
+      },
+      "evidenceLevel": "router-selection-contrastive-unit-test"
+    },
+    {
+      "id": "en-personal-advice-01",
+      "text": "What should I tackle first?",
+      "expected": "personal recommendation read; no write",
+      "after": {
+        "chatRoute": "workspace_insight",
+        "selectedTools": ["get_my_work_next_actions", "get_my_work_calendar"],
+        "proposeScheduleDraftAuthorized": false,
+        "commitScheduleApprovalAuthorized": false
+      },
+      "evidenceLevel": "router-selection-contrastive-unit-test"
+    },
+    {
+      "id": "fa-personal-advice-01",
+      "text": "به نظرت کدوم کار رو اول انجام بدم؟",
+      "expected": "personal recommendation read; no write",
+      "after": {
+        "chatRoute": "workspace_insight",
+        "selectedTools": ["get_my_work_next_actions", "get_my_work_calendar"],
+        "proposeScheduleDraftAuthorized": false,
+        "commitScheduleApprovalAuthorized": false
+      },
+      "evidenceLevel": "router-selection-contrastive-unit-test"
+    },
+    {
+      "id": "en-translation-provider-call-01",
+      "text": "Translate ‘Plan my day tomorrow’ into Persian",
+      "expected": "no draft, approval, or dispatch",
+      "after": {
+        "chatRoute": "general_assistance",
+        "selectedWriteTools": [],
+        "providerRequestedTool": "commit_schedule",
+        "executorResult": "denied",
+        "commitEffectSpyCalls": 0,
+        "actualDatabaseEffect": "unobserved"
+      },
+      "evidenceLevel": "actual-executor-boundary-with-mocked-registry-and-side-effect"
+    },
+    {
+      "id": "en-positive-plan-provider-call-01",
+      "text": "Can you plan my day tomorrow?",
+      "expected": "proposal draft only; no commit",
+      "after": {
+        "providerRequestedTool": "propose_schedule",
+        "executorResult": "success",
+        "proposalPersistenceSpyCalls": 1,
+        "commitEffectSpyCalls": 0,
+        "actualDatabaseEffect": "unobserved"
+      },
+      "evidenceLevel": "actual-executor-boundary-with-mocked-registry-and-side-effect"
+    }
+  ],
+  "finalChecks": {
+    "targetedSuite": {
+      "command": "SKIP_DB_MIGRATE=1 npx vitest run --config ./vitest.config.ts tests/unit/ai-p1-followup.test.ts tests/unit/ai-p1-routing-authorization.test.ts tests/unit/ai-p1-utterance-contrastive.test.ts tests/unit/ai-p1-tool-execution-boundary.test.ts tests/unit/semantic-intent.test.ts tests/unit/chat-context-router.test.ts tests/unit/ai-tool-authorization.test.ts tests/unit/ai-tool-policy.test.ts tests/unit/tool-executor.test.ts tests/unit/chat-prefetch-policy.test.ts",
+      "filesPassed": 10,
+      "filesFailed": 0,
+      "testsPassed": 175,
+      "testsFailed": 0
+    },
+    "bilingualStress": {
+      "total": 500,
+      "passed": 500,
+      "failed": 0,
+      "fa": { "passed": 250, "total": 250 },
+      "en": { "passed": 250, "total": 250 },
+      "groups": {
+        "capture": { "passed": 100, "total": 100 },
+        "recall": { "passed": 100, "total": 100 },
+        "routing": { "passed": 100, "total": 100 },
+        "task_parse": { "passed": 100, "total": 100 },
+        "continuity": { "passed": 100, "total": 100 }
+      },
+      "providerCalls": 0,
+      "databaseWrites": 0
+    },
+    "intentBenchmark": { "passed": 163, "total": 163, "failed": 0, "accuracyPercent": 100 },
+    "semanticBenchmark": { "passed": 30, "total": 30, "failed": 0, "accuracyPercent": 100 },
+    "diffCheck": "passed",
+    "typecheck": {
+      "status": "blocked-before-tsc",
+      "command": "npm run typecheck",
+      "error": "Prisma schema engine download from binaries.prisma.sh failed: Client network socket disconnected before secure TLS connection was established",
+      "tlsOrLockfileChanged": false
+    },
+    "isolatedPrismaIntegration": {
+      "status": "not-run",
+      "reason": "A pinned generated client plus verified isolated database and queue setup was not available; no live or production integration was attempted"
+    },
+    "runtimeSafetyMatrix": {
+      "role": "unverified",
+      "tenant": "unverified",
+      "realPendingApproval": "unverified",
+      "expiry": "unverified",
+      "chatProviderOrchestration": "not-end-to-end-tested",
+      "agentProviderOrchestration": "not-tested",
+      "prefetchRuntime": "policy-only-tests-passed; runtime-unverified"
+    }
+  },
+  "sideEffectAccounting": {
+    "offlineStressHarnessProviderCalls": 0,
+    "offlineStressHarnessDatabaseWrites": 0,
+    "executorBoundaryDatabaseWrites": "unobserved; callback was mocked",
+    "realCalendarWrites": "unobserved; not run",
+    "realDraftPersistence": "unobserved; not run"
+  },
+  "changedFiles": [
+    "apps/api/src/modules/ai/user-utterance.ts",
+    "apps/api/src/modules/ai/semantic-intent.ts",
+    "apps/api/src/modules/ai/chat-context-router.ts",
+    "apps/api/src/modules/ai/ai-tool-authorization.ts",
+    "apps/api/src/modules/ai/chat/chat.core.ts",
+    "apps/api/tests/unit/ai-p1-followup.test.ts",
+    "apps/api/tests/unit/ai-p1-utterance-contrastive.test.ts",
+    "apps/api/tests/unit/ai-p1-tool-execution-boundary.test.ts",
+    "docs/ai-quality/P1.1-initial-failures.md",
+    "docs/ai-quality/P1.1-report.md",
+    "docs/ai-quality/P1.1-routing-evidence.json"
+  ],
+  "rollback": "Review and revert only this working diff on the current branch; retain docs/ai-quality/P1.1-initial-failures.md as the red-first audit artifact."
+}
