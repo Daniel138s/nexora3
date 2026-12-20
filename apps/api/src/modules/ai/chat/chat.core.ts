@@ -117,6 +117,17 @@ function buildDialogueScopedContextText(messages: ChatMessage[], state: Dialogue
     }
   }
 
+  // When the stored request *is* the current turn, it did not open this step: the
+  // user is following up on an earlier message («از تقویم حذفش کن…» refers to the
+  // block named a turn before). Keep those antecedent turns so the entity stays
+  // resolvable instead of collapsing the context to the follow-up alone.
+  if (originalIndex >= 0 && originalIndex >= messages.length - 1) {
+    const antecedents = messages.slice(0, originalIndex)
+      .filter((message) => message.role === "user")
+      .slice(-2)
+      .map((message) => message.content);
+    if (antecedents.length > 0) return [...antecedents, messages[originalIndex]!.content].join("\n");
+  }
   const scopedUsers = originalIndex >= 0
     ? messages.slice(originalIndex).filter((message) => message.role === "user")
     : [
@@ -2584,7 +2595,11 @@ async function completeChat(
   // Calendar move/delete commands are resolved against verified server data,
   // not guessed IDs from the model. The resulting write still requires approval.
   const calendarMutation = detectCalendarMutationKind(contextText);
-  if (calendarMutation && selectedNames.includes(calendarMutation === "move" ? "update_calendar_block" : "delete_calendar_block")) {
+  // The deterministic mutation path verifies the target block itself and still
+  // requires explicit approval. `selectedNames` is only the provider's tool
+  // schema list, so a provider-facing selection must not decide whether the
+  // server resolves a command it already understands.
+  if (calendarMutation) {
     const result = await prepareDeterministicCalendarMutation({
       userId,
       workspaceId: workspaceId ?? (await getWorkspaceAccess(userId)).id,
