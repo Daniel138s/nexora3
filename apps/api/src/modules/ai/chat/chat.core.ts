@@ -1489,9 +1489,24 @@ async function completeChat(
       || isAffirmativeReply(latestTurnText));
   const flexibleCalendarRequest = isFlexibleCalendarPlacementRequest(routingContextText) || calendarTimeAnswer;
   const latestUtterance = analyzeUserUtterance(latestTurnText);
-  const standaloneCalendarRequest = ((hasExplicitCalendarCommitDirective(latestTurnText)
-    && classifySemanticIntent(latestTurnText).operation === "write")
-    || (flexibleCalendarRequest && latestUtterance.mode === "command"))
+  // An explicit calendar commit keeps its mutating force when the user merely
+  // answers the server's own time/day-part question: the directive lives in the
+  // earlier turn of the same request, so a terse «صبح» must not demote the
+  // conversation back to general assistance and hide commit_schedule. The same
+  // holds when the deterministic frame reports a mixed read+write operation —
+  // «جلسه دارم بذارش تو برنامم» both states a fact and commits a block; only
+  // the write direction matters for tool selection, and approval still gates
+  // the actual write.
+  const commitOperations = ["write", "mixed"] as const;
+  const isCommitOperation = (operation: string): boolean => (commitOperations as readonly string[]).includes(operation);
+  const commitDirectiveOnLatestTurn = isCommitOperation(classifySemanticIntent(latestTurnText).operation)
+    && hasExplicitCalendarCommitDirective(latestTurnText);
+  const commitDirectiveInClarificationChain = calendarTimeAnswer
+    && isCommitOperation(classifySemanticIntent(routingContextText).operation)
+    && hasExplicitCalendarCommitDirective(routingContextText);
+  const standaloneCalendarRequest = (commitDirectiveOnLatestTurn
+    || commitDirectiveInClarificationChain
+    || (flexibleCalendarRequest && (latestUtterance.mode === "command" || calendarTimeAnswer)))
     && !isTaskCreationCommand(latestTurnText)
     && !goalExecutionRequest
     && activeGoalForTurn?.planStatus !== "draft";
