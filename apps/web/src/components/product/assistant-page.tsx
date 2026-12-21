@@ -33,7 +33,6 @@ import {
 } from "lucide-react";
 import {
   useApproveAction,
-  useChat,
   useConversationMessages,
   useConversations,
   useCreateConversation,
@@ -42,8 +41,17 @@ import {
   useRejectAction,
   useRenameConversation,
 } from "@/features/ai/queries";
+import {
+  clearChatRun,
+  getChatRunState,
+  resetChatRuns,
+  startChatRun,
+  stopChatRun,
+  subscribeChatRun,
+  type ChatRunState,
+} from "@/features/assistant/chat-run-manager";
 import { api } from "@/lib/api/client";
-import type { PendingAction, Project, StoredChatMessage } from "@/lib/api/types";
+import type { PendingAction, Project, StoredChatMessage, ChatReply } from "@/lib/api/types";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useWorkspace } from "@/components/workspace/workspace-provider";
@@ -202,7 +210,6 @@ export function AssistantProductPage() {
   const createConversation = useCreateConversation();
   const deleteConversation = useDeleteConversation();
   const renameConversation = useRenameConversation();
-  const chat = useChat();
   const pendingActions = usePendingActions();
   const approveAction = useApproveAction();
   const rejectAction = useRejectAction();
@@ -211,7 +218,6 @@ export function AssistantProductPage() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [startFresh, setStartFresh] = useState(false);
   const [message, setMessage] = useState("");
-  const [streamedAnswer, setStreamedAnswer] = useState("");
   const [pendingQuestion, setPendingQuestion] = useState("");
   const [chatFeedback, setChatFeedback] = useState<{ kind: "info" | "error"; message: string; retryable?: boolean } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -228,9 +234,31 @@ export function AssistantProductPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const historyWrapRef = useRef<HTMLDivElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
   const previousWorkspaceIdRef = useRef<string | null>(null);
   const messages = useConversationMessages(conversationId);
+
+  // The run lives outside React: navigation must not cancel it and a remount must
+  // show the text that has already streamed in.
+  const identity = `${user?.id ?? "anon"}:${activeWorkspace?.id ?? "none"}`;
+  const runKey = `${identity}:${startFresh || !conversationId ? "pending" : conversationId}`;
+  const [runState, setRunState] = useState<ChatRunState>(() => getChatRunState(runKey));
+  const streamedAnswer = runState.answer;
+  const chatFeedbackShown = chatFeedback ?? runState.feedback;
+  useEffect(() => subscribeChatRun(runKey, setRunState), [runKey]);
+  useEffect(() => {
+    if (runState.conversationId && runState.conversationId !== conversationId) {
+      setConversationId(runState.conversationId);
+      setStartFresh(false);
+    }
+    if (runState.phase === "settled" || runState.phase === "stopped" || runState.phase === "failed") {
+      setPendingQuestion("");
+      if (runState.phase === "failed" && runState.feedback) {
+        setMessage(runState.prompt);
+      }
+      clearChatRun(runKey);
+    }
+  }, [runState, conversationId, runKey]);
+  useEffect(() => { resetChatRuns(); }, [user?.id]);
 
   const tasksContext = useQuery({
     queryKey: ["tasks", "assistant-context", activeWorkspace?.id],
@@ -278,11 +306,10 @@ export function AssistantProductPage() {
     const workspaceId = activeWorkspace?.id;
     if (!workspaceId) return;
     if (previousWorkspaceIdRef.current && previousWorkspaceIdRef.current !== workspaceId) {
-      abortControllerRef.current?.abort();
+      resetChatRuns();
       setConversationId(null);
       setStartFresh(false);
       setPendingQuestion("");
-      setStreamedAnswer("");
       setMessage("");
       setChatFeedback(null);
       setActionFeedback(null);
@@ -300,8 +327,8 @@ export function AssistantProductPage() {
   }, [activeWorkspace?.id]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: chat.isPending ? "smooth" : "auto", block: "end" });
-  }, [messages.data, streamedAnswer, pendingQuestion, chat.isPending, chatFeedback]);
+    messagesEndRef.current?.scrollIntoView({ behavior: runState.active ? "smooth" : "auto", block: "end" });
+  }, [messages.data, streamedAnswer, pendingQuestion, runState.active, chatFeedback]);
 
   useEffect(() => {
     const composer = composerRef.current;
@@ -332,7 +359,8 @@ export function AssistantProductPage() {
     };
   }, [historyOpen]);
 
-  useEffect(() => () => abortControllerRef.current?.abort(), []);
+  // Leaving the page only unsubscribes: the run keeps its own lifetime.
+  useEffect(() => () => { /* unsubscribe is handled by the subscription effect */ }, []);
 
   const selectedConversation = conversations.data?.find((item) => item.id === conversationId);
   const latestStoredMessage = messages.data?.at(-1);
@@ -401,100 +429,57 @@ export function AssistantProductPage() {
   async function submit(event?: FormEvent) {
     event?.preventDefault();
     const value = message.trim();
-    if (!value || chat.isPending || createConversation.isPending) return;
+    if (!value || runState.active || createConversation.isPending) return;
 
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    let id = conversationId;
     setMessage("");
     setChatFeedback(null);
-    setStreamedAnswer("");
     setPendingQuestion(value);
-    try {
-      if (!id) {
-        const created = await createConversation.mutateAsync(value.slice(0, 70));
-        id = created.id;
-        setConversationId(id);
-        setStartFresh(false);
-      }
-      if (controller.signal.aborted) throw new DOMException("The request was cancelled.", "AbortError");
-      await chat.mutateAsync({
-        conversationId: id,
-        message: value,
-        signal: controller.signal,
-        onDelta: (delta) => setStreamedAnswer((current) => current + delta),
-      });
-      setPendingQuestion("");
-      setStreamedAnswer("");
-    } catch (error) {
-      setPendingQuestion("");
-      setStreamedAnswer("");
-      const saved = Boolean(id && await checkSavedReply(id, value));
-      if (saved) {
-        setMessage("");
-        setChatFeedback({ kind: "info", message: t("پاسخ در گفتگو ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The reply was saved to this conversation; history has been refreshed.") });
-      } else {
-        setMessage(value);
-        if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-          setChatFeedback({ kind: "info", retryable: true, message: t("پاسخ متوقف شد. برای ادامه، دوباره ارسال کن.", "Response stopped. Send again to continue this turn.") });
-        } else {
-          setChatFeedback({ kind: "error", retryable: true, message: error instanceof Error ? error.message : t("پاسخ دستیار دریافت نشد.", "The assistant could not complete the reply.") });
-        }
-      }
-    } finally {
-      if (abortControllerRef.current === controller) abortControllerRef.current = null;
-    }
+    startChatRun({
+      key: runKey,
+      prompt: value,
+      conversationId: conversationId ?? null,
+      createConversation: () => api.post<{ id: string }>("/ai/conversations", { title: value.slice(0, 70) }),
+      send: async ({ conversationId: activeId, signal, onDelta }) => {
+        await api.stream<ChatReply>("/ai/chat/stream", { conversationId: activeId, message: value }, onDelta, signal);
+      },
+      onSettled: () => {
+        void queryClient.invalidateQueries({ queryKey: ["ai", "conversations"] });
+        void queryClient.invalidateQueries({ queryKey: ["ai", "actions"] });
+        if (conversationId) void queryClient.invalidateQueries({ queryKey: ["ai", "conversation-messages", conversationId] });
+      },
+    });
   }
 
   function stopResponse() {
-    abortControllerRef.current?.abort();
+    stopChatRun(runKey);
   }
 
   async function regenerateLastResponse() {
     if (!conversationId || !canRegenerateLastReply || !latestStoredMessage || !previousStoredMessage || busy) return;
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    setRegeneratingMessageId(latestStoredMessage.id);
-    setStreamedAnswer("");
-    setChatFeedback(null);
     const prompt = previousStoredMessage.content;
-    try {
-      await chat.mutateAsync({
-        conversationId,
-        regenerate: true,
-        message: prompt,
-        signal: controller.signal,
-        onDelta: (delta) => setStreamedAnswer((current) => current + delta),
-      });
-      setStreamedAnswer("");
-      setRegeneratingMessageId(null);
-    } catch (error) {
-      setStreamedAnswer("");
-      setRegeneratingMessageId(null);
-      const saved = await checkSavedReply(conversationId, prompt);
-      if (saved) {
-        setMessage("");
-        setChatFeedback({ kind: "info", message: t("پاسخ جدید ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The regenerated reply was saved; history has been refreshed.") });
-      } else {
-        setMessage(prompt);
-        if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-          setChatFeedback({ kind: "info", retryable: true, message: t("تولید دوباره متوقف شد. برای ادامه، دوباره ارسال کن.", "Regeneration stopped. Send again to continue this turn.") });
-        } else {
-          setChatFeedback({ kind: "error", retryable: true, message: error instanceof Error ? error.message : t("تولید دوباره پاسخ انجام نشد.", "Could not regenerate this response.") });
-        }
-      }
-    } finally {
-      if (abortControllerRef.current === controller) abortControllerRef.current = null;
-    }
+    setRegeneratingMessageId(latestStoredMessage.id);
+    setChatFeedback(null);
+    startChatRun({
+      key: runKey,
+      prompt,
+      conversationId,
+      send: async ({ conversationId: activeId, signal, onDelta }) => {
+        await api.stream<ChatReply>("/ai/chat/stream", { conversationId: activeId, regenerate: true, message: prompt }, onDelta, signal);
+      },
+      onSettled: () => {
+        setRegeneratingMessageId(null);
+        void queryClient.invalidateQueries({ queryKey: ["ai", "conversations"] });
+        void queryClient.invalidateQueries({ queryKey: ["ai", "conversation-messages", conversationId] });
+      },
+    });
   }
 
   function newChat() {
-    if (chat.isPending || createConversation.isPending) return;
+    if (runState.active || createConversation.isPending) return;
     setConversationId(null);
     setStartFresh(true);
     setMessage("");
     setPendingQuestion("");
-    setStreamedAnswer("");
     setChatFeedback(null);
     setActionFeedback(null);
     setReviewActionId(null);
@@ -505,11 +490,10 @@ export function AssistantProductPage() {
   }
 
   function chooseConversation(id: string) {
-    if (chat.isPending || createConversation.isPending) return;
+    if (runState.active || createConversation.isPending) return;
     setConversationId(id);
     setStartFresh(false);
     setPendingQuestion("");
-    setStreamedAnswer("");
     setChatFeedback(null);
     setActionFeedback(null);
     setReviewActionId(null);
@@ -564,8 +548,7 @@ export function AssistantProductPage() {
         setConversationId(null);
         setStartFresh(true);
         setPendingQuestion("");
-        setStreamedAnswer("");
-        setMessage("");
+          setMessage("");
       }
       setDeleteConversationId(null);
       setDialogError(null);
@@ -603,7 +586,7 @@ export function AssistantProductPage() {
     }
   }
 
-  const busy = chat.isPending || createConversation.isPending;
+  const busy = runState.active || createConversation.isPending;
 
   return (
     <div className="product-page assistant-page assistant-page-v14 assistant-page-v15">
@@ -675,9 +658,9 @@ export function AssistantProductPage() {
 
             {pendingQuestion && <div className="assistant-message-row assistant-message-row-v13 assistant-message-row-v14 is-user"><div className="assistant-message-stack assistant-message-stack-v14"><div className="assistant-message-meta assistant-message-meta-v14"><strong>{user?.name ?? t("شما", "You")}</strong><time>{t("اکنون", "Just now")}</time></div><div className="assistant-message-bubble assistant-message-bubble-v13 assistant-message-bubble-v14"><p dir="auto">{pendingQuestion}</p></div></div><Avatar name={user?.name} email={user?.email} className="assistant-user-avatar" /></div>}
 
-            {(streamedAnswer || chat.isPending) && <div className="assistant-message-row assistant-message-row-v13 assistant-message-row-v14 is-assistant"><Avatar name="NEXORA" className="assistant-bot-avatar" /><div className="assistant-message-stack assistant-message-stack-v14"><div className="assistant-message-meta assistant-message-meta-v14"><strong>NEXORA</strong><time>{t("اکنون", "Just now")}</time></div><div className="assistant-message-bubble assistant-message-bubble-v13 assistant-message-bubble-v14">{streamedAnswer ? <AssistantMessage content={streamedAnswer} /> : <div className="assistant-thinking-v13"><span className="assistant-loading-dots"><i /><i /><i /></span>{t("در حال بررسی زمینه و آماده‌سازی پاسخ…", "Thinking through your workspace context…")}</div>}<span className="assistant-stream-cursor" /></div></div></div>}
+            {(streamedAnswer || runState.active) && <div className="assistant-message-row assistant-message-row-v13 assistant-message-row-v14 is-assistant"><Avatar name="NEXORA" className="assistant-bot-avatar" /><div className="assistant-message-stack assistant-message-stack-v14"><div className="assistant-message-meta assistant-message-meta-v14"><strong>NEXORA</strong><time>{t("اکنون", "Just now")}</time></div><div className="assistant-message-bubble assistant-message-bubble-v13 assistant-message-bubble-v14">{streamedAnswer ? <AssistantMessage content={streamedAnswer} /> : <div className="assistant-thinking-v13"><span className="assistant-loading-dots"><i /><i /><i /></span>{t("در حال بررسی زمینه و آماده‌سازی پاسخ…", "Thinking through your workspace context…")}</div>}<span className="assistant-stream-cursor" /></div></div></div>}
 
-            {chatFeedback && <div role={chatFeedback.kind === "error" ? "alert" : "status"} className={`assistant-chat-feedback assistant-chat-feedback-${chatFeedback.kind}`}><span>{chatFeedback.kind === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}</span><p>{chatFeedback.message}</p>{chatFeedback.retryable && !busy && message.trim() && <button type="button" onClick={() => void submit()}>{t("تلاش دوباره", "Try again")}<ArrowRight size={13} /></button>}<button type="button" aria-label={t("بستن پیام", "Dismiss message")} onClick={() => setChatFeedback(null)}><X size={14} /></button></div>}
+            {chatFeedbackShown && <div role={chatFeedbackShown.kind === "error" ? "alert" : "status"} className={`assistant-chat-feedback assistant-chat-feedback-${chatFeedbackShown.kind}`}><span>{chatFeedbackShown.kind === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}</span><p>{chatFeedbackShown.message}</p>{chatFeedbackShown.retryable && !busy && message.trim() && <button type="button" onClick={() => void submit()}>{t("تلاش دوباره", "Try again")}<ArrowRight size={13} /></button>}<button type="button" aria-label={t("بستن پیام", "Dismiss message")} onClick={() => setChatFeedback(null)}><X size={14} /></button></div>}
 
             {actionFeedback && <div className={`assistant-action-feedback assistant-action-feedback-${actionFeedback.kind}`} role={actionFeedback.kind === "error" ? "alert" : "status"}>{actionFeedback.message}</div>}
             {(pendingActions.data ?? []).length > 0 && <section className="assistant-action-center assistant-action-center-v14">
@@ -700,7 +683,7 @@ export function AssistantProductPage() {
             <div className="assistant-prompt-chips assistant-prompt-chips-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={busy} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span>{suggestion.label}</button>)}</div>
             <form className="assistant-product-composer assistant-product-composer-v13 assistant-product-composer-v14" onSubmit={(event) => void submit(event)}>
               <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={busy} />
-              {chat.isPending ? <button type="button" className="assistant-stop-button" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")}><Square size={14} fill="currentColor" /></button> : <button type="submit" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")}>{createConversation.isPending ? <LoaderCircle size={17} className="assistant-spin" /> : <Send size={17} />}</button>}
+              {runState.active ? <button type="button" className="assistant-stop-button" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")}><Square size={14} fill="currentColor" /></button> : <button type="submit" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")}>{createConversation.isPending ? <LoaderCircle size={17} className="assistant-spin" /> : <Send size={17} />}</button>}
             </form>
             <div className="assistant-composer-caption assistant-composer-caption-v14"><span>{t("Enter برای ارسال · Shift + Enter برای خط جدید", "Enter to send · Shift + Enter for a new line")}</span><span><Sparkles size={13} />{t("تغییرات فقط با تأیید تو اجرا می‌شوند", "Actions require your approval")}</span></div>
           </div>

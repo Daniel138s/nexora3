@@ -99,23 +99,32 @@ const RELATIVE_DAY_PATTERN = new RegExp(
 const DATE_PATTERN = /(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})/gu;
 const UNSUPPORTED_CALENDAR_PATTERN = /(?:1[34]\d{2}[/\-.]\d{1,2}[/\-.]\d{1,2}|\d{1,2}[/\-.]\d{1,2}[/\-.]1[34]\d{2})/gu;
 
+/**
+ * Numeric tokens are read as a whole: 1001 is not 001, and -2 or 1.5 are unusable
+ * values rather than 2 or 5. Sources are taken from regex literals so the
+ * backslashes survive composition.
+ */
+const NUMBER_SOURCE = /(-?\d+(?:[.,]\d+)?)/.source;
+const numberStartsMidToken = /[\p{L}\p{N}.,\-]/u;
+
 /** «20 روز دیگه», «in 20 days», «20 days from now» — an explicit day offset. */
 const OFFSET_DAYS_PATTERNS: RegExp[] = [
-  /(\d{1,3})\s*روز(?:ی)?\s*(?:دیگه|دیگر|بعد|بعدتر)/gu,
-  /(?:^|[^\p{L}\p{N}])(?:in|after|within)\s+(\d{1,3})\s+days?/gu,
-  /(\d{1,3})\s+days?\s+(?:from\s+now|later|from\s+today|ahead)/gu,
+  new RegExp(NUMBER_SOURCE + /\s*روز(?:ی)?\s*(?:دیگه|دیگر|بعد|بعدتر)/.source, "gu"),
+  new RegExp(/(?:in|after|within)\s+/.source + NUMBER_SOURCE + /\s+days?/.source, "giu"),
+  new RegExp(NUMBER_SOURCE + /\s+days?\s+(?:from\s+now|later|from\s+today|ahead)/.source, "giu"),
 ];
 
 /** Number of whole local days a stated duration covers («به مدت 14 روز», «for 14 days»). */
 const DURATION_PATTERNS: RegExp[] = [
-  /(?:به\s*مدت|مدت|بمدت)\s*(\d{1,3})\s*(?:روز|روزه|هفته|ساعت)/gu,
-  /(?:for|lasting|duration\s+of)\s+(\d{1,3})\s*(?:days?|weeks?)/gu,
-  /(\d{1,3})[- ]days?\s+(?:plan|window|schedule)/gu,
+  new RegExp(/(?:به\s*مدت|مدت|بمدت)\s*/.source + NUMBER_SOURCE + /\s*(?:روز|روزه|هفته|ساعت)?/.source, "gu"),
+  new RegExp(/(?:for|lasting|duration\s+of)\s+/.source + NUMBER_SOURCE + /\s*(?:days?|weeks?)/.source, "giu"),
+  new RegExp(NUMBER_SOURCE + /[- ]days?\s+(?:plan|window|schedule)/.source, "giu"),
 ];
 
 const DURATION_HOURS_PATTERN = /(?:به\s*مدت|مدت)\s*(\d{1,3})\s*ساعت/gu;
-const DURATION_WEEKS_PATTERN = /(?:به\s*مدت|مدت|for|lasting)\s*(\d{1,3})\s*(?:هفته|weeks?)/gu;
+const DURATION_WEEKS_PATTERN = /(?:به\s*مدت|مدت|for|lasting)\s*(\d{1,3})\s*(?:هفته|weeks?)/giu;
 
+/** Read-only / planning verbs and the role markers. */
 /** Verbs that only read state: their dates never set the planning start. */
 const READ_ONLY_VERB = /(?:\b(?:show|list|report|tell|display|review|check|see|what(?:'s| is| are))\b|گزارش\s*(?:بده|بدید|بدهید)|نشون\s*(?:بده|بدید)|نشان\s*(?:بده|بدید)|نمایش\s*(?:بده|بدید)|ببینم|بگو(?:ید)?|لیست\s*کن|چک\s*کن)/iu;
 
@@ -127,7 +136,7 @@ const START_MARKER = /(?:^|[\s،,(])(?:از|starting(?:\s+from|\s+at)?|start(?:i
 /** A deadline/end marker immediately before a temporal expression. */
 const DEADLINE_MARKER = /(?:^|[\s،,(])(?:تا|تا\s+آخر|قبل\s+از|پایان|deadline|due|by|until|before|till|through)\s*$/iu;
 /** A task-noun immediately before a date turns it into a source filter («کارهای دیروزمو»). */
-const SOURCE_NOUN = /(?:^|[\s،,(])(?:کارهای|کارها|کار|تسک‌?های|تسکها|تسک|وظایف|وظیفه|tasks?|work(?:\s+items?)?)\s*$/iu;
+const SOURCE_NOUN = /(?:^|[\s،,(])(?:کارهای|کارها|تسک‌?های|تسکها|وظایف)\s*$/iu;
 /** A possessive clitic glued to a date («امروزمو»، «دیروزم») marks a source filter too. */
 const POSSESSIVE_SUFFIX = /^(?:مو|م|مون|هایم|هام)(?![\p{L}\p{N}])/iu;
 
@@ -191,32 +200,42 @@ function maskSpans(text: string, spans: Array<{ index: number; end: number }>): 
  * Read the planning duration and mask its number so a duration can never be
  * mistaken for a start offset («از ۲۰ روز دیگه به مدت ۱۴ روز»).
  */
-function readDurationDays(clause: string): { durationDays: number | null; masked: string } {
+function readDurationDays(clause: string): { durationDays: number | null; invalid: boolean; masked: string } {
   let durationDays: number | null = null;
+  let invalid = false;
   const spans: Array<{ index: number; end: number }> = [];
-  for (const pattern of DURATION_PATTERNS) {
-    for (const match of clause.matchAll(new RegExp(pattern.source, "giu"))) {
-      const value = Number(match[1]);
-      if (!Number.isInteger(value) || value <= 0) continue;
-      const isWeeks = /هفته|weeks?/iu.test(match[0]);
-      const isHours = /ساعت/iu.test(match[0]);
-      if (isHours) {
-        // An hour count is a block length, not a planning duration in days.
-        spans.push({ index: match.index, end: match.index + match[0].length });
+  const durations: Array<{ index: number; end: number; value: number; unitDays: number }> = [];
+
+  // Only an explicit «به مدت / for» phrase states a planning duration; a bare
+  // «3 روز» elsewhere may be an offset or a block length.
+  const explicit = DURATION_PATTERNS;
+  for (const pattern of explicit) {
+    for (const match of clause.matchAll(pattern)) {
+      if (match.index > 0 && numberStartsMidToken.test(clause[match.index - 1]!)) continue;
+      const raw = match[1]!;
+      const value = Number(raw.replace(",", "."));
+      const text = match[0];
+      spans.push({ index: match.index, end: match.index + text.length });
+      const isHours = /ساعت/u.test(text);
+      const isWeeks = /هفته|weeks?/iu.test(text);
+      if (isHours) continue;
+      const unitDays = isWeeks ? 7 : 1;
+      if (!Number.isInteger(value) || value <= 0) {
+        invalid = true;
         continue;
       }
-      const days = isWeeks ? value * 7 : value;
-      durationDays = durationDays === null ? days : Math.max(durationDays, days);
-      spans.push({ index: match.index, end: match.index + match[0].length });
+      durations.push({ index: match.index, end: match.index + text.length, value: value * unitDays, unitDays });
     }
   }
-  // Hour/week duration phrases are masked as well so their numbers stay inert.
+  for (const entry of durations) {
+    durationDays = durationDays === null ? entry.value : Math.max(durationDays, entry.value);
+  }
   for (const pattern of [DURATION_HOURS_PATTERN, DURATION_WEEKS_PATTERN]) {
     for (const match of clause.matchAll(new RegExp(pattern.source, "giu"))) {
       spans.push({ index: match.index, end: match.index + match[0].length });
     }
   }
-  return { durationDays, masked: maskSpans(clause, spans) };
+  return { durationDays, invalid, masked: maskSpans(clause, spans) };
 }
 
 /** «tomorrow's schedule» / «the schedule» name an object, they do not plan anything. */
@@ -239,8 +258,9 @@ const ALTERNATIVE_MARKER = /(?:\bor\b|(?:^|\s)یا(?:\s|$))/u;
 function roleForToken(clause: string, token: { index: number; end: number }, clauseRole: UtteranceClauseRole): TemporalRole {
   if (isReadOnlyClause(clause, clauseRole)) return "ignored";
   const prefix = clause.slice(0, token.index);
-  if (START_MARKER.test(prefix)) return "start";
+  // «قبل از جمعه» ends with «از» too, so the deadline marker must win first.
   if (DEADLINE_MARKER.test(prefix)) return "deadline";
+  if (START_MARKER.test(prefix)) return "start";
   if (SOURCE_NOUN.test(prefix)) return "source";
   const suffix = clause.slice(token.end);
   if (POSSESSIVE_SUFFIX.test(suffix) && SOURCE_NOUN.test(prefix)) return "source";
@@ -284,7 +304,9 @@ function collectTokens(clause: string, clauseRole: UtteranceClauseRole): Tempora
   }
   for (const pattern of OFFSET_DAYS_PATTERNS) {
     for (const match of masked.matchAll(new RegExp(pattern.source, "giu"))) {
-      push(match.index, match.index + match[0].length, match[0], { kind: "offsetDays", days: Number(match[1]) });
+      if (match.index > 0 && numberStartsMidToken.test(masked[match.index - 1]!)) continue;
+      const raw = match[1]!.replace(",", ".");
+      push(match.index, match.index + match[0].length, match[0], { kind: "offsetDays", days: Number(raw) });
     }
   }
   for (const match of masked.matchAll(new RegExp(RELATIVE_DAY_PATTERN.source, "giu"))) {
@@ -344,6 +366,13 @@ function validateToken(
   } else {
     offset = token.kind.days;
     source = "offset_days";
+    if (!Number.isInteger(offset)) {
+      return clarification(
+        "invalid_date",
+        `«${token.text}» یک تعداد روز صحیح نیست؛ عدد درست بگویید.`,
+        `"${token.text}" is not a whole number of days. Which whole number should I use?`,
+      );
+    }
   }
   if (offset < 0) {
     return clarification(
@@ -373,6 +402,43 @@ function validateToken(
   return scope;
 }
 
+/** Validate an end bound: it must be an existing, non-past local day. */
+function validateEndBound(
+  token: TemporalToken,
+  timezone: string,
+  now: Date,
+): { kind: "ok"; endAfterDays: number } | { kind: "clarification"; reason: ScheduleClarificationReason; message: string; messageEn: string } {
+  if (token.kind.kind === "unsupportedCalendar") {
+    return clarification("unsupported_date",
+      `پایان «${token.text}» یک تاریخ تقویم پشتیبانی‌شده نیست.`,
+      `The end "${token.text}" is not a supported calendar date.`);
+  }
+  if (token.kind.kind === "isoDate") {
+    const offset = calendarDayOffset(token.kind, timezone, now);
+    if (offset === null) {
+      return clarification("invalid_date",
+        `تاریخ پایان «${token.text}» در تقویم وجود ندارد.`,
+        `The end date "${token.text}" does not exist in the calendar.`);
+    }
+    if (offset < 0) {
+      return clarification("date_in_past",
+        `پایان «${token.text}» گذشته است؛ پایان را در آینده بگویید.`,
+        `The end "${token.text}" is in the past. Which future end should I use?`);
+    }
+    return { kind: "ok", endAfterDays: offset };
+  }
+  if (token.kind.kind === "weekday") {
+    return { kind: "ok", endAfterDays: weekdayOffset(token.kind.weekday, timezone, now) };
+  }
+  const days = token.kind.days;
+  if (!Number.isInteger(days) || days < 0) {
+    return clarification("invalid_date",
+      `پایان «${token.text}» یک روز معتبر نیست.`,
+      `The end "${token.text}" is not a valid day.`);
+  }
+  return { kind: "ok", endAfterDays: days };
+}
+
 function validateEndToken(token: TemporalToken, timezone: string, now: Date): number | null {
   if (token.kind.kind === "isoDate") return calendarDayOffset(token.kind, timezone, now);
   if (token.kind.kind === "weekday") return weekdayOffset(token.kind.weekday, timezone, now);
@@ -394,9 +460,11 @@ export function extractScheduleStartScope(text: string, now: Date, timezone: str
   const clauses = classifyUtteranceClauses(text);
 
   let durationDays: number | null = null;
+  let invalidDuration = false;
   const tokens: TemporalToken[] = [];
   for (const clause of clauses) {
     const duration = readDurationDays(clause.text);
+    if (duration.invalid) invalidDuration = true;
     if (duration.durationDays !== null) {
       durationDays = durationDays === null ? duration.durationDays : Math.max(durationDays, duration.durationDays);
     }
@@ -410,6 +478,14 @@ export function extractScheduleStartScope(text: string, now: Date, timezone: str
   const saysWrite = clauses.some((clause) => WRITE_SCHEDULE_VERB.test(withoutScheduleNoun(clause.text)));
   if (saysRead && !saysWrite) {
     return { kind: "none" };
+  }
+
+  if (invalidDuration) {
+    return clarification(
+      "invalid_duration",
+      `مدت زمان برنامه باید یک عدد صحیح مثبت از روز باشد؛ مدت را درست بگویید.`,
+      `The planning duration must be a positive whole number of days. What duration should I use?`,
+    );
   }
 
   const usable = tokens.filter((token) => token.role !== "ignored");
@@ -446,13 +522,26 @@ export function extractScheduleStartScope(text: string, now: Date, timezone: str
       );
     }
     const scope = validateToken(chosen, timezone, now, durationDays);
-    if (scope.kind === "resolved") {
-      if (deadline) {
-        const endAfterDays = validateEndToken(deadline, timezone, now);
-        if (endAfterDays !== null) scope.endAfterDays = endAfterDays;
-      }
-      return scope;
+    if (scope.kind !== "resolved") return scope;
+    if (!deadline) return scope;
+    const endCheck = validateEndBound(deadline, timezone, now);
+    if (endCheck.kind === "clarification") return endCheck;
+    const endAfterDays = endCheck.endAfterDays;
+    if (endAfterDays < scope.startAfterDays) {
+      return clarification(
+        "inverted_range",
+        `پایان «${deadline.text}» پیش از شروع «${chosen.text}» می‌افتد؛ کدام بازه را می‌خواهی؟`,
+        `The end "${deadline.text}" falls before the start "${chosen.text}". Which range should I use?`,
+      );
     }
+    if (durationDays !== null && scope.startAfterDays + durationDays - 1 > endAfterDays) {
+      return clarification(
+        "inverted_range",
+        `مدت ${durationDays} روز از «${chosen.text}» تا «${deadline.text}» جا نمی‌شود؛ مدت یا پایان را اصلاح کنید.`,
+        `A ${durationDays}-day duration does not fit between "${chosen.text}" and "${deadline.text}". Should I shorten the duration or move the end?`,
+      );
+    }
+    scope.endAfterDays = endAfterDays;
     return scope;
   }
 
@@ -484,6 +573,13 @@ export function extractScheduleStartScope(text: string, now: Date, timezone: str
       `تاریخ «${negatedDate.text}» فقط در جملهٔ منفی آمده است؛ برای کدام روز برنامه‌ریزی شود؟`,
       `The date "${negatedDate.text}" appears only in a clause I must not schedule. Which day should I plan for?`,
     );
+  }
+  if (deadline) {
+    const endCheck = validateEndBound(deadline, timezone, now);
+    if (endCheck.kind === "clarification") return endCheck;
+    const none: ScheduleStartScope = { kind: "none", endAfterDays: endCheck.endAfterDays };
+    if (durationDays !== null) none.durationDays = durationDays;
+    return none;
   }
   return durationDays === null ? { kind: "none" } : { kind: "none", durationDays };
 }

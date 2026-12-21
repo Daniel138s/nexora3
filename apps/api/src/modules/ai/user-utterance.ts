@@ -55,7 +55,11 @@ function maskQuotedSpans(value: string): string {
 }
 
 function splitClauses(value: string): string[] {
-  return value.split(/(?:[.!?؟؛;،,]+|(?<![\p{L}\p{N}])(?:but|however|instead|and\s+then)(?![\p{L}\p{N}])|(?:^|\s)(?:ولی|اما|بلکه|در\s+عوض|بعدش|فقط)(?=\s|$))/iu).map((part) => part.trim()).filter(Boolean);
+  // «1.5 روز» or «10,5» are numbers, not sentence breaks: protect a separator that
+  // sits between two digits before the punctuation split below.
+  const guarded = value.replace(/(\d)([.,])(?=\d)/gu, (_match, digit: string, separator: string) =>
+    `${digit}${separator === "." ? "\u0000" : "\u0001"}`);
+  return guarded.split(/(?:[.!?؟؛;،,]+|(?<![\p{L}\p{N}])(?:but|however|instead|and\s+then)(?![\p{L}\p{N}])|(?:^|\s)(?:ولی|اما|بلکه|در\s+عوض|بعدش|فقط)(?=\s|$))/iu).map((part) => part.replace(/\u0000/gu, ".").replace(/\u0001/gu, ",").trim()).filter(Boolean);
 }
 
 function writeEffectForClause(clause: string): UserWriteEffect[] {
