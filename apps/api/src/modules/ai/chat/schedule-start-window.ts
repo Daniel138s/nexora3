@@ -1,6 +1,6 @@
 import { addDays, localDate } from "../../../common/utils/time.js";
 import { normalizeDialogueText } from "../dialogue-intelligence.js";
-import { classifyUtteranceClauses } from "../user-utterance.js";
+import { classifyUtteranceClauses, type UtteranceClauseRole } from "../user-utterance.js";
 
 const isoLocalDate = (date: { year: number; month: number; day: number }) =>
   `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
@@ -8,20 +8,58 @@ const isoLocalDate = (date: { year: number; month: number; day: number }) =>
 /** Public proposals accept `startAfterDays` in 0..30, so the start window is bounded by the same value. */
 export const MAX_SCHEDULE_START_OFFSET_DAYS = 30;
 
+export type ScheduleClarificationReason =
+  | "invalid_date"
+  | "date_in_past"
+  | "beyond_horizon"
+  | "unsupported_date"
+  | "negated_date_scope"
+  | "ambiguous_date_scope";
+
 export type ScheduleStartScope =
-  | { kind: "resolved"; startAfterDays: number; source: "relative" | "weekday" | "iso_date"; text: string }
-  | { kind: "none" }
+  | {
+    kind: "resolved";
+    startAfterDays: number;
+    source: "relative" | "weekday" | "iso_date" | "offset_days";
+    text: string;
+    /** Explicit planning duration in whole local days, when the user stated one. */
+    durationDays?: number;
+    /** Explicit end of the requested window in local-day offset, when stated. */
+    endAfterDays?: number;
+  }
+  | { kind: "none"; durationDays?: number }
   | {
     kind: "clarification";
-    reason: "invalid_date" | "date_in_past" | "beyond_horizon" | "unsupported_date" | "negated_date_scope" | "ambiguous_date_scope";
+    reason: ScheduleClarificationReason;
     message: string;
     messageEn: string;
   };
 
-type TemporalCandidate =
-  | { index: number; kind: "offset"; days: number; source: "relative" | "weekday"; text: string }
-  | { index: number; kind: "date"; year: number; month: number; day: number; text: string }
-  | { index: number; kind: "unsupported"; text: string };
+/**
+ * Role of a temporal expression inside one clause.
+ *
+ * - `start`   — the day the user wants planning to begin («از فردا بچین», «starting tomorrow»);
+ * - `deadline` — a bound the work must fit inside («تا جمعه», «due Friday»);
+ * - `source`  — a filter on which records to schedule («کارهای دیروزمو»);
+ * - `ignored` — a read-only, negated, hypothetical or quoted mention.
+ */
+type TemporalRole = "start" | "deadline" | "source" | "ignored" | "bare";
+
+type TemporalKind =
+  | { kind: "offsetDays"; days: number }
+  | { kind: "weekday"; weekday: number }
+  | { kind: "isoDate"; year: number; month: number; day: number }
+  | { kind: "unsupportedCalendar" };
+
+type TemporalToken = {
+  index: number;
+  end: number;
+  text: string;
+  kind: TemporalKind;
+  role: TemporalRole;
+  clauseRole: UtteranceClauseRole;
+  clauseText: string;
+};
 
 const PERSIAN_WEEKDAYS: Array<{ pattern: string; weekday: number }> = [
   { pattern: "یک\\s*شنبه", weekday: 0 },
@@ -45,43 +83,87 @@ const ENGLISH_WEEKDAYS: Array<{ pattern: string; weekday: number }> = [
 
 const WEEKDAY_SOURCE: Array<{ pattern: string; weekday: number }> = [...PERSIAN_WEEKDAYS, ...ENGLISH_WEEKDAYS];
 
-// Longest alternative first: «پس فردا» must win over «فردا», and
-// «یک شنبه» over «شنبه».
-const RELATIVE_DAY_PATTERN = new RegExp(
-  [
-    "پس\\s*فردا",
-    "day\\s+after\\s+tomorrow",
-    "امروز",
-    "فردا",
-    "دیروز",
-    "tomorrow",
-    "today",
-    "tonight",
-    "yesterday",
-  ].map((pattern) => `(?:${pattern})`).join("|"),
-  "iu",
+const WEEKDAY_PATTERN = new RegExp(WEEKDAY_SOURCE.map((entry) => `(?:${entry.pattern})`).join("|"), "giu");
+const WEEKDAY_AT_START = new Map(
+  WEEKDAY_SOURCE.map((entry) => [entry.pattern, new RegExp(`^(?:${entry.pattern})$`, "u")] as const),
 );
 
-const WEEKDAY_PATTERN = new RegExp(WEEKDAY_SOURCE.map((entry) => `(?:${entry.pattern})`).join("|"), "iu");
-const ISO_DATE_PATTERN = /(20\d{2})-(\d{1,2})-(\d{1,2})/u;
-const UNSUPPORTED_CALENDAR_PATTERN = /(?:1[34]\d{2}[/-]\d{1,2}[/-]\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]1[34]\d{2})/u;
+// Longest alternative first: «پس فردا» must win over «فردا».
+const RELATIVE_DAY_PATTERN = new RegExp(
+  ["پس\\s*فردا", "day\\s+after\\s+tomorrow", "امروز", "فردا", "دیروز", "tomorrow", "today", "tonight", "yesterday"]
+    .map((pattern) => `(?:${pattern})`)
+    .join("|"),
+  "giu",
+);
+
+const DATE_PATTERN = /(\d{4})[/\-.](\d{1,2})[/\-.](\d{1,2})/gu;
+const UNSUPPORTED_CALENDAR_PATTERN = /(?:1[34]\d{2}[/\-.]\d{1,2}[/\-.]\d{1,2}|\d{1,2}[/\-.]\d{1,2}[/\-.]1[34]\d{2})/gu;
+
+/** «20 روز دیگه», «in 20 days», «20 days from now» — an explicit day offset. */
+const OFFSET_DAYS_PATTERNS: RegExp[] = [
+  /(\d{1,3})\s*روز(?:ی)?\s*(?:دیگه|دیگر|بعد|بعدتر)/gu,
+  /(?:^|[^\p{L}\p{N}])(?:in|after|within)\s+(\d{1,3})\s+days?/gu,
+  /(\d{1,3})\s+days?\s+(?:from\s+now|later|from\s+today|ahead)/gu,
+];
+
+/** Number of whole local days a stated duration covers («به مدت 14 روز», «for 14 days»). */
+const DURATION_PATTERNS: RegExp[] = [
+  /(?:به\s*مدت|مدت|بمدت)\s*(\d{1,3})\s*(?:روز|روزه|هفته|ساعت)/gu,
+  /(?:for|lasting|duration\s+of)\s+(\d{1,3})\s*(?:days?|weeks?)/gu,
+  /(\d{1,3})[- ]days?\s+(?:plan|window|schedule)/gu,
+];
+
+const DURATION_HOURS_PATTERN = /(?:به\s*مدت|مدت)\s*(\d{1,3})\s*ساعت/gu;
+const DURATION_WEEKS_PATTERN = /(?:به\s*مدت|مدت|for|lasting)\s*(\d{1,3})\s*(?:هفته|weeks?)/gu;
+
+/** Verbs that only read state: their dates never set the planning start. */
+const READ_ONLY_VERB = /(?:\b(?:show|list|report|tell|display|review|check|see|what(?:'s| is| are))\b|گزارش\s*(?:بده|بدید|بدهید)|نشون\s*(?:بده|بدید)|نشان\s*(?:بده|بدید)|نمایش\s*(?:بده|بدید)|ببینم|بگو(?:ید)?|لیست\s*کن|چک\s*کن)/iu;
+
+/** Verbs that actually plan or move work. */
+const WRITE_SCHEDULE_VERB = /(?:\b(?:schedule|plan|replan|reschedule|organize|arrange|block|move|book|put|start)\b|بچین(?:ی|ید|م)?|بذار(?:ی|ید|م)?|بزار(?:ی|ید|م)?|بگذار(?:ی|ید|م)?|شروع\s*کن(?:ی|ید|م)?|وقت\s*(?:بذار|بزار|بگذار)|زمان.?بندی\s*کن|برنامه.?ریزی\s*کن|جابه.?جا\s*کن|منتقل\s*کن)/iu;
+
+/** A start marker immediately before a temporal expression. */
+const START_MARKER = /(?:^|[\s،,(])(?:از|starting(?:\s+from|\s+at)?|start(?:ing)?\s+(?:from|on)|from)\s*$/iu;
+/** A deadline/end marker immediately before a temporal expression. */
+const DEADLINE_MARKER = /(?:^|[\s،,(])(?:تا|تا\s+آخر|قبل\s+از|پایان|deadline|due|by|until|before|till|through)\s*$/iu;
+/** A task-noun immediately before a date turns it into a source filter («کارهای دیروزمو»). */
+const SOURCE_NOUN = /(?:^|[\s،,(])(?:کارهای|کارها|کار|تسک‌?های|تسکها|تسک|وظایف|وظیفه|tasks?|work(?:\s+items?)?)\s*$/iu;
+/** A possessive clitic glued to a date («امروزمو»، «دیروزم») marks a source filter too. */
+const POSSESSIVE_SUFFIX = /^(?:مو|م|مون|هایم|هام)(?![\p{L}\p{N}])/iu;
 
 function relativeDayOffset(term: string): number {
   const value = normalizeDialogueText(term).replace(/\s+/gu, " ").trim();
-  if (/^(?:today|tonight|امروز)$/u.test(value)) return 0;
-  if (/^(?:tomorrow|فردا)$/u.test(value)) return 1;
-  if (/^(?:day after tomorrow|پس\s*فردا)$/u.test(value)) return 2;
+  // «پسفردا», «پس‌فردا» and «پس فردا» are the same word: compare the Persian
+  // forms without their optional space instead of demanding one spelling.
+  const compact = value.replace(/\s+/gu, "");
+  if (/^(?:today|tonight)$/u.test(value) || compact === "امروز") return 0;
+  if (/^tomorrow$/u.test(value) || compact === "فردا") return 1;
+  if (/^day\s+after\s+tomorrow$/u.test(value) || compact === "پسفردا") return 2;
   // yesterday / دیروز: an explicit but unusable (past) start date.
   return -1;
 }
 
-function weekdayOffset(term: string, timezone: string, now: Date): number {
+function weekdayValue(term: string): number | null {
   const value = normalizeDialogueText(term).replace(/\s+/gu, " ").trim();
-  const match = WEEKDAY_SOURCE.find((entry) => new RegExp(`^(?:${entry.pattern})$`, "u").test(value));
+  for (const [pattern, test] of WEEKDAY_AT_START) {
+    if (test.test(value)) return WEEKDAY_SOURCE.find((entry) => entry.pattern === pattern)?.weekday ?? null;
+  }
+  return null;
+}
+
+function weekdayOffset(weekday: number, timezone: string, now: Date): number {
   const today = localDate(now, timezone);
-  if (!match) return -1;
-  const delta = (match.weekday - today.weekday + 7) % 7;
-  return delta;
+  return (weekday - today.weekday + 7) % 7;
+}
+
+/** Strict Gregorian validation: 2027-02-30 is impossible, never rolled into March. */
+function isValidGregorianDate(year: number, month: number, day: number): boolean {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const resolved = new Date(Date.UTC(year, month - 1, day));
+  return resolved.getUTCFullYear() === year
+    && resolved.getUTCMonth() + 1 === month
+    && resolved.getUTCDate() === day;
 }
 
 function calendarDayOffset(
@@ -90,175 +172,320 @@ function calendarDayOffset(
   now: Date,
 ): number | null {
   const { year, month, day } = parts;
-  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  // Strict round trip: 2027-02-30 must be rejected, never rolled over to March 2.
-  const resolved = new Date(Date.UTC(year, month - 1, day));
-  if (
-    !Number.isFinite(resolved.getTime())
-    || resolved.getUTCFullYear() !== year
-    || resolved.getUTCMonth() + 1 !== month
-    || resolved.getUTCDate() !== day
-  ) return null;
+  if (!isValidGregorianDate(year, month, day)) return null;
   const today = localDate(now, timezone);
   const todayUtc = Date.UTC(today.year, today.month - 1, today.day);
   return Math.round((Date.UTC(year, month - 1, day) - todayUtc) / 86_400_000);
 }
 
-function allTemporalCandidates(clause: string, timezone: string, now: Date): TemporalCandidate[] {
-  const candidates: TemporalCandidate[] = [];
-
-  for (const unsupported of clause.matchAll(new RegExp(UNSUPPORTED_CALENDAR_PATTERN.source, "gu"))) {
-    candidates.push({ index: unsupported.index, kind: "unsupported", text: unsupported[0] });
+function maskSpans(text: string, spans: Array<{ index: number; end: number }>): string {
+  if (!spans.length) return text;
+  const chars = [...text];
+  for (const span of spans) {
+    for (let cursor = span.index; cursor < span.end && cursor < chars.length; cursor++) chars[cursor] = " ";
   }
-
-  for (const iso of clause.matchAll(new RegExp(ISO_DATE_PATTERN.source, "gu"))) {
-    candidates.push({
-      index: iso.index,
-      kind: "date",
-      year: Number(iso[1]),
-      month: Number(iso[2]),
-      day: Number(iso[3]),
-      text: iso[0],
-    });
-  }
-
-  for (const relative of clause.matchAll(new RegExp(RELATIVE_DAY_PATTERN.source, "giu"))) {
-    candidates.push({
-      index: relative.index,
-      kind: "offset",
-      days: relativeDayOffset(relative[0]),
-      source: "relative",
-      text: relative[0],
-    });
-  }
-
-  for (const weekday of clause.matchAll(new RegExp(WEEKDAY_PATTERN.source, "giu"))) {
-    candidates.push({
-      index: weekday.index,
-      kind: "offset",
-      days: weekdayOffset(weekday[0], timezone, now),
-      source: "weekday",
-      text: weekday[0],
-    });
-  }
-
-  candidates.sort((left, right) => left.index - right.index);
-  return candidates;
+  return chars.join("");
 }
 
-function firstTemporalCandidate(clause: string, timezone: string, now: Date): TemporalCandidate | null {
-  return allTemporalCandidates(clause, timezone, now)[0] ?? null;
+/**
+ * Read the planning duration and mask its number so a duration can never be
+ * mistaken for a start offset («از ۲۰ روز دیگه به مدت ۱۴ روز»).
+ */
+function readDurationDays(clause: string): { durationDays: number | null; masked: string } {
+  let durationDays: number | null = null;
+  const spans: Array<{ index: number; end: number }> = [];
+  for (const pattern of DURATION_PATTERNS) {
+    for (const match of clause.matchAll(new RegExp(pattern.source, "giu"))) {
+      const value = Number(match[1]);
+      if (!Number.isInteger(value) || value <= 0) continue;
+      const isWeeks = /هفته|weeks?/iu.test(match[0]);
+      const isHours = /ساعت/iu.test(match[0]);
+      if (isHours) {
+        // An hour count is a block length, not a planning duration in days.
+        spans.push({ index: match.index, end: match.index + match[0].length });
+        continue;
+      }
+      const days = isWeeks ? value * 7 : value;
+      durationDays = durationDays === null ? days : Math.max(durationDays, days);
+      spans.push({ index: match.index, end: match.index + match[0].length });
+    }
+  }
+  // Hour/week duration phrases are masked as well so their numbers stay inert.
+  for (const pattern of [DURATION_HOURS_PATTERN, DURATION_WEEKS_PATTERN]) {
+    for (const match of clause.matchAll(new RegExp(pattern.source, "giu"))) {
+      spans.push({ index: match.index, end: match.index + match[0].length });
+    }
+  }
+  return { durationDays, masked: maskSpans(clause, spans) };
 }
 
-/** A clause that offers two alternatives ("tomorrow or today") has no single start date. */
-const ALTERNATIVE_MARKER = /(?:\bor\b|\beither\b|(?:^|\s)یا(?:\s|$))/iu;
+/** «tomorrow's schedule» / «the schedule» name an object, they do not plan anything. */
+const SCHEDULE_NOUN_PHRASE = /(?:\b[\p{L}\p{N}]+'s\s+schedule\b|\b(?:the|a|an|my|our|their|his|her|this|that|next|daily|weekly)\s+schedule\b)/giu;
 
-function toScope(candidate: TemporalCandidate, timezone: string, now: Date): ScheduleStartScope {
-  if (candidate.kind === "unsupported") {
-    return {
-      kind: "clarification",
-      reason: "unsupported_date",
-      message: `«${candidate.text}» یک تاریخ تقویم پشتیبانی‌شده نیست؛ تاریخ شروع را میلادی (مثلاً 2026-12-31) یا نسبی (مثل «فردا») بگویید.`,
-      messageEn: `"${candidate.text}" is not a supported calendar date. Give the start date as a Gregorian date (for example 2026-12-31) or a relative day such as "tomorrow".`,
-    };
+function withoutScheduleNoun(clause: string): string {
+  return clause.replace(new RegExp(SCHEDULE_NOUN_PHRASE.source, "giu"), " ");
+}
+
+function isReadOnlyClause(clause: string, role: UtteranceClauseRole): boolean {
+  if (role === "read" || role === "negated" || role === "advice" || role === "hypothetical" || role === "metalinguistic") {
+    return true;
   }
-  if (candidate.kind === "date") {
-    const offset = calendarDayOffset(candidate, timezone, now);
+  return READ_ONLY_VERB.test(clause) && !WRITE_SCHEDULE_VERB.test(withoutScheduleNoun(clause));
+}
+
+/** «فردا یا پس فردا» offers two days: asking is safer than picking one. */
+const ALTERNATIVE_MARKER = /(?:\bor\b|(?:^|\s)یا(?:\s|$))/u;
+
+function roleForToken(clause: string, token: { index: number; end: number }, clauseRole: UtteranceClauseRole): TemporalRole {
+  if (isReadOnlyClause(clause, clauseRole)) return "ignored";
+  const prefix = clause.slice(0, token.index);
+  if (START_MARKER.test(prefix)) return "start";
+  if (DEADLINE_MARKER.test(prefix)) return "deadline";
+  if (SOURCE_NOUN.test(prefix)) return "source";
+  const suffix = clause.slice(token.end);
+  if (POSSESSIVE_SUFFIX.test(suffix) && SOURCE_NOUN.test(prefix)) return "source";
+  return "bare";
+}
+
+function collectTokens(clause: string, clauseRole: UtteranceClauseRole): TemporalToken[] {
+  const { masked } = readDurationDays(clause);
+  const tokens: TemporalToken[] = [];
+  const claimed: Array<{ index: number; end: number }> = [];
+
+  const push = (
+    index: number,
+    end: number,
+    text: string,
+    kind: TemporalKind,
+  ) => {
+    if (claimed.some((span) => index < span.end && end > span.index)) return;
+    claimed.push({ index, end });
+    tokens.push({
+      index,
+      end,
+      text,
+      kind,
+      role: roleForToken(clause, { index, end }, clauseRole),
+      clauseRole,
+      clauseText: clause,
+    });
+  };
+
+  for (const match of masked.matchAll(new RegExp(UNSUPPORTED_CALENDAR_PATTERN.source, "gu"))) {
+    push(match.index, match.index + match[0].length, match[0], { kind: "unsupportedCalendar" });
+  }
+  for (const match of masked.matchAll(new RegExp(DATE_PATTERN.source, "gu"))) {
+    push(match.index, match.index + match[0].length, match[0], {
+      kind: "isoDate",
+      year: Number(match[1]),
+      month: Number(match[2]),
+      day: Number(match[3]),
+    });
+  }
+  for (const pattern of OFFSET_DAYS_PATTERNS) {
+    for (const match of masked.matchAll(new RegExp(pattern.source, "giu"))) {
+      push(match.index, match.index + match[0].length, match[0], { kind: "offsetDays", days: Number(match[1]) });
+    }
+  }
+  for (const match of masked.matchAll(new RegExp(RELATIVE_DAY_PATTERN.source, "giu"))) {
+    const days = relativeDayOffset(match[0]);
+    if (days >= 0) {
+      push(match.index, match.index + match[0].length, match[0], { kind: "offsetDays", days });
+    } else {
+      // yesterday / دیروز is an explicit but unusable start reference.
+      push(match.index, match.index + match[0].length, match[0], { kind: "offsetDays", days: -1 });
+    }
+  }
+  for (const match of masked.matchAll(new RegExp(WEEKDAY_PATTERN.source, "giu"))) {
+    const weekday = weekdayValue(match[0]);
+    if (weekday === null) continue;
+    push(match.index, match.index + match[0].length, match[0], { kind: "weekday", weekday });
+  }
+  tokens.sort((left, right) => left.index - right.index);
+  return tokens;
+}
+
+function clarification(
+  reason: ScheduleClarificationReason,
+  message: string,
+  messageEn: string,
+): ScheduleStartScope {
+  return { kind: "clarification", reason, message, messageEn };
+}
+
+function validateToken(
+  token: TemporalToken,
+  timezone: string,
+  now: Date,
+  durationDays: number | null,
+): ScheduleStartScope {
+  if (token.kind.kind === "unsupportedCalendar") {
+    return clarification(
+      "unsupported_date",
+      `«${token.text}» یک تاریخ تقویم پشتیبانی‌شده نیست؛ تاریخ شروع را میلادی (مثل 2026-12-31) یا نسبی (مثل «فردا») بگویید.`,
+      `"${token.text}" is not a supported calendar date. Give the start as a Gregorian date (for example 2026-12-31) or a relative day such as "tomorrow".`,
+    );
+  }
+  let offset: number | null = null;
+  let source: "relative" | "weekday" | "iso_date" | "offset_days" = "relative";
+  if (token.kind.kind === "isoDate") {
+    offset = calendarDayOffset(token.kind, timezone, now);
+    source = "iso_date";
     if (offset === null) {
-      return {
-        kind: "clarification",
-        reason: "invalid_date",
-        message: `تاریخ «${candidate.text}» در تقویم وجود ندارد؛ یک تاریخ معتبر بگویید.`,
-        messageEn: `"${candidate.text}" does not exist in the calendar. Which valid start date should I use?`,
-      };
+      return clarification(
+        "invalid_date",
+        `تاریخ «${token.text}» در تقویم وجود ندارد؛ یک تاریخ معتبر بگویید.`,
+        `"${token.text}" does not exist in the calendar. Which valid start date should I use?`,
+      );
     }
-    if (offset < 0) {
-      return {
-        kind: "clarification",
-        reason: "date_in_past",
-        message: `تاریخ «${candidate.text}» گذشته است؛ تاریخ شروع را در آینده بگویید.`,
-        messageEn: `"${candidate.text}" is in the past. Which future start date should I use?`,
-      };
-    }
-    if (offset > MAX_SCHEDULE_START_OFFSET_DAYS) {
-      return {
-        kind: "clarification",
-        reason: "beyond_horizon",
-        message: `تاریخ «${candidate.text}» بیرون از بازهٔ ${MAX_SCHEDULE_START_OFFSET_DAYS} روزهٔ برنامه‌ریزی است؛ تاریخ نزدیک‌تری بگویید.`,
-        messageEn: `"${candidate.text}" is beyond the ${MAX_SCHEDULE_START_OFFSET_DAYS}-day planning horizon. Which nearer start date should I use?`,
-      };
-    }
-    return { kind: "resolved", startAfterDays: offset, source: "iso_date", text: candidate.text };
+  } else if (token.kind.kind === "weekday") {
+    offset = weekdayOffset(token.kind.weekday, timezone, now);
+    source = "weekday";
+  } else {
+    offset = token.kind.days;
+    source = "offset_days";
   }
-  if (candidate.days < 0) {
-    return {
-      kind: "clarification",
-      reason: "date_in_past",
-      message: `«${candidate.text}» گذشته است؛ تاریخ شروع را در آینده بگویید.`,
-      messageEn: `"${candidate.text}" is in the past. Which future start date should I use?`,
-    };
+  if (offset < 0) {
+    return clarification(
+      "date_in_past",
+      `«${token.text}» گذشته است؛ تاریخ شروع را در آینده بگویید.`,
+      `"${token.text}" is in the past. Which future start date should I use?`,
+    );
   }
-  if (candidate.days > MAX_SCHEDULE_START_OFFSET_DAYS) {
-    return {
-      kind: "clarification",
-      reason: "beyond_horizon",
-      message: `«${candidate.text}» بیرون از بازهٔ ${MAX_SCHEDULE_START_OFFSET_DAYS} روزهٔ برنامه‌ریزی است.`,
-      messageEn: `"${candidate.text}" is beyond the ${MAX_SCHEDULE_START_OFFSET_DAYS}-day planning horizon.`,
-    };
+  if (offset > MAX_SCHEDULE_START_OFFSET_DAYS) {
+    return clarification(
+      "beyond_horizon",
+      `«${token.text}» بیرون از بازهٔ ${MAX_SCHEDULE_START_OFFSET_DAYS} روزهٔ برنامه‌ریزی است؛ تاریخ نزدیک‌تری بگویید.`,
+      `"${token.text}" is beyond the ${MAX_SCHEDULE_START_OFFSET_DAYS}-day planning horizon. Which nearer start date should I use?`,
+    );
   }
-  return { kind: "resolved", startAfterDays: candidate.days, source: candidate.source, text: candidate.text };
+  // A stated duration must fit inside the horizon: the last planned local day is
+  // start + duration - 1, so 20 + 14 - 1 = 33 exceeds the 30-day window.
+  if (durationDays !== null && offset + durationDays - 1 > MAX_SCHEDULE_START_OFFSET_DAYS) {
+    return clarification(
+      "beyond_horizon",
+      `شروع «${token.text}» با مدت ${durationDays} روز از بازهٔ ${MAX_SCHEDULE_START_OFFSET_DAYS} روزه بیرون می‌زند؛ مدت یا شروع کوتاه‌تری بگویید.`,
+      `Starting "${token.text}" for ${durationDays} days runs past the ${MAX_SCHEDULE_START_OFFSET_DAYS}-day horizon. Should I shorten the duration or move the start?`,
+    );
+  }
+  const scope: ScheduleStartScope = { kind: "resolved", startAfterDays: offset, source, text: token.text };
+  if (durationDays !== null) scope.durationDays = durationDays;
+  return scope;
+}
+
+function validateEndToken(token: TemporalToken, timezone: string, now: Date): number | null {
+  if (token.kind.kind === "isoDate") return calendarDayOffset(token.kind, timezone, now);
+  if (token.kind.kind === "weekday") return weekdayOffset(token.kind.weekday, timezone, now);
+  if (token.kind.kind === "offsetDays") return token.kind.days >= 0 ? token.kind.days : null;
+  return null;
 }
 
 /**
  * Classify the explicit start scope of a scheduling request.
  *
- * The scope is read only from clauses that carry a positive directive: a
- * negated clause («از امروز نچین») can never supply the start date of the
- * positive operation in the same turn, and an unresolvable scope asks for a
- * clarification instead of silently falling back to today.
+ * Only clauses that carry a positive planning directive can supply a start:
+ * a read-only report («برنامه امروز رو نشون بده»), a denial («از امروز نچین»),
+ * a source filter («کارهای دیروزمو») or a deadline («تا جمعه») never becomes
+ * the start day. An unusable start asks one short question instead of falling
+ * back to today.
  */
 export function extractScheduleStartScope(text: string, now: Date, timezone: string): ScheduleStartScope {
   if (!Number.isFinite(now.getTime())) throw new RangeError("now must be a valid Date");
   const clauses = classifyUtteranceClauses(text);
-  // A directive clause owns the scope first; a clause that only mentions a
-  // date (no directive verb of its own) is consulted only when no directive
-  // carried one, so a read fragment such as «برنامه امروز رو» cannot win over
-  // the positive «فردا رو بچین» that follows it.
-  const authorized = [
-    ...clauses.filter((clause) => clause.role === "directive"),
-    ...clauses.filter((clause) => clause.role === "other"),
-  ];
-  for (const clause of authorized) {
-    const candidates = allTemporalCandidates(clause.text, timezone, now);
-    const distinct = new Set(candidates.map((candidate) => candidate.text));
-    // Two alternatives in one clause («فردا یا امروز») are not a conflict to
-    // resolve silently: ask instead of picking one of them.
-    if (distinct.size > 1 && ALTERNATIVE_MARKER.test(clause.text)) {
-      return {
-        kind: "clarification",
-        reason: "ambiguous_date_scope",
-        message: `برای شروع، بین «${[...distinct].join("» و «")}» کدام روز را می‌خواهی؟`,
-        messageEn: `Which start day do you want: ${[...distinct].map((text) => `"${text}"`).join(" or ")}?`,
-      };
+
+  let durationDays: number | null = null;
+  const tokens: TemporalToken[] = [];
+  for (const clause of clauses) {
+    const duration = readDurationDays(clause.text);
+    if (duration.durationDays !== null) {
+      durationDays = durationDays === null ? duration.durationDays : Math.max(durationDays, duration.durationDays);
     }
-    if (candidates[0]) return toScope(candidates[0], timezone, now);
+    tokens.push(...collectTokens(clause.text, clause.role));
   }
-  const negatedDate = clauses
-    .filter((clause) => clause.role === "negated")
-    .map((clause) => firstTemporalCandidate(clause.text, timezone, now))
-    .find((candidate): candidate is TemporalCandidate => candidate !== null);
-  // A date that only exists inside a denial never authorizes anything; the
-  // caller must ask which day is meant instead of defaulting to today.
+
+  // «برای امروز فقط گزارش بده» is split into «برای امروز» + «گزارش بده»: the read
+  // verb lives in a neighbouring fragment, so read-only intent is decided for the
+  // whole utterance. Without any planning verb, a date can never authorize a plan.
+  const saysRead = clauses.some((clause) => READ_ONLY_VERB.test(clause.text));
+  const saysWrite = clauses.some((clause) => WRITE_SCHEDULE_VERB.test(withoutScheduleNoun(clause.text)));
+  if (saysRead && !saysWrite) {
+    return { kind: "none" };
+  }
+
+  const usable = tokens.filter((token) => token.role !== "ignored");
+  const starts = usable.filter((token) => token.role === "start");
+  const deadline = usable.find((token) => token.role === "deadline");
+  const bare = usable.filter((token) => token.role === "bare");
+
+  const distinctStartTexts = new Set(starts.map((token) => token.text));
+  if (distinctStartTexts.size > 1) {
+    return clarification(
+      "ambiguous_date_scope",
+      `بیش از یک تاریخ شروع آمده است: ${[...distinctStartTexts].map((value) => `«${value}»`).join(" و ")}. کدام را می‌خواهی؟`,
+      `More than one start date appears: ${[...distinctStartTexts].map((value) => `"${value}"`).join(" and ")}. Which one should I use?`,
+    );
+  }
+  // A date that merely sits in a fragment without a scheduling verb («برنامه
+  // امروز رو» + «نشون بده» + «ولی فردا رو بچین») must not compete with the day
+  // named by the clause that actually plans.
+  const bareWithVerb = bare.filter((token) => WRITE_SCHEDULE_VERB.test(withoutScheduleNoun(token.clauseText)));
+  const barePool = bareWithVerb.length ? bareWithVerb : bare;
+  const chosen = starts[0] ?? (barePool.length === 1 ? barePool[0] : undefined);
+  if (chosen) {
+    const rivals = usable.filter((token) =>
+      token !== chosen && token.text !== chosen.text && token.clauseText === chosen.clauseText);
+    const alternative = rivals.some((rival) => {
+      const [left, right] = chosen.index < rival.index ? [chosen, rival] : [rival, chosen];
+      return ALTERNATIVE_MARKER.test(chosen.clauseText.slice(left.end, right.index));
+    });
+    if (alternative) {
+      return clarification(
+        "ambiguous_date_scope",
+        `بین «${chosen.text}» و ${rivals.map((rival) => `«${rival.text}»`).join(" و ")} کدام روز را می‌خواهی؟`,
+        `Should I start on "${chosen.text}" or ${rivals.map((rival) => `"${rival.text}"`).join(" or ")}?`,
+      );
+    }
+    const scope = validateToken(chosen, timezone, now, durationDays);
+    if (scope.kind === "resolved") {
+      if (deadline) {
+        const endAfterDays = validateEndToken(deadline, timezone, now);
+        if (endAfterDays !== null) scope.endAfterDays = endAfterDays;
+      }
+      return scope;
+    }
+    return scope;
+  }
+
+  // Two bare days in one clause («فردا یا امروز») offer alternatives, not a start.
+  const distinctBareTexts = new Set(barePool.map((token) => token.text));
+  if (distinctBareTexts.size > 1) {
+    return clarification(
+      "ambiguous_date_scope",
+      `برای شروع، بین ${[...distinctBareTexts].map((value) => `«${value}»`).join(" و ")} کدام روز را می‌خواهی؟`,
+      `Which start day do you want: ${[...distinctBareTexts].map((value) => `"${value}"`).join(" or ")}?`,
+    );
+  }
+
+  // A malformed or unsupported date that belongs to the actionable request must
+  // never be hidden behind a valid date in another clause.
+  const brokenStart = usable.find((token) =>
+    token.role === "start" || token.role === "bare"
+      ? token.kind.kind === "unsupportedCalendar"
+        || (token.kind.kind === "isoDate" && !isValidGregorianDate(token.kind.year, token.kind.month, token.kind.day))
+      : false);
+  if (brokenStart) return validateToken(brokenStart, timezone, now, durationDays);
+
+  const negatedDate = tokens
+    .filter((token) => token.role === "ignored" && token.clauseRole === "negated")
+    .find((token) => token.kind.kind !== "unsupportedCalendar");
   if (negatedDate) {
-    return {
-      kind: "clarification",
-      reason: "negated_date_scope",
-      message: `تاریخ «${negatedDate.text}» در جملهٔ منفی آمده است؛ برای کدام روز برنامه‌ریزی شود؟`,
-      messageEn: `The date "${negatedDate.text}" appears only in a clause I must not schedule. Which day should I plan for?`,
-    };
+    return clarification(
+      "negated_date_scope",
+      `تاریخ «${negatedDate.text}» فقط در جملهٔ منفی آمده است؛ برای کدام روز برنامه‌ریزی شود؟`,
+      `The date "${negatedDate.text}" appears only in a clause I must not schedule. Which day should I plan for?`,
+    );
   }
-  return { kind: "none" };
+  return durationDays === null ? { kind: "none" } : { kind: "none", durationDays };
 }
 
 /**
@@ -268,7 +495,8 @@ export function extractScheduleStartScope(text: string, now: Date, timezone: str
  * - `null` means the request stated no start at all (never "invalid input");
  * - `'clarify'` means a start *was* stated but cannot be used safely (impossible
  *   calendar date, past date, outside 0..30, unsupported calendar, a date that
- *   only appears in a negated clause, or two alternative dates).
+ *   only appears in a negated clause, a stated duration that runs past the
+ *   horizon, or two competing start dates).
  *
  * Callers must branch on the three cases: a clarification is not authorization.
  */
