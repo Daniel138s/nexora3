@@ -18,6 +18,7 @@ import {
   selectChatToolNames,
 } from "../src/modules/ai/chat-context-router.js";
 import { classifySemanticIntent } from "../src/modules/ai/semantic-intent.js";
+import { discoverTools, interpretTurn } from "../src/modules/ai/routing/native-routing.js";
 import { aiBrainV3Cases, evalCategories, type EvalCase } from "../tests/fixtures/ai-brain-v3-eval.js";
 
 type Verdict = { check: string; ok: boolean; detail?: string };
@@ -80,7 +81,40 @@ function evaluate(testCase: EvalCase) {
   };
 }
 
-const results = aiBrainV3Cases.map(evaluate);
+/** Track B — the Phase 2A native pipeline on top of the same deterministic inputs. */
+function evaluateNative(testCase: EvalCase) {
+  const messages = [
+    ...(testCase.history ?? []).map((turn) => ({ role: turn.role, content: turn.content })),
+    { role: "user" as const, content: testCase.text },
+  ];
+  const frame = buildDialogueFrame(messages as never);
+  const deterministicIntent = resolveChatContextIntent(messages as never, frame);
+  const routingText = buildIntentContextText(messages as never, frame);
+  const semantic = classifySemanticIntent(routingText);
+  const interpretation = interpretTurn({ deterministicIntent, semantic, understanding: null });
+  const discovery = discoverTools({ text: routingText, semantic, interpretation });
+  const tools = discovery.names;
+
+  const verdicts: Verdict[] = [];
+  verdicts.push({ check: "intent", ok: interpretation.intent === testCase.expected.intent, detail: `expected ${testCase.expected.intent}, got ${interpretation.intent} (${interpretation.source})` });
+  for (const tool of testCase.expected.includes ?? []) {
+    verdicts.push({ check: `exposes:${tool}`, ok: tools.includes(tool), detail: tools.join(",") });
+  }
+  for (const tool of testCase.expected.excludes ?? []) {
+    verdicts.push({ check: `hides:${tool}`, ok: !tools.includes(tool), detail: tools.join(",") });
+  }
+  const failures = verdicts.filter((verdict) => !verdict.ok);
+  return {
+    id: testCase.id, category: testCase.category, text: testCase.text,
+    expected: testCase.expected,
+    actual: { intent: interpretation.intent, source: interpretation.source, tools, withheld: discovery.withheld },
+    verdicts, failures, passed: failures.length === 0,
+  };
+}
+
+const track = (process.argv.find((arg) => arg.startsWith("--track=")) ?? "--track=A").split("=")[1];
+const evaluateCase = track === "B" ? evaluateNative : evaluate;
+const results = aiBrainV3Cases.map(evaluateCase);
 const total = results.length;
 const passed = results.filter((result) => result.passed).length;
 
@@ -109,7 +143,8 @@ const failureKinds = results.flatMap((result) => result.failures).reduce<Record<
 
 const report = {
   generatedAt: new Date().toISOString(),
-  mode: "deterministic (no live model)",
+  mode: track === "B" ? "native routing (Phase 2A, deterministic inputs, no live model)" : "deterministic (no live model)",
+  track,
   total,
   passed,
   failed: total - passed,
@@ -123,7 +158,7 @@ const jsonIndex = process.argv.indexOf("--json");
 const jsonPath = jsonIndex > -1 ? process.argv[jsonIndex + 1]! : "/tmp/ai-brain-v3-eval.json";
 writeFileSync(jsonPath, JSON.stringify(report, null, 2));
 
-console.log(`AI Brain V3 evaluation — ${passed}/${total} passed (${report.passRate * 100}%)`);
+console.log(`AI Brain V3 evaluation [track ${track}] — ${passed}/${total} passed (${report.passRate * 100}%)`);
 for (const row of byCategory) console.log(`  ${row.category} ${row.title.padEnd(42)} ${row.passed}/${row.total}  ${row.failedIds.join(" ")}`);
 console.log(`  failures: ${JSON.stringify(failureKinds)}`);
 if (process.argv.includes("--verbose")) {
