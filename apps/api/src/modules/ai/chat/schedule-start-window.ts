@@ -14,7 +14,10 @@ export type ScheduleClarificationReason =
   | "beyond_horizon"
   | "unsupported_date"
   | "negated_date_scope"
-  | "ambiguous_date_scope";
+  | "ambiguous_date_scope"
+  | "invalid_duration"
+  | "inverted_range"
+  | "ambiguous_duration";
 
 export type ScheduleStartScope =
   | {
@@ -107,6 +110,14 @@ const UNSUPPORTED_CALENDAR_PATTERN = /(?:1[34]\d{2}[/\-.]\d{1,2}[/\-.]\d{1,2}|\d
 const NUMBER_SOURCE = /(-?\d+(?:[.,]\d+)?)/.source;
 const numberStartsMidToken = /[\p{L}\p{N}.,\-]/u;
 
+/** Persian word numbers that commonly appear in a planning window («برای سه روز»). */
+const FA_WORD_DAYS: Record<string, number> = {
+  "یک": 1, "دو": 2, "سه": 3, "چهار": 4, "پنج": 5, "شش": 6, "شیش": 6, "هفت": 7, "هشت": 8, "نه": 9,
+  "ده": 10, "یازده": 11, "دوازده": 12, "سیزده": 13, "چهارده": 14, "پانزده": 15, "شانزده": 16,
+  "هفده": 17, "هجده": 18, "نوزده": 19, "بیست": 20, "سی": 30,
+};
+const FA_WORD_SOURCE = Object.keys(FA_WORD_DAYS).sort((left, right) => right.length - left.length).join("|");
+
 /** «20 روز دیگه», «in 20 days», «20 days from now» — an explicit day offset. */
 const OFFSET_DAYS_PATTERNS: RegExp[] = [
   new RegExp(NUMBER_SOURCE + /\s*روز(?:ی)?\s*(?:دیگه|دیگر|بعد|بعدتر)/.source, "gu"),
@@ -117,6 +128,9 @@ const OFFSET_DAYS_PATTERNS: RegExp[] = [
 /** Number of whole local days a stated duration covers («به مدت 14 روز», «for 14 days»). */
 const DURATION_PATTERNS: RegExp[] = [
   new RegExp(/(?:به\s*مدت|مدت|بمدت)\s*/.source + NUMBER_SOURCE + /\s*(?:روز|روزه|هفته|ساعت)?/.source, "gu"),
+  // «برای سه روز», «برای ۳ روز» — a planning window, not an offset («برای ۳ روز دیگه» is).
+  new RegExp(/(?:برای|براى)\s*/.source + NUMBER_SOURCE + /\s*(?:روز|روزه|هفته)(?!\s*(?:دیگه|دیگر|بعد|بعدتر|later|from\s+now))/.source, "gu"),
+  new RegExp("(?:برای|براى|به\\s*مدت|مدت)\\s*(" + FA_WORD_SOURCE + ")\\s*(?:روز|روزه|هفته)(?!\\s*(?:دیگه|دیگر|بعد|بعدتر|later|from\\s+now))", "gu"),
   new RegExp(/(?:for|lasting|duration\s+of)\s+/.source + NUMBER_SOURCE + /\s*(?:days?|weeks?)/.source, "giu"),
   new RegExp(NUMBER_SOURCE + /[- ]days?\s+(?:plan|window|schedule)/.source, "giu"),
 ];
@@ -201,10 +215,26 @@ function maskSpans(text: string, spans: Array<{ index: number; end: number }>): 
  * mistaken for a start offset («از ۲۰ روز دیگه به مدت ۱۴ روز»).
  */
 function readDurationDays(clause: string): { durationDays: number | null; invalid: boolean; masked: string } {
+  const read = collectDurationMentions(clause);
   let durationDays: number | null = null;
+  for (const mention of read.mentions) {
+    durationDays = durationDays === null ? mention.value : Math.max(durationDays, mention.value);
+  }
+  return { durationDays, invalid: read.invalid, masked: read.masked };
+}
+
+/**
+ * Every explicit «به مدت N روز/هفته» / «for N days» in one clause. Two different
+ * values are a conflict (or an alternative), never a reason to pick the bigger one.
+ */
+function collectDurationMentions(clause: string): {
+  mentions: Array<{ value: number; index: number; end: number }>;
+  invalid: boolean;
+  masked: string;
+} {
+  const mentions: Array<{ value: number; index: number; end: number }> = [];
   let invalid = false;
   const spans: Array<{ index: number; end: number }> = [];
-  const durations: Array<{ index: number; end: number; value: number; unitDays: number }> = [];
 
   // Only an explicit «به مدت / for» phrase states a planning duration; a bare
   // «3 روز» elsewhere may be an offset or a block length.
@@ -212,8 +242,8 @@ function readDurationDays(clause: string): { durationDays: number | null; invali
   for (const pattern of explicit) {
     for (const match of clause.matchAll(pattern)) {
       if (match.index > 0 && numberStartsMidToken.test(clause[match.index - 1]!)) continue;
-      const raw = match[1]!;
-      const value = Number(raw.replace(",", "."));
+      const raw = match[1] ?? match[0];
+      const value = /^[\d۰-۹٠-٩.,-]+$/u.test(raw.trim()) ? Number(raw.replace(",", ".")) : (FA_WORD_DAYS[raw.trim()] ?? Number.NaN);
       const text = match[0];
       spans.push({ index: match.index, end: match.index + text.length });
       const isHours = /ساعت/u.test(text);
@@ -224,18 +254,15 @@ function readDurationDays(clause: string): { durationDays: number | null; invali
         invalid = true;
         continue;
       }
-      durations.push({ index: match.index, end: match.index + text.length, value: value * unitDays, unitDays });
+      mentions.push({ index: match.index, end: match.index + text.length, value: value * unitDays });
     }
-  }
-  for (const entry of durations) {
-    durationDays = durationDays === null ? entry.value : Math.max(durationDays, entry.value);
   }
   for (const pattern of [DURATION_HOURS_PATTERN, DURATION_WEEKS_PATTERN]) {
     for (const match of clause.matchAll(new RegExp(pattern.source, "giu"))) {
       spans.push({ index: match.index, end: match.index + match[0].length });
     }
   }
-  return { durationDays, invalid, masked: maskSpans(clause, spans) };
+  return { mentions, invalid, masked: maskSpans(clause, spans) };
 }
 
 /** «tomorrow's schedule» / «the schedule» name an object, they do not plan anything. */
@@ -254,6 +281,60 @@ function isReadOnlyClause(clause: string, role: UtteranceClauseRole): boolean {
 
 /** «فردا یا پس فردا» offers two days: asking is safer than picking one. */
 const ALTERNATIVE_MARKER = /(?:\bor\b|(?:^|\s)یا(?:\s|$))/u;
+
+/** «نه،» / «no,» / «actually» / «ببخشید» restate the duration instead of adding one. */
+const EXPLICIT_CORRECTION = /(?:^|[\s،,])(?:نه(?!\s*(?:روز|روزه|هفته))|ببخشید|منظورم(?:\s+اینه)?|no(?!\s+(?:days?|weeks?))|rather|actually|i\s+mean)(?:[\s،,]+)/iu;
+
+/** Marks "two durations were stated" without inventing a value for them. */
+const CONFLICTING_DURATION = -1;
+
+function applyExplicitCorrection(text: string): string {
+  // An explicit correction keeps the start and replaces only the value it corrects:
+  // «از فردا به مدت ۳ روز، نه، ۵ روز» plans from tomorrow for five days.
+  const marker = EXPLICIT_CORRECTION.exec(text);
+  if (!marker) return text;
+  const before = text.slice(0, marker.index);
+  const after = text.slice(marker.index + marker[0].length);
+  if (!/[\p{L}\p{N}]/u.test(after)) return text;
+  const corrected = String(after).match(new RegExp(NUMBER_SOURCE + /\s*(?:روز|روزه|هفته|days?|weeks?)/.source, "iu"));
+  let kept = before;
+  if (corrected) {
+    // Drop the duration the user just replaced, keep everything else in that part.
+    kept = before.replace(DURATION_PATTERNS[0]!, " ");
+    kept = kept.replace(/(?:به\s*مدت|مدت|for)\s*/giu, " ");
+    const value = corrected[0].trim();
+    return `${kept} به مدت ${value} ${after}`;
+  }
+  return `${kept} ${after}`;
+}
+
+/**
+ * The single duration of the request, `null` when none is stated, or the conflict
+ * marker when the user stated several different ones without choosing («۳ روز یا
+ * ۵ روز»). The larger value is never selected silently.
+ */
+function pickDurationDays(
+  mentions: Array<{ value: number; clauseIndex: number; index: number; end: number }>,
+  clauses: Array<{ text: string }>,
+): number | null {
+  if (mentions.length === 0) return null;
+  const distinct = new Set(mentions.map((mention) => mention.value));
+  if (distinct.size === 1) return mentions[0]!.value;
+  // An alternative inside one clause («۳ روز یا ۵ روز») is a question, not data.
+  const ordered = [...mentions].sort((left, right) => left.clauseIndex - right.clauseIndex || left.index - right.index);
+  for (let index = 1; index < ordered.length; index += 1) {
+    const previous = ordered[index - 1]!;
+    const current = ordered[index]!;
+    const between = previous.clauseIndex === current.clauseIndex
+      ? clauses[current.clauseIndex]!.text.slice(previous.end, current.index)
+      : clauses.slice(previous.clauseIndex, current.clauseIndex + 1).map((clause) => clause.text).join(" ");
+    if (current.value !== previous.value && !ALTERNATIVE_MARKER.test(between) && !/[,،]/.test(between)) {
+      // Two unrelated durations: still a conflict, never a silent maximum.
+      return CONFLICTING_DURATION;
+    }
+  }
+  return CONFLICTING_DURATION;
+}
 
 function roleForToken(clause: string, token: { index: number; end: number }, clauseRole: UtteranceClauseRole): TemporalRole {
   if (isReadOnlyClause(clause, clauseRole)) return "ignored";
@@ -425,6 +506,13 @@ function validateEndBound(
         `پایان «${token.text}» گذشته است؛ پایان را در آینده بگویید.`,
         `The end "${token.text}" is in the past. Which future end should I use?`);
     }
+    if (offset > MAX_SCHEDULE_START_OFFSET_DAYS) {
+      return clarification(
+        "beyond_horizon",
+        `پایان «${token.text}» بیرون از بازهٔ ${MAX_SCHEDULE_START_OFFSET_DAYS} روزهٔ برنامه‌ریزی است؛ پایان نزدیک‌تری بگویید.`,
+        `The end "${token.text}" is beyond the ${MAX_SCHEDULE_START_OFFSET_DAYS}-day planning horizon. Which nearer end date should I use?`,
+      );
+    }
     return { kind: "ok", endAfterDays: offset };
   }
   if (token.kind.kind === "weekday") {
@@ -457,18 +545,28 @@ function validateEndToken(token: TemporalToken, timezone: string, now: Date): nu
  */
 export function extractScheduleStartScope(text: string, now: Date, timezone: string): ScheduleStartScope {
   if (!Number.isFinite(now.getTime())) throw new RangeError("now must be a valid Date");
-  const clauses = classifyUtteranceClauses(text);
+  // An explicit correction replaces what came before it: «۳ روز، نه، ۵ روز» means 5.
+  const effectiveText = applyExplicitCorrection(normalizeDialogueText(text));
+  const clauses = classifyUtteranceClauses(effectiveText);
 
-  let durationDays: number | null = null;
   let invalidDuration = false;
+  const mentions: Array<{ value: number; clauseIndex: number; index: number; end: number }> = [];
   const tokens: TemporalToken[] = [];
-  for (const clause of clauses) {
-    const duration = readDurationDays(clause.text);
+  clauses.forEach((clause, clauseIndex) => {
+    const duration = collectDurationMentions(clause.text);
     if (duration.invalid) invalidDuration = true;
-    if (duration.durationDays !== null) {
-      durationDays = durationDays === null ? duration.durationDays : Math.max(durationDays, duration.durationDays);
-    }
+    for (const mention of duration.mentions) mentions.push({ ...mention, clauseIndex });
     tokens.push(...collectTokens(clause.text, clause.role));
+  });
+  const durationDays = pickDurationDays(mentions, clauses);
+
+  if (durationDays === CONFLICTING_DURATION) {
+    const values = [...new Set(mentions.map((mention) => mention.value))].sort((left, right) => left - right);
+    return clarification(
+      "ambiguous_duration",
+      `بیش از یک مدت آمده است: ${values.map((value) => `${value} روز`).join(" یا ")}. کدام مدت را می‌خواهی؟`,
+      `More than one duration appears: ${values.map((value) => `${value} days`).join(" or ")}. Which duration should I use?`,
+    );
   }
 
   // «برای امروز فقط گزارش بده» is split into «برای امروز» + «گزارش بده»: the read

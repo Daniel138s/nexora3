@@ -102,6 +102,7 @@ const proposeScheduleArgs = z.object({
   horizonDays: z.number().int().min(1).max(30).optional(),
   taskIds: z.array(z.uuid()).min(1).max(100).optional(),
   startAfterDays: z.number().int().min(0).max(30).optional(),
+  endAfterDays: z.number().int().min(0).max(30).optional(),
   dailyCapacityMinutes: z.number().int().min(1).max(1440).optional(),
 }).strict();
 const proposeRescheduleArgs = z.object({
@@ -891,8 +892,14 @@ const TOOLS: Tool[] = [
     summarize: () => "Generate a unified personal and team work schedule",
     execute: async (userId, args) => {
       const startAfterDays = args.startAfterDays ?? 0;
+      // An explicit window (end date or duration) fixes the last planned day; the
+      // default horizon is only used when the user did not bound the request.
+      const requestedEnd = args.endAfterDays;
+      const boundedHorizon = requestedEnd !== undefined
+        ? Math.max(startAfterDays, Math.min(30, requestedEnd))
+        : Math.min(30, 14 + startAfterDays);
       const result = await proposeMyWorkSchedule(userId, {
-        horizonDays: args.horizonDays ?? Math.min(30, 14 + startAfterDays),
+        horizonDays: boundedHorizon,
         ...(args.taskIds ? { taskIds: args.taskIds } : {}),
         ...(args.startAfterDays !== undefined ? { startAfterDays: args.startAfterDays } : {}),
         ...(args.dailyCapacityMinutes !== undefined ? { dailyCapacityMinutes: args.dailyCapacityMinutes } : {}),

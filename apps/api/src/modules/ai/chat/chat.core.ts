@@ -3678,7 +3678,15 @@ async function runToolCall(
       return { callId: call.id, name: call.name, content: startScope.message, isError: true };
     }
     const requestedStartAfterDays = startScope.kind === "resolved" ? startScope.startAfterDays : undefined;
-    const { startAfterDays: _modelStartAfterDays, ...modelInput } = raw as Record<string, unknown>;
+    // The end of the requested window is a server fact too: an explicit end date
+    // or an explicit duration bounds the last day of the plan, and the model
+    // cannot widen it («از فردا فقط برای سه روز» stays three days).
+    const requestedEndAfterDays = startScope.kind === "resolved"
+      ? startScope.endAfterDays ?? (startScope.durationDays !== undefined && requestedStartAfterDays !== undefined
+        ? requestedStartAfterDays + startScope.durationDays - 1
+        : undefined)
+      : undefined;
+    const { startAfterDays: _modelStartAfterDays, endAfterDays: _modelEndAfterDays, horizonDays: _modelHorizonDays, ...modelInput } = raw as Record<string, unknown>;
     effectiveCall = {
       ...effectiveCall,
       input: {
@@ -3686,6 +3694,7 @@ async function runToolCall(
         ...(activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0
           ? { taskIds: activeGoal.associatedTasks } : {}),
         ...(requestedStartAfterDays !== undefined ? { startAfterDays: requestedStartAfterDays } : {}),
+        ...(requestedEndAfterDays !== undefined ? { endAfterDays: requestedEndAfterDays } : {}),
         ...(activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0 && activeGoal.availableDailyMinutes
           ? { dailyCapacityMinutes: activeGoal.availableDailyMinutes } : {}),
       },
