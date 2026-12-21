@@ -247,23 +247,28 @@ export function AssistantProductPage() {
   const chatFeedbackShown = chatFeedback ?? runState.feedback;
   useEffect(() => subscribeChatRun(runKey, setRunState), [runKey]);
   useEffect(() => {
-    if (runState.conversationId && runState.conversationId !== conversationId) {
-      setConversationId(runState.conversationId);
+    // Read the run that belongs to the *current* key instead of a snapshot captured
+    // for the previous one: switching to B must never be undone by A's late state.
+    const current = getChatRunState(runKey);
+    const pendingKey = conversationRunKey(identity, null);
+    const inPendingContext = runKey === pendingKey && (startFresh || conversationId === null);
+    if (current.conversationId && inPendingContext && current.conversationId !== conversationId) {
+      setConversationId(current.conversationId);
       setStartFresh(false);
     }
-    if (runState.phase === "settled" || runState.phase === "stopped" || runState.phase === "failed") {
+    if (current.phase === "settled" || current.phase === "stopped" || current.phase === "failed") {
       setPendingQuestion("");
-      if (runState.phase === "failed" && runState.feedback) {
-        setMessage(runState.prompt);
+      if (current.phase === "failed" && current.feedback) {
+        setMessage(current.prompt);
       }
     }
     // A finished run keeps its answer until the server copy can replace it, otherwise
     // coming back to a conversation that finished in the background would show nothing.
     const persisted = (messages.data ?? []).some(
-      (item) => item.role === "assistant" && item.content === runState.answer,
+      (item) => item.role === "assistant" && item.content === current.answer,
     );
-    if (runState.phase === "settled" && persisted) clearChatRun(runKey);
-  }, [runState, conversationId, runKey, messages.data]);
+    if (current.phase === "settled" && persisted) clearChatRun(runKey);
+  }, [runState, conversationId, runKey, messages.data, startFresh, identity]);
 
   const tasksContext = useQuery({
     queryKey: ["tasks", "assistant-context", activeWorkspace?.id],
@@ -593,7 +598,11 @@ export function AssistantProductPage() {
     }
   }
 
-  const busy = runState.active || createConversation.isPending;
+  // A running response must never lock navigation; only an in-flight conversation
+  // creation disables the navigation controls, and each action has its own state.
+  const creatingConversation = createConversation.isPending;
+  const busy = runState.active || creatingConversation;
+  const canNavigate = !creatingConversation;
 
   return (
     <div className="product-page assistant-page assistant-page-v14 assistant-page-v15">
@@ -601,7 +610,7 @@ export function AssistantProductPage() {
         <aside id="assistant-conversation-sidebar" className="assistant-conversation-sidebar assistant-conversation-sidebar-v15" aria-label={t("گفتگوهای قبلی", "Conversation history")}>
           <div className="assistant-conversation-sidebar-top">
             <label className="assistant-history-search"><Search size={14} /><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
-            <button type="button" className="assistant-sidebar-new-chat" disabled={busy} onClick={newChat}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</button>
+            <button type="button" className="assistant-sidebar-new-chat" disabled={!canNavigate} onClick={newChat}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</button>
           </div>
           <div className="assistant-conversation-sidebar-list">
             {conversations.isPending ? <p className="assistant-history-empty"><LoaderCircle size={15} className="assistant-spin" />{t("در حال بارگذاری…", "Loading conversations…")}</p> : conversations.isError ? <div className="assistant-history-empty"><p>{t("تاریخچه بارگذاری نشد.", "Could not load history.")}</p><button type="button" onClick={() => void conversations.refetch()}>{t("تلاش دوباره", "Try again")}</button></div> : conversationGroups.length ? conversationGroups.map((group) => (
@@ -609,7 +618,7 @@ export function AssistantProductPage() {
                 <h3>{group.label}</h3>
                 {group.items.map((conversation) => (
                   <div key={conversation.id} className={`assistant-conversation-row ${conversation.id === conversationId ? "is-selected" : ""}`}>
-                    <button type="button" className="assistant-conversation-row-select" disabled={busy} onClick={() => chooseConversation(conversation.id)}>
+                    <button type="button" className="assistant-conversation-row-select" disabled={!canNavigate} onClick={() => chooseConversation(conversation.id)}>
                       <span className="assistant-conversation-row-icon"><Sparkles size={15} /></span>
                       <span className="assistant-conversation-row-copy"><strong>{conversation.title}</strong><small>{conversation.preview || t("گفتگوی جدید", "New conversation")}</small></span>
                       <time>{formatMessageTime(conversation.lastMessageAt, locale, timezone)}</time>
@@ -632,7 +641,7 @@ export function AssistantProductPage() {
             <div className="assistant-chat-toolbar">
               <Link href="/agent" className="assistant-chat-icon-tool" aria-label={t("اجرای مأموریت", "Run a mission")} title={t("اجرای مأموریت", "Run a mission")}><WandSparkles size={16} /></Link>
               <div className="assistant-history-wrap" ref={historyWrapRef}>
-                <button type="button" className={`assistant-chat-icon-tool assistant-history-button ${historyOpen ? "is-open" : ""}`} aria-label={t("تاریخچه", "History")} title={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={busy} onClick={() => { setHistoryOpen((open) => !open); setConversationMenuId(null); document.getElementById("assistant-conversation-sidebar")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }}><History size={16} /></button>
+                <button type="button" className={`assistant-chat-icon-tool assistant-history-button ${historyOpen ? "is-open" : ""}`} aria-label={t("تاریخچه", "History")} title={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={!canNavigate} onClick={() => { setHistoryOpen((open) => !open); setConversationMenuId(null); document.getElementById("assistant-conversation-sidebar")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }}><History size={16} /></button>
               </div>
               <button type="button" className={`assistant-chat-icon-tool assistant-context-toggle ${contextOpen ? "is-active" : ""}`} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} aria-expanded={contextOpen} onClick={() => setContextOpen((open) => !open)}><FolderKanban size={16} /></button>
               <div className={`assistant-chat-status assistant-chat-status-v14 ${busy ? "is-busy" : ""}`}><span />{busy ? t("در حال پاسخ‌گویی", "Working") : t("آماده پاسخ‌گویی", "Ready")}</div>
@@ -648,7 +657,7 @@ export function AssistantProductPage() {
               <p className="assistant-welcome-eyebrow">NEXORA INTELLIGENCE</p>
               <h3>{t("از کجا شروع کنیم؟", "What would you like to work on?")}</h3>
               <p className="assistant-welcome-copy">{t("درباره وظایف، پروژه‌ها یا برنامه‌ات بپرس. NEXORA فقط از اطلاعاتی استفاده می‌کند که در فضای کاری به آن دسترسی دارد.", "Ask about your tasks, projects or schedule. NEXORA uses only the workspace information it can access.")}</p>
-              <div className="assistant-welcome-prompts assistant-welcome-prompts-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={busy} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span><strong>{suggestion.label}</strong><ArrowRight size={14} /></button>)}</div>
+              <div className="assistant-welcome-prompts assistant-welcome-prompts-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={!canNavigate} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span><strong>{suggestion.label}</strong><ArrowRight size={14} /></button>)}</div>
             </div>}
 
             {(messages.data ?? []).filter((item) => item.id !== regeneratingMessageId).map((item) => <div key={item.id} className={`assistant-message-row assistant-message-row-v13 assistant-message-row-v14 ${item.role === "user" ? "is-user" : "is-assistant"}`}>
@@ -687,9 +696,9 @@ export function AssistantProductPage() {
           </div>
 
           <div className="assistant-composer-area assistant-composer-area-v14">
-            <div className="assistant-prompt-chips assistant-prompt-chips-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={busy} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span>{suggestion.label}</button>)}</div>
+            <div className="assistant-prompt-chips assistant-prompt-chips-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={!canNavigate} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span>{suggestion.label}</button>)}</div>
             <form className="assistant-product-composer assistant-product-composer-v13 assistant-product-composer-v14" onSubmit={(event) => void submit(event)}>
-              <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={busy} />
+              <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={creatingConversation} />
               {runState.active ? <button type="button" className="assistant-stop-button" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")}><Square size={14} fill="currentColor" /></button> : <button type="submit" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")}>{createConversation.isPending ? <LoaderCircle size={17} className="assistant-spin" /> : <Send size={17} />}</button>}
             </form>
             <div className="assistant-composer-caption assistant-composer-caption-v14"><span>{t("Enter برای ارسال · Shift + Enter برای خط جدید", "Enter to send · Shift + Enter for a new line")}</span><span><Sparkles size={13} />{t("تغییرات فقط با تأیید تو اجرا می‌شوند", "Actions require your approval")}</span></div>
@@ -720,10 +729,10 @@ export function AssistantProductPage() {
           <section className="assistant-context-card assistant-quick-actions-v13 assistant-context-card-v14">
             <div className="assistant-context-card-heading"><span><Zap size={16} /></span><h3>{t("شروع سریع", "Quick starts")}</h3></div>
             <div className="assistant-quick-action-grid assistant-quick-action-grid-v14">
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("یک وظیفه جدید برای من تعریف کن و قبل از ثبت جزئیاتش را پیشنهاد بده.", "Help me draft a new task and suggest its details before creating it.")); composerRef.current?.focus(); }}><span><Plus size={16} /></span><strong>{t("ایجاد وظیفه", "Create a task")}</strong><small>{t("ایده را به کار تبدیل کن", "Turn an idea into a task")}</small></button>
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("برای کارهای مهمم یک بازه تمرکز مناسب پیشنهاد بده.", "Find a good focus block for my important tasks.")); composerRef.current?.focus(); }}><span><Clock3 size={16} /></span><strong>{t("زمان تمرکز", "Focus time")}</strong><small>{t("زمان مناسب برای تمرکز", "Find time for focused work")}</small></button>
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("پیشرفت پروژه فعال را بررسی کن و اگر لازم است پیشنهاد اصلاح بده.", "Review the active project and suggest any needed adjustments.")); composerRef.current?.focus(); }}><span><Target size={16} /></span><strong>{t("به‌روزرسانی پروژه", "Project update")}</strong><small>{t("بررسی وضعیت و پیشرفت", "Review status and progress")}</small></button>
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("یک گزارش کوتاه از وضعیت کارها و روند پیشرفتم تهیه کن.", "Give me a concise overview of my work and recent progress.")); composerRef.current?.focus(); }}><span><Users size={16} /></span><strong>{t("نمای کلی کارها", "Work overview")}</strong><small>{t("خلاصه وضعیت فضای کاری", "Get a workspace overview")}</small></button>
+              <button type="button" disabled={!canNavigate} onClick={() => { setMessage(t("یک وظیفه جدید برای من تعریف کن و قبل از ثبت جزئیاتش را پیشنهاد بده.", "Help me draft a new task and suggest its details before creating it.")); composerRef.current?.focus(); }}><span><Plus size={16} /></span><strong>{t("ایجاد وظیفه", "Create a task")}</strong><small>{t("ایده را به کار تبدیل کن", "Turn an idea into a task")}</small></button>
+              <button type="button" disabled={!canNavigate} onClick={() => { setMessage(t("برای کارهای مهمم یک بازه تمرکز مناسب پیشنهاد بده.", "Find a good focus block for my important tasks.")); composerRef.current?.focus(); }}><span><Clock3 size={16} /></span><strong>{t("زمان تمرکز", "Focus time")}</strong><small>{t("زمان مناسب برای تمرکز", "Find time for focused work")}</small></button>
+              <button type="button" disabled={!canNavigate} onClick={() => { setMessage(t("پیشرفت پروژه فعال را بررسی کن و اگر لازم است پیشنهاد اصلاح بده.", "Review the active project and suggest any needed adjustments.")); composerRef.current?.focus(); }}><span><Target size={16} /></span><strong>{t("به‌روزرسانی پروژه", "Project update")}</strong><small>{t("بررسی وضعیت و پیشرفت", "Review status and progress")}</small></button>
+              <button type="button" disabled={!canNavigate} onClick={() => { setMessage(t("یک گزارش کوتاه از وضعیت کارها و روند پیشرفتم تهیه کن.", "Give me a concise overview of my work and recent progress.")); composerRef.current?.focus(); }}><span><Users size={16} /></span><strong>{t("نمای کلی کارها", "Work overview")}</strong><small>{t("خلاصه وضعیت فضای کاری", "Get a workspace overview")}</small></button>
             </div>
           </section>
         </aside>}

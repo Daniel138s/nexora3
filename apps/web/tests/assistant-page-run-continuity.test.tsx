@@ -164,13 +164,14 @@ describe("assistant page — a run outlives the page", () => {
     expect(streamCalls.length).toBe(1);
   });
 
-  it("opens another conversation while a run is active without touching that run", async () => {
+  it("remounting the page does not abort or duplicate an active run (remount, not conversation switching)", async () => {
     const view = renderPage();
     const request = await send("first conversation");
     request.emit("streaming ");
     view.unmount();
 
-    // A second mount with a fresh conversation must not abort or duplicate the run.
+    // A remount while the run is active must not abort or duplicate it. Real
+    // conversation switching is covered by assistant-conversation-switching.test.tsx.
     renderPage();
     expect(trackedChatRunCount()).toBe(1);
     expect(request.signal.aborted).toBe(false);

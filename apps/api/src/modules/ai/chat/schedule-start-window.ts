@@ -111,6 +111,13 @@ const NUMBER_SOURCE = /(-?\d+(?:[.,]\d+)?)/.source;
 const numberStartsMidToken = /[\p{L}\p{N}.,\-]/u;
 
 /** Persian word numbers that commonly appear in a planning window («برای سه روز»). */
+/** Numeric value of a day count written with Latin/Persian/Arabic digits or a Persian word. */
+function toDayCount(raw: string): number {
+  const text = raw.trim();
+  if (/^[0-9.,-]+$/u.test(text)) return Number(text.replace(",", "."));
+  return FA_WORD_DAYS[text] ?? Number.NaN;
+}
+
 const FA_WORD_DAYS: Record<string, number> = {
   "یک": 1, "دو": 2, "سه": 3, "چهار": 4, "پنج": 5, "شش": 6, "شیش": 6, "هفت": 7, "هشت": 8, "نه": 9,
   "ده": 10, "یازده": 11, "دوازده": 12, "سیزده": 13, "چهارده": 14, "پانزده": 15, "شانزده": 16,
@@ -120,6 +127,8 @@ const FA_WORD_SOURCE = Object.keys(FA_WORD_DAYS).sort((left, right) => right.len
 
 /** «20 روز دیگه», «in 20 days», «20 days from now» — an explicit day offset. */
 const OFFSET_DAYS_PATTERNS: RegExp[] = [
+  // «پنج روز دیگه» — the same offset expressed with a Persian word number.
+  new RegExp("(" + FA_WORD_SOURCE + ")\\s*روز(?:ی)?\\s*(?:دیگه|دیگر|بعد|بعدتر)", "gu"),
   new RegExp(NUMBER_SOURCE + /\s*روز(?:ی)?\s*(?:دیگه|دیگر|بعد|بعدتر)/.source, "gu"),
   new RegExp(/(?:in|after|within)\s+/.source + NUMBER_SOURCE + /\s+days?/.source, "giu"),
   new RegExp(NUMBER_SOURCE + /\s+days?\s+(?:from\s+now|later|from\s+today|ahead)/.source, "giu"),
@@ -243,7 +252,7 @@ function collectDurationMentions(clause: string): {
     for (const match of clause.matchAll(pattern)) {
       if (match.index > 0 && numberStartsMidToken.test(clause[match.index - 1]!)) continue;
       const raw = match[1] ?? match[0];
-      const value = /^[\d۰-۹٠-٩.,-]+$/u.test(raw.trim()) ? Number(raw.replace(",", ".")) : (FA_WORD_DAYS[raw.trim()] ?? Number.NaN);
+      const value = toDayCount(raw);
       const text = match[0];
       spans.push({ index: match.index, end: match.index + text.length });
       const isHours = /ساعت/u.test(text);
@@ -387,7 +396,7 @@ function collectTokens(clause: string, clauseRole: UtteranceClauseRole): Tempora
     for (const match of masked.matchAll(new RegExp(pattern.source, "giu"))) {
       if (match.index > 0 && numberStartsMidToken.test(masked[match.index - 1]!)) continue;
       const raw = match[1]!.replace(",", ".");
-      push(match.index, match.index + match[0].length, match[0], { kind: "offsetDays", days: Number(raw) });
+      push(match.index, match.index + match[0].length, match[0], { kind: "offsetDays", days: toDayCount(raw) });
     }
   }
   for (const match of masked.matchAll(new RegExp(RELATIVE_DAY_PATTERN.source, "giu"))) {

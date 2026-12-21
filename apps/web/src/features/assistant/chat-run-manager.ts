@@ -70,7 +70,9 @@ type Listener = (state: ChatRunState) => void;
 type Run = {
   state: ChatRunState;
   controller: AbortController;
-  /** Every key this run answers to: the start key plus the real conversation key. */
+  /** Key the run was started with; its hub always keeps receiving this run. */
+  originKey: string;
+  /** Keys that currently resolve to this run (the real conversation id after transfer). */
   aliases: Set<string>;
   start: ChatRunStart;
 };
@@ -85,8 +87,9 @@ const IDLE: ChatRunState = {
   active: false,
 };
 
-const runs = new Map<string, Run>();
-/** key → run, including the pending key and the real conversation key. */
+/** Every live run, independent of how it is addressed. */
+const registry = new Set<Run>();
+/** key → run: the origin key until the pending slot is released, then the real id. */
 const index = new Map<string, Run>();
 /** Subscriptions live apart from runs so they survive before the first send. */
 const hubs = new Map<string, Set<Listener>>();
@@ -99,6 +102,9 @@ function snapshot(run: Run): ChatRunState {
 
 function listenersFor(run: Run): Set<Listener> {
   const listeners = new Set<Listener>();
+  // The origin hub is always included, so a subscription made on the pending key
+  // keeps receiving the run after its real conversation id takes over.
+  for (const listener of hubs.get(run.originKey) ?? []) listeners.add(listener);
   for (const alias of run.aliases) {
     for (const listener of hubs.get(alias) ?? []) listeners.add(listener);
   }
@@ -110,8 +116,21 @@ function emit(run: Run) {
   for (const listener of listenersFor(run)) listener(snapshot(run));
 }
 
+/** Strict index lookup: only an owning run answers a key (used to gate a new send). */
 function resolve(key: string): Run | undefined {
   return index.get(key);
+}
+
+/**
+ * Lookup for read paths: the key may have been released when a pending run moved to
+ * its real conversation id, but the run still owns that origin and its subscribers
+ * must keep seeing it.
+ */
+function resolveForRead(key: string): Run | undefined {
+  const direct = index.get(key);
+  if (direct) return direct;
+  for (const run of registry) if (run.originKey === key) return run;
+  return undefined;
 }
 
 /** `<scope>:<conversationId>` — the key a run is addressable by once its id is known. */
@@ -125,11 +144,18 @@ function aliasForConversation(key: string, conversationId: string): string {
   return `${scope}:${conversationId}`;
 }
 
-function bindAlias(run: Run, alias: string) {
-  if (run.aliases.has(alias)) return;
+/**
+ * Hand the run over to its real conversation key and release the pending slot, so
+ * the next brand-new conversation can start instead of colliding with this one.
+ */
+function bindConversation(run: Run, alias: string) {
+  if (run.aliases.has(alias)) {
+    index.set(alias, run);
+    return;
+  }
   run.aliases.add(alias);
   index.set(alias, run);
-  for (const key of run.aliases) runs.set(key, run);
+  if (index.get(run.originKey) === run) index.delete(run.originKey);
 }
 
 /**
@@ -142,7 +168,7 @@ export function subscribeChatRun(key: string, listener: Listener): () => void {
   hub.add(listener);
   hubs.set(key, hub);
 
-  const run = resolve(key);
+  const run = resolveForRead(key);
   listener(run ? snapshot(run) : { ...IDLE });
 
   return () => {
@@ -154,12 +180,12 @@ export function subscribeChatRun(key: string, listener: Listener): () => void {
 }
 
 export function getChatRunState(key: string): ChatRunState {
-  const run = resolve(key);
+  const run = resolveForRead(key);
   return run ? snapshot(run) : { ...IDLE };
 }
 
 export function isChatRunActive(key: string): boolean {
-  return resolve(key)?.state.active ?? false;
+  return resolveForRead(key)?.state.active ?? false;
 }
 
 /**
@@ -173,6 +199,7 @@ export function startChatRun(input: ChatRunStart): boolean {
   const controller = new AbortController();
   const run: Run = {
     controller,
+    originKey: input.key,
     aliases: new Set([input.key]),
     start: input,
     state: {
@@ -185,7 +212,7 @@ export function startChatRun(input: ChatRunStart): boolean {
       active: true,
     },
   };
-  runs.set(input.key, run);
+  registry.add(run);
   index.set(input.key, run);
   emit(run);
 
@@ -198,7 +225,7 @@ export function startChatRun(input: ChatRunStart): boolean {
         if (controller.signal.aborted) return;
         conversationId = created.id;
         run.state = { ...run.state, conversationId, createdConversation: true, phase: "streaming" };
-        bindAlias(run, aliasForConversation(input.key, conversationId));
+        bindConversation(run, aliasForConversation(input.key, conversationId));
         emit(run);
       }
       await input.send({
@@ -246,7 +273,7 @@ export function startChatRun(input: ChatRunStart): boolean {
 
 /** Explicit stop: aborts this conversation's request and ignores any late delta. */
 export function stopChatRun(key: string): boolean {
-  const run = resolve(key);
+  const run = resolveForRead(key);
   if (!run || !run.state.active) return false;
   run.controller.abort();
   run.state = {
@@ -261,12 +288,13 @@ export function stopChatRun(key: string): boolean {
 
 /** Clear a settled run once the page has consumed its result; listeners stay. */
 export function clearChatRun(key: string): void {
-  const run = resolve(key);
+  const run = resolveForRead(key);
   if (!run || run.state.active) return;
   for (const alias of run.aliases) {
     if (index.get(alias) === run) index.delete(alias);
-    runs.delete(alias);
   }
+  if (index.get(run.originKey) === run) index.delete(run.originKey);
+  registry.delete(run);
   run.state = { ...IDLE };
   for (const listener of listenersFor(run)) listener({ ...IDLE });
 }
@@ -276,15 +304,17 @@ export function clearChatRun(key: string): void {
  * predicate is given only the matching scopes are reset (workspace switch).
  */
 export function resetChatRuns(predicate?: (key: string) => boolean): void {
-  for (const [key, run] of [...runs]) {
-    if (predicate && !predicate(key) && ![...run.aliases].some(predicate)) continue;
+  for (const run of [...registry]) {
+    const keys = [run.originKey, ...run.aliases, run.state.conversationId ? aliasForConversation(run.originKey, run.state.conversationId) : ""];
+    if (predicate && !keys.some((key) => key && predicate(key))) continue;
     run.controller.abort("reset");
     run.state = { ...IDLE };
     const listeners = [...listenersFor(run)];
     for (const alias of run.aliases) {
       if (index.get(alias) === run) index.delete(alias);
-      runs.delete(alias);
     }
+    if (index.get(run.originKey) === run) index.delete(run.originKey);
+    registry.delete(run);
     for (const listener of listeners) listener({ ...IDLE });
   }
   if (!predicate) {
@@ -319,8 +349,7 @@ export function getChatRunIdentity(): string | null {
 
 /** Test helper: the number of runs currently tracked. */
 export function trackedChatRunCount(): number {
-  // A single run answers to several keys (pending + real conversation id).
-  return new Set(runs.values()).size;
+  return registry.size;
 }
 
 /** Test helper: the number of live subscriptions. */

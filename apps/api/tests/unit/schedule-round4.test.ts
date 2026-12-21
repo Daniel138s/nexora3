@@ -47,3 +47,47 @@ describe("zero values", () => {
     expect(scope("از فردا به مدت ۰ روز بچین").kind).toBe("clarification");
   });
 });
+
+describe("round 5: inclusive window arithmetic", () => {
+  it("maps start + duration to an inclusive end (start tomorrow, three days -> end offset 3)", () => {
+    const result = scope("از فردا برای سه روز برنامه‌ام رو بچین");
+    expect(result.kind).toBe("resolved");
+    if (result.kind === "resolved") {
+      expect(result.startAfterDays).toBe(1);
+      expect(result.durationDays).toBe(3);
+      expect(result.startAfterDays + result.durationDays! - 1).toBe(3);
+    }
+  });
+
+  it("supports a zero start with a duration (today + three days -> end offset 2)", () => {
+    const result = scope("از امروز برای سه روز برنامه‌ام رو بچین");
+    expect(result.kind).toBe("resolved");
+    if (result.kind === "resolved") {
+      expect(result.startAfterDays).toBe(0);
+      expect(result.durationDays).toBe(3);
+      expect(result.startAfterDays + result.durationDays! - 1).toBe(2);
+    }
+  });
+
+  it("keeps a five-day offset with a seven-day duration (end offset 11)", () => {
+    const result = scope("از پنج روز دیگه برای هفت روز برنامه‌ام رو بچین");
+    expect(result.kind).toBe("resolved");
+    if (result.kind === "resolved") {
+      expect(result.startAfterDays).toBe(5);
+      expect(result.durationDays).toBe(7);
+      expect(result.startAfterDays + result.durationDays! - 1).toBe(11);
+    }
+  });
+
+  it("rejects a duration that would end past the 30-day offset even when the start is valid", () => {
+    // start 2 + 30 days ends at offset 31 > 30, while start 1 + 30 days ends exactly at 30.
+    expect(scope("از فردا به مدت 30 روز برنامه‌ام رو بچین").kind).toBe("resolved");
+    expect(scope("start in 2 days for 30 days").kind).toBe("clarification");
+  });
+
+  it("keeps offset 30 with a one-day duration inside the horizon", () => {
+    const result = scope("start in 30 days for 1 day");
+    expect(result.kind).toBe("resolved");
+    if (result.kind === "resolved") expect(result.startAfterDays).toBe(30);
+  });
+});

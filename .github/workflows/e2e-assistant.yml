@@ -1,0 +1,36 @@
+name: assistant-e2e
+# Manual, isolated run of the AI Assistant continuity browser E2E.
+# Requires a browser download (Playwright CDN) and an isolated PostgreSQL service.
+on:
+  workflow_dispatch:
+
+jobs:
+  assistant-continuity:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nexora_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/nexora_test?schema=public
+      E2E_BASE_URL: http://127.0.0.1:3000
+      E2E_API_ORIGIN: http://127.0.0.1:4000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: "apps/*/package-lock.json" }
+      - run: npm ci
+        working-directory: apps/api
+      - run: npm ci
+        working-directory: apps/web
+      - run: npx prisma migrate deploy
+        working-directory: apps/api
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/web
+      - run: npx --yes playwright@1.49.1 test e2e/assistant-continuity.spec.ts
+        working-directory: apps/web
