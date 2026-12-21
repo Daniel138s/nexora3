@@ -692,6 +692,12 @@ function dateKey(date: { year: number; month: number; day: number }): string {
 function buildLocalDays(input: PlannerInput, horizonDays: number): LocalDay[] {
   const today = localDate(input.now, input.timezone);
   const configuredWeekdays = new Set(input.availability.map((window) => window.weekday));
+  // An explicit earliest start (the user's requested first day) also defines
+  // the first day of the reported window: the lead-in days before it are never
+  // part of a request such as "the seven days starting tomorrow".
+  const requestedEarliest = input.earliestStartAt && Number.isFinite(input.earliestStartAt.getTime())
+    ? input.earliestStartAt.getTime()
+    : null;
   return Array.from({ length: horizonDays + 1 }, (_, offset) => {
     const dateParts = addDays(today, offset);
     const nextParts = addDays(dateParts, 1);
@@ -702,7 +708,7 @@ function buildLocalDays(input: PlannerInput, horizonDays: number): LocalDay[] {
       end: zonedTimeToUtc({ ...nextParts, hour: 0, minute: 0 }, input.timezone).getTime(),
       hasAvailability: configuredWeekdays.has(dateParts.weekday),
     };
-  });
+  }).filter((day) => requestedEarliest === null || day.end > requestedEarliest);
 }
 
 function compareTasks(a: PlannerTask, b: PlannerTask, nowMs = 0, useSlack = false): number {

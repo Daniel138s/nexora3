@@ -92,6 +92,34 @@ function hasExplicitPersonalRead(clause: string): boolean {
   return READ_ACTION.test(clause) && (/(?:\bmy\b|\bi\s+have\b|\bfor\s+me\b|من|امروز|فردا|دیروز|برنامه|تقویم|وقت|کارام|کارهای)/iu.test(clause));
 }
 
+/**
+ * One classification pass per clause, shared by the effect analysis and by the
+ * schedule-start scope resolver so the two can never disagree about which
+ * clause carries the positive directive.
+ */
+type ClauseClassification = {
+  role: UtteranceClauseRole;
+  forbiddenEffects: UserWriteEffect[];
+  actionable: boolean;
+  asksPersonalData: boolean;
+};
+
+function classifyClause(clause: string): ClauseClassification {
+  const plain: ClauseClassification = { role: "other", forbiddenEffects: [], actionable: false, asksPersonalData: false };
+  if (META_LANGUAGE.test(clause)) return { ...plain, role: "metalinguistic" };
+  if (HYPOTHETICAL.test(clause)) return { ...plain, role: "hypothetical" };
+  if (ADVICE.test(clause)) {
+    return { ...plain, role: "advice", asksPersonalData: hasExplicitPersonalRead(clause) || PERSONAL_WORK_ADVICE.test(clause) };
+  }
+  if (SELF_DIRECTED_ACTION.test(clause)) return { ...plain, role: "advice" };
+  const denied = writeEffectForClause(clause);
+  if (denied.length > 0) return { ...plain, role: "negated", forbiddenEffects: denied };
+  if (PERSIAN_FIRST_PERSON_ACTION.test(clause)) return { ...plain, role: "advice" };
+  if (hasDirectedMutation(clause)) return { ...plain, role: "directive", actionable: true };
+  if (hasExplicitPersonalRead(clause)) return { ...plain, role: "read", actionable: true, asksPersonalData: true };
+  return plain;
+}
+
 export function analyzeUserUtterance(input: string): UserUtteranceAnalysis {
   const normalized = normalizeDialogueText(input);
   const visibleText = maskQuotedSpans(normalized);
@@ -107,23 +135,29 @@ export function analyzeUserUtterance(input: string): UserUtteranceAnalysis {
 
   for (const clause of clauses) {
     if (!clause) continue;
-    if (META_LANGUAGE.test(clause)) { sawMeta = true; continue; }
-    if (HYPOTHETICAL.test(clause)) { sawHypothetical = true; continue; }
-    if (ADVICE.test(clause)) {
-      sawAdvice = true;
-      asksPersonalData ||= hasExplicitPersonalRead(clause) || PERSONAL_WORK_ADVICE.test(clause);
-      continue;
+    const classification = classifyClause(clause);
+    switch (classification.role) {
+      case "metalinguistic": sawMeta = true; continue;
+      case "hypothetical": sawHypothetical = true; continue;
+      case "advice":
+        sawAdvice = true;
+        asksPersonalData ||= classification.asksPersonalData;
+        continue;
+      case "negated":
+        sawNegation = true;
+        classification.forbiddenEffects.forEach((effect) => forbiddenEffects.add(effect));
+        continue;
+      case "read":
+        sawRead = true;
+        asksPersonalData = true;
+        actionable.push(clause);
+        continue;
+      case "directive":
+        actionable.push(clause);
+        continue;
+      default:
+        continue;
     }
-    if (SELF_DIRECTED_ACTION.test(clause)) { sawAdvice = true; continue; }
-    const denied = writeEffectForClause(clause);
-    if (denied.length > 0) {
-      sawNegation = true;
-      denied.forEach((effect) => forbiddenEffects.add(effect));
-      continue;
-    }
-    if (PERSIAN_FIRST_PERSON_ACTION.test(clause)) { sawAdvice = true; continue; }
-    if (hasDirectedMutation(clause)) { actionable.push(clause); continue; }
-    if (hasExplicitPersonalRead(clause)) { sawRead = true; asksPersonalData = true; actionable.push(clause); }
   }
 
   const independentlyAuthorizedEffects = new Set<UserWriteEffect>();
@@ -149,6 +183,22 @@ export function analyzeUserUtterance(input: string): UserUtteranceAnalysis {
             : sawNegation ? "negated"
               : "none";
   return { mode, actionableText: actionable.join("; "), asksPersonalData, forbiddenEffects: [...forbiddenEffects] };
+}
+
+export type UtteranceClauseRole = "directive" | "read" | "negated" | "advice" | "hypothetical" | "metalinguistic" | "other";
+export type UtteranceClause = { text: string; role: UtteranceClauseRole };
+
+/**
+ * Clause-level view of an utterance. `directive` and `other` clauses are the
+ * only ones a server may read a scheduling scope from: negated, advisory,
+ * hypothetical and quoted/metalinguistic spans never authorize an effect.
+ */
+export function classifyUtteranceClauses(input: string): UtteranceClause[] {
+  const normalized = normalizeDialogueText(input);
+  const visibleText = maskQuotedSpans(normalized);
+  return splitClauses(visibleText)
+    .filter(Boolean)
+    .map((clause) => ({ text: clause, role: classifyClause(clause).role }));
 }
 
 export function isUserEffectForbidden(input: string, effect: UserWriteEffect): boolean {

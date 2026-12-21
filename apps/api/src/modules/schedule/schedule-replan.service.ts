@@ -123,15 +123,18 @@ async function buildReplan(tx: Tx, userId: string, triggers: Array<{
     if (!(error instanceof AppError) || error.code !== "CALENDAR_SYNC_REQUIRED") throw error;
     calendarFresh = false;
   }
-  const [user, preference, memberships] = await Promise.all([
-    tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } }),
-    tx.userPreference.findUnique({ where: { userId }, select: { automationLevel: true, availability: true, maxDailyWorkMinutes: true, bufferMinutes: true, locale: true } }),
-    tx.workspaceMember.findMany({
-      where: { userId, role: { not: "guest" } },
-      select: { workspaceId: true, role: true, workspace: { select: { id: true, type: true, ownerId: true } } },
-      orderBy: [{ joinedAt: "asc" }, { workspaceId: "asc" }],
-    }),
-  ]);
+  // One query at a time on the interactive transaction client: pg@9 deprecates
+  // (and removes) issuing a second query while this client is still executing.
+  const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
+  const preference = await tx.userPreference.findUnique({
+    where: { userId },
+    select: { automationLevel: true, availability: true, maxDailyWorkMinutes: true, bufferMinutes: true, locale: true },
+  });
+  const memberships = await tx.workspaceMember.findMany({
+    where: { userId, role: { not: "guest" } },
+    select: { workspaceId: true, role: true, workspace: { select: { id: true, type: true, ownerId: true } } },
+    orderBy: [{ joinedAt: "asc" }, { workspaceId: "asc" }],
+  });
   const personalIds = memberships.filter((item) => item.workspace.type === "personal" && item.workspace.ownerId === userId).map((item) => item.workspaceId);
   const teamIds = memberships.filter((item) => item.workspace.type === "team").map((item) => item.workspaceId);
   const clauses: Prisma.TaskWhereInput[] = [];
@@ -142,9 +145,8 @@ async function buildReplan(tx: Tx, userId: string, triggers: Array<{
   const parsedAvailability = availabilitySchema.safeParse(preference?.availability);
   const availabilityValid = parsedAvailability.success;
   const availability = parsedAvailability.success ? parsedAvailability.data : DEFAULT_AVAILABILITY;
-  const [taskRows, blockRows, externalEvents] = await Promise.all([
-    clauses.length > 0
-      ? tx.task.findMany({
+  const taskRows = clauses.length > 0
+    ? await tx.task.findMany({
           where: { status: { in: ["todo", "in_progress"] }, OR: clauses },
           orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { priority: "desc" }, { id: "asc" }],
           take: 501,
@@ -155,22 +157,21 @@ async function buildReplan(tx: Tx, userId: string, triggers: Array<{
             dependencies: { select: { dependsOn: { select: { id: true, title: true, status: true } } } },
           },
         })
-      : Promise.resolve([]),
-    tx.scheduleBlock.findMany({
-      where: { userId, status: { in: ["planned", "completed"] }, startsAt: { lt: horizonEnd }, endsAt: { gt: now } },
-      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-      select: {
-        id: true, workspaceId: true, userId: true, taskId: true, title: true, startsAt: true, endsAt: true,
-        status: true, lockedByUser: true, createdByAI: true, version: true,
-        task: { select: { status: true } },
-      },
-    }),
-    tx.calendarExternalEvent.findMany({
-      where: { connection: { userId, status: "active" }, status: { not: "cancelled" }, startAt: { lt: horizonEnd }, endAt: { gt: now } },
-      select: { startAt: true, endAt: true },
-      orderBy: [{ startAt: "asc" }, { id: "asc" }],
-    }),
-  ]);
+    : [];
+  const blockRows = await tx.scheduleBlock.findMany({
+    where: { userId, status: { in: ["planned", "completed"] }, startsAt: { lt: horizonEnd }, endsAt: { gt: now } },
+    orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true, workspaceId: true, userId: true, taskId: true, title: true, startsAt: true, endsAt: true,
+      status: true, lockedByUser: true, createdByAI: true, version: true,
+      task: { select: { status: true } },
+    },
+  });
+  const externalEvents = await tx.calendarExternalEvent.findMany({
+    where: { connection: { userId, status: "active" }, status: { not: "cancelled" }, startAt: { lt: horizonEnd }, endAt: { gt: now } },
+    select: { startAt: true, endAt: true },
+    orderBy: [{ startAt: "asc" }, { id: "asc" }],
+  });
   if (taskRows.length > 500) throw AppError.unprocessable("Automatic replanning is limited to 500 open tasks; narrow the task scope before retrying.");
 
   const taskIds = new Set(taskRows.map((task) => task.id));
@@ -841,12 +842,10 @@ export async function applyScheduleChangeSetProposal(userId: string, changeSetId
     if (plannedChanges.length > 0) {
       const first = plannedChanges.reduce((min, item) => Math.min(min, item.startsAt.getTime()), Number.POSITIVE_INFINITY);
       const last = plannedChanges.reduce((max, item) => Math.max(max, item.endsAt.getTime()), 0);
-      const [user, preference, existingBlocks, externalEvents] = await Promise.all([
-        tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } }),
-        tx.userPreference.findUnique({ where: { userId }, select: { availability: true, maxDailyWorkMinutes: true } }),
-        tx.scheduleBlock.findMany({ where: { userId, status: { in: ["planned", "completed"] }, id: { notIn: oldIds }, startsAt: { lt: new Date(last) }, endsAt: { gt: new Date(first) } }, select: { startsAt: true, endsAt: true } }),
-        tx.calendarExternalEvent.findMany({ where: { connection: { userId, status: "active" }, status: { not: "cancelled" }, startAt: { lt: new Date(last) }, endAt: { gt: new Date(first) } }, select: { startAt: true, endAt: true } }),
-      ]);
+      const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
+      const preference = await tx.userPreference.findUnique({ where: { userId }, select: { availability: true, maxDailyWorkMinutes: true } });
+      const existingBlocks = await tx.scheduleBlock.findMany({ where: { userId, status: { in: ["planned", "completed"] }, id: { notIn: oldIds }, startsAt: { lt: new Date(last) }, endsAt: { gt: new Date(first) } }, select: { startsAt: true, endsAt: true } });
+      const externalEvents = await tx.calendarExternalEvent.findMany({ where: { connection: { userId, status: "active" }, status: { not: "cancelled" }, startAt: { lt: new Date(last) }, endAt: { gt: new Date(first) } }, select: { startAt: true, endAt: true } });
       const parsed = availabilitySchema.safeParse(preference?.availability);
       const busy = [
         ...existingBlocks.map((item) => ({ start: item.startsAt, end: item.endsAt })),

@@ -13,7 +13,7 @@ import { env } from "../../../config/env.js";
 import type { ProviderMessage } from "../provider.js";
 import { captureTaskVersionForAction, getTool, toolDefinitions } from "../ai.tools.js";
 import { isRetryingPendingTurn, selectAdaptiveModelHistory, trimConversation } from "../conversation.js";
-import { extractScheduleStartAfterDays } from "./schedule-start-window.js";
+import { extractScheduleStartScope } from "./schedule-start-window.js";
 import { buildWorkspaceSummary } from "../workspace-context.js";
 import { inferCalendarMutationTargetDate } from "../calendar-mutation.js";
 import { applyCalendarDayPartClarification, containsTimeRange, detectCalendarMutationKind, extractCalendarBlockTitle, extractTaskTitle, isExplicitCalendarRequest, isTaskCreationCommand, normalizeCalendarDayPartAnswer, parseCalendarWindow, parseDateOnlyDueAt } from "../chat-action-planner.js";
@@ -86,7 +86,7 @@ import {
   authorizationTextForTurn,
   isFlexibleCalendarPlacementRequest,
 } from "../chat-context-router.js";
-import { analyzeUserUtterance, hasExplicitCalendarCommitDirective } from "../user-utterance.js";
+import { analyzeUserUtterance, hasExplicitCalendarCommitDirective, isExplicitRescheduleDirective, isExplicitSchedulePlanDirective } from "../user-utterance.js";
 
 const MAX_TOOL_ROUNDS = 5;
 const MAX_TOOL_RESULT_CHARS = 4500;
@@ -2601,6 +2601,29 @@ async function completeChat(
     return { reply: clarification, toolsUsed: [], pendingActions: [], semanticIntent };
   }
 
+  // An explicit start date that is impossible, in the past, beyond the horizon
+  // or present only in a negated clause cannot be repaired by the model. Ask
+  // before any tool call so no proposal, preview or write can fall back to a
+  // replacement date the user never authorized.
+  const scheduleTurnWantsPlanning = selectedNames.includes("propose_schedule")
+    || isExplicitSchedulePlanDirective(lastUserText)
+    || isExplicitRescheduleDirective(lastUserText);
+  if (scheduleTurnWantsPlanning) {
+    const scheduleStartScope = extractScheduleStartScope(lastUserText, now, user.timezone);
+    if (scheduleStartScope.kind === "clarification") {
+      logger.info(
+        { feature: "chat", contextIntent: intent, reason: `schedule_start_${scheduleStartScope.reason}` },
+        "AI chat requested schedule start clarification",
+      );
+      return {
+        reply: chatLocale === "fa" ? scheduleStartScope.message : scheduleStartScope.messageEn,
+        toolsUsed: [],
+        pendingActions: [],
+        semanticIntent,
+      };
+    }
+  }
+
   // Calendar move/delete commands are resolved against verified server data,
   // not guessed IDs from the model. The resulting write still requires approval.
   const calendarMutation = detectCalendarMutationKind(contextText);
@@ -3646,14 +3669,23 @@ async function runToolCall(
   }
   if (effectiveCall.name === "propose_schedule") {
     const raw = isRecord(effectiveCall.input) ? effectiveCall.input : {};
-    const requestedStartAfterDays = extractScheduleStartAfterDays(lastUserText, now, timezone);
+    // The start scope is resolved from the positive, server-authorized clause
+    // of the turn, never from the raw sentence and never by the model: a date
+    // that belongs to a negated clause («از امروز نچین») must not leak into the
+    // positive operation, and an unresolvable scope asks instead of guessing.
+    const startScope = extractScheduleStartScope(lastUserText, now, timezone);
+    if (startScope.kind === "clarification") {
+      return { callId: call.id, name: call.name, content: startScope.message, isError: true };
+    }
+    const requestedStartAfterDays = startScope.kind === "resolved" ? startScope.startAfterDays : undefined;
+    const { startAfterDays: _modelStartAfterDays, ...modelInput } = raw as Record<string, unknown>;
     effectiveCall = {
       ...effectiveCall,
       input: {
-        ...raw,
+        ...modelInput,
         ...(activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0
           ? { taskIds: activeGoal.associatedTasks } : {}),
-        ...(requestedStartAfterDays !== null ? { startAfterDays: requestedStartAfterDays } : {}),
+        ...(requestedStartAfterDays !== undefined ? { startAfterDays: requestedStartAfterDays } : {}),
         ...(activeGoal?.planStatus === "applied" && activeGoal.associatedTasks.length > 0 && activeGoal.availableDailyMinutes
           ? { dailyCapacityMinutes: activeGoal.availableDailyMinutes } : {}),
       },
