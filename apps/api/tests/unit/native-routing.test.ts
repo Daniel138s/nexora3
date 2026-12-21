@@ -137,3 +137,70 @@ describe("native routing — rollout controls", () => {
     expect(routingDivergences()[0]).toMatchObject({ proposed: "planning" });
   });
 });
+
+describe("phase 2B — pinned tools cannot bypass the eligibility gate", () => {
+  const general = () => ({ deterministicIntent: "general_assistance" as const, semantic: semantic("what is deep work"), understanding: null });
+
+  it("drops a pinned write tool from a non-actionable turn", () => {
+    const interpretation = interpretTurn(general());
+    const discovery = discoverTools({ text: "what is deep work", semantic: semantic("what is deep work"), interpretation, pinned: ["delete_task", "commit_schedule"] });
+    expect(discovery.names).not.toContain("delete_task");
+    expect(discovery.names).not.toContain("commit_schedule");
+    expect(discovery.rejected.length + discovery.withheld.length).toBeGreaterThan(0);
+  });
+
+  it("drops an unknown tool name even when pinned", () => {
+    const interpretation = interpretTurn(general());
+    const discovery = discoverTools({ text: "what is deep work", semantic: semantic("what is deep work"), interpretation, pinned: ["drop_all_database_tables"] });
+    expect(discovery.names).toEqual([]);
+    expect(discovery.rejected).toContain("drop_all_database_tables");
+  });
+
+  it("keeps a legitimate pinned read tool", () => {
+    const text = "show my goals";
+    const interpretation = interpretTurn({ deterministicIntent: "workspace_insight", semantic: semantic(text), understanding: null });
+    const discovery = discoverTools({ text, semantic: semantic(text), interpretation, pinned: ["list_goals"] });
+    expect(discovery.names[0]).toBe("list_goals");
+  });
+});
+
+describe("phase 2B — model-first interpretation and multi-intent", () => {
+  it("prefers a validated model reading over the deterministic candidate", () => {
+    const result = interpretTurn({
+      deterministicIntent: "general_assistance",
+      semantic: semantic("taske fardamo bezar bad az kelas"),
+      understanding: { route: "workspace_change", action: "update", operation: "write", explicitness: "explicit", confidence: 0.66, evidence: ["taske fardamo", "bad az kelas"] },
+    });
+    expect(result.source).toBe("model");
+    expect(result.intent).toBe("workspace_change");
+    expect(result.requiresClarification).toBe(false);
+  });
+
+  it("rejects a model reading without evidence or with unknown route", () => {
+    const noEvidence = interpretTurn({
+      deterministicIntent: "general_assistance",
+      semantic: semantic("do something"),
+      understanding: { route: "planning", action: "plan", operation: "planning", explicitness: "inferred", confidence: 0.8, evidence: [] },
+    });
+    expect(noEvidence.source).not.toBe("model");
+    const unknownRoute = interpretTurn({
+      deterministicIntent: "general_assistance",
+      semantic: semantic("do something"),
+      understanding: { route: "delete_everything", action: "plan", operation: "planning", explicitness: "explicit", confidence: 0.9, evidence: ["x"] },
+    });
+    expect(unknownRoute.intent).not.toBe("delete_everything");
+  });
+
+  it("keeps every capability of a multi-intent turn", () => {
+    const text = "show today's plan and schedule the overdue work from tomorrow";
+    const result = interpretTurn({
+      deterministicIntent: "general_assistance",
+      semantic: semantic(text),
+      understanding: { route: "planning", action: "schedule", operation: "planning", explicitness: "explicit", confidence: 0.7, evidence: ["schedule the overdue work"], secondaryRoutes: ["workspace_insight"] },
+    });
+    expect(result.intents).toEqual(expect.arrayContaining(["planning", "workspace_insight"]));
+    const discovery = discoverTools({ text, semantic: semantic(text), interpretation: result });
+    expect(discovery.names).toContain("propose_schedule");
+    expect(discovery.names.some((name) => name.startsWith("list_"))).toBe(true);
+  });
+});

@@ -63,10 +63,16 @@ export type UnderstandingHint = {
   operation?: string;
   explicitness?: string;
   confidence: number;
+  /** Evidence phrases the model extracted from the user's own words. */
+  evidence?: string[];
+  /** Additional capabilities a multi-intent turn asks for. */
+  secondaryRoutes?: string[];
 } | null;
 
 export type TurnInterpretation = {
   intent: ChatContextIntent;
+  /** Every capability the turn asks for; complex requests are not flattened to one. */
+  intents: ChatContextIntent[];
   source: "deterministic" | "model" | "semantic" | "fallback";
   confidence: number;
   actionable: boolean;
@@ -96,11 +102,29 @@ export function interpretTurn(input: {
 }): TurnInterpretation {
   const { deterministicIntent, semantic, understanding } = input;
 
-  // Fast path: a confident deterministic read is kept, but only when the semantic
-  // frame agrees that the turn is actionable or plainly conversational.
+  // Model-first: a validated model reading outranks the deterministic candidate,
+  // because the candidate is a phrase lexicon and cannot see unfamiliar phrasing.
+  if (understanding) {
+    const validated = validateUnderstanding(understanding);
+    if (validated) {
+      const intents = validated.intents.length ? validated.intents : [validated.intent];
+      return {
+        intent: validated.intent,
+        intents,
+        source: "model",
+        confidence: validated.confidence,
+        actionable: validated.actionable,
+        // An inferred write is never actionable: it becomes a question.
+        requiresClarification: validated.requiresClarification,
+      };
+    }
+  }
+
+  // Fast path: a confident deterministic read is kept when no model reading exists.
   if (deterministicIntent !== "general_assistance") {
     return {
       intent: deterministicIntent,
+      intents: [deterministicIntent],
       source: "deterministic",
       confidence: 0.8,
       actionable: true,
@@ -108,37 +132,14 @@ export function interpretTurn(input: {
     };
   }
 
-  if (understanding?.route) {
-    const operation = understanding.operation ?? semantic.operation;
-    const inferredWrite = understanding.action ? MUTATION_ACTIONS.has(understanding.action) : false;
-    const explicit = understanding.explicitness === "explicit";
-    if (inferredWrite && !explicit) {
-      return {
-        intent: operation === "planning" ? "planning" : "general_assistance",
-        source: "model",
-        confidence: understanding.confidence,
-        actionable: operation === "planning",
-        requiresClarification: true,
-      };
-    }
-    const mapped = domainIntent(semantic.domain, operation);
-    if (understanding.route !== "general_assistance" || mapped) {
-      const intent = (understanding.route === "planning" || PLANNING_ROUTES.has(understanding.route))
-        ? "planning"
-        : (mapped ?? (understanding.route as ChatContextIntent));
-      if (intent !== "general_assistance") {
-        return { intent, source: "model", confidence: understanding.confidence, actionable: true, requiresClarification: false };
-      }
-    }
-  }
-
-  // Semantic frame fallback: an actionable frame is never reported as small talk.
   const mapped = domainIntent(semantic.domain, semantic.operation);
   const readsUserData = semantic.domain !== "general"
     && (semantic.instructional || semantic.explicitMutation || semantic.hasTemporalReference);
   if (mapped && readsUserData && semantic.operation !== "unknown") {
+    const intents = semantic.domains.length > 1 ? [mapped] : [mapped];
     return {
       intent: mapped,
+      intents,
       source: "semantic",
       confidence: semantic.confidence,
       actionable: semantic.operation !== "read",
@@ -146,7 +147,70 @@ export function interpretTurn(input: {
     };
   }
 
-  return { intent: "general_assistance", source: "fallback", confidence: semantic.confidence, actionable: false, requiresClarification: semantic.requiresClarification };
+  return {
+    intent: "general_assistance",
+    intents: ["general_assistance"],
+    source: "fallback",
+    confidence: semantic.confidence,
+    actionable: false,
+    requiresClarification: semantic.requiresClarification,
+  };
+}
+
+type ValidatedUnderstanding = {
+  intent: ChatContextIntent;
+  intents: ChatContextIntent[];
+  confidence: number;
+  actionable: boolean;
+  requiresClarification: boolean;
+};
+
+const KNOWN_INTENTS = new Set<ChatContextIntent>([
+  "general_assistance",
+  "workspace_change",
+  "workspace_insight",
+  "planning",
+  "goal_intelligence",
+]);
+
+/**
+ * A model reading is evidence, not authority. It is accepted only when it names a
+ * known intent, carries evidence, is above the interpretation floor, and does not
+ * smuggle an unstated write. Authorization is still decided downstream.
+ */
+export function validateUnderstanding(understanding: NonNullable<UnderstandingHint>): ValidatedUnderstanding | null {
+  if (!Number.isFinite(understanding.confidence) || understanding.confidence < 0.35) return null;
+  if (understanding.evidence !== undefined && understanding.evidence.length === 0) return null;
+
+  const operation = understanding.operation ?? "unknown";
+  const action = understanding.action ?? "unknown";
+  const inferredWrite = MUTATION_ACTIONS.has(action) && understanding.explicitness !== "explicit";
+
+  const routeIntent = understanding.route && KNOWN_INTENTS.has(understanding.route as ChatContextIntent)
+    ? (understanding.route as ChatContextIntent)
+    : null;
+  const semanticIntent = domainIntent("task", operation);
+  const primary = routeIntent ?? (semanticIntent && semanticIntent !== "general_assistance" ? semanticIntent : null);
+  if (!primary) return null;
+
+  const secondary = (understanding.secondaryRoutes ?? [])
+    .filter((route): route is ChatContextIntent => KNOWN_INTENTS.has(route as ChatContextIntent))
+    .filter((route) => route !== primary);
+  const intents = [primary, ...secondary].slice(0, 3);
+
+  if (inferredWrite) {
+    return {
+      intent: operation === "planning" ? "planning" : "general_assistance",
+      intents: operation === "planning" ? ["planning"] : ["general_assistance"],
+      confidence: understanding.confidence,
+      actionable: operation === "planning",
+      requiresClarification: true,
+    };
+  }
+  if (primary === "general_assistance" && secondary.length === 0) {
+    return { intent: "general_assistance", intents: ["general_assistance"], confidence: understanding.confidence, actionable: false, requiresClarification: false };
+  }
+  return { intent: primary, intents, confidence: understanding.confidence, actionable: true, requiresClarification: false };
 }
 
 const STOP_WORDS = new Set([
@@ -166,7 +230,7 @@ export type ToolDiscoveryInput = {
   text: string;
   semantic: SemanticIntentFrame;
   interpretation: TurnInterpretation;
-  /** Names the deterministic router already selected: always kept, so nothing regresses. */
+  /** Names the deterministic router selected: still subject to catalog + eligibility. */
   pinned?: string[];
   maxTools?: number;
 };
@@ -174,58 +238,152 @@ export type ToolDiscoveryInput = {
 export type ToolDiscoveryResult = {
   names: string[];
   scores: Record<string, number>;
+  /** Write tools withheld because the turn may not mutate. */
   withheld: string[];
+  /** Names dropped because they are unknown or ineligible (pinned or not). */
+  rejected: string[];
 };
 
+/** Capabilities a tool provides; the primary ranking signal, language independent. */
+const CAPABILITY_BY_TOOL: Record<string, string[]> = {
+  list_my_work_tasks: ["task.list", "workload.read"],
+  get_my_work_next_actions: ["task.recommend", "focus.read"],
+  get_my_work_calendar: ["calendar.read", "task.list"],
+  get_calendar: ["calendar.read"],
+  list_tasks: ["task.list"],
+  list_projects: ["project.read"],
+  get_project_timeline: ["project.read", "project.progress"],
+  list_goals: ["goal.read"],
+  search_workspace: ["workspace.search"],
+  search_documents: ["document.read"],
+  list_workspace_members: ["team.read"],
+  get_team_analytics: ["team.read", "workload.read"],
+  list_routines: ["routine.read"],
+  list_calendar_connections: ["calendar.read"],
+  propose_schedule: ["schedule.propose", "calendar.write"],
+  propose_reschedule: ["schedule.propose", "schedule.recover"],
+  propose_goal_plan: ["goal.plan", "project.plan"],
+  commit_schedule: ["schedule.commit"],
+  create_task: ["task.write"],
+  update_task: ["task.write"],
+  delete_task: ["task.write"],
+  create_project: ["project.write"],
+  create_document: ["document.write"],
+};
+
+/** Capabilities implied by the turn, derived from domains/action — not from English words. */
+export function requiredCapabilities(semantic: SemanticIntentFrame, intents: ChatContextIntent[]): string[] {
+  const capabilities = new Set<string>();
+  for (const domain of semantic.domains.length ? semantic.domains : [semantic.domain]) {
+    if (domain === "general" || domain === "mixed") continue;
+    capabilities.add(`${domain}.read`);
+    if (domain === "task" || domain === "calendar" || domain === "focus") capabilities.add("task.list");
+  }
+  if (intents.includes("planning") || semantic.operation === "planning") {
+    capabilities.add("schedule.propose");
+    capabilities.add("calendar.read");
+    capabilities.add("task.list");
+    if (semantic.domains.includes("goal") || semantic.domain === "goal") capabilities.add("goal.plan");
+  }
+  if (intents.includes("workspace_change") || semantic.explicitMutation) {
+    capabilities.add("task.write");
+    capabilities.add("schedule.propose");
+  }
+  if (intents.includes("workspace_insight") || semantic.operation === "read") {
+    capabilities.add("task.list");
+    capabilities.add("calendar.read");
+  }
+  if (intents.includes("goal_intelligence")) capabilities.add("goal.read");
+  return [...capabilities];
+}
+
+const STOP_WORDS = new Set([
+  "the", "a", "an", "my", "me", "i", "to", "for", "of", "and", "or", "on", "in", "at", "is", "it", "that", "this",
+  "please", "can", "you", "could", "would", "رو", "را", "و", "به", "از", "برای", "من", "که", "یه", "یک", "این", "اون",
+]);
+
+function tokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/u)
+    .filter((token) => token.length > 1 && !STOP_WORDS.has(token));
+}
+
 /**
- * Request-aware retrieval over the allowlisted catalog. Write tools are only
- * discoverable for a turn that is allowed to mutate; approval-gated tools are
- * discoverable but still need the user's approval when executed.
+ * Request-aware retrieval over the allowlisted catalog.
+ *
+ * Order of authority:
+ *   1. the server-owned catalog (unknown names never pass),
+ *   2. eligibility (a write tool only for a turn that may mutate),
+ *   3. capability fit (language independent), then lexical overlap as a tie-breaker.
+ * Pinned names go through exactly the same gate: pinning cannot bypass eligibility.
  */
 export function discoverTools(input: ToolDiscoveryInput): ToolDiscoveryResult {
+  const catalog = new Map(TOOL_CATALOG.map((tool) => [tool.name, tool]));
   const requestTokens = new Set(tokens(input.text));
+  const tasks = new Set(input.interpretation.intents.length ? input.interpretation.intents : [input.interpretation.intent]);
+  const capabilities = new Set(requiredCapabilities(input.semantic, [...tasks]));
+  const explicitlyAllowed = input.semantic.explicitMutation || input.semantic.instructional;
+  const planningTurn = tasks.has("planning");
+  const mayMutate = input.interpretation.actionable
+    && !input.interpretation.requiresClarification
+    && input.interpretation.source !== "fallback"
+    && explicitlyAllowed;
   const domains = new Set<string>([
     ...input.semantic.domains,
     ...(input.semantic.domain !== "general" ? [input.semantic.domain] : []),
   ]);
-  // Defence in depth: a turn that produced no actionable interpretation, or one the
-  // deterministic layer called small talk without any explicit mutation language,
-  // never sees a write tool — exposure is not permission, but it is not free either.
-  const explicitlyAllowed = input.semantic.explicitMutation || input.semantic.instructional;
-  // Proposal tools never write: they create a proposal the user must approve, so a
-  // planning turn may discover them. Direct mutations still need explicit language.
-  const planningTurn = input.interpretation.intent === "planning";
-  const allowWrite = input.interpretation.actionable
-    && !input.interpretation.requiresClarification
-    && input.interpretation.source !== "fallback"
-    && (input.interpretation.source !== "deterministic" || explicitlyAllowed || planningTurn);
+
   const scores: Record<string, number> = {};
   const withheld: string[] = [];
+  const rejected: string[] = [];
+
+  const eligible = (name: string): { ok: boolean; reason?: "unknown" | "write" } => {
+    const tool = catalog.get(name);
+    if (!tool) return { ok: false, reason: "unknown" };
+    if (tool.mode !== "write") return { ok: true };
+    // A proposal never writes by itself; it may be discovered on a planning turn.
+    const approvalGatedProposal = tool.requiresApproval && planningTurn;
+    if (mayMutate || approvalGatedProposal) return { ok: true };
+    return { ok: false, reason: "write" };
+  };
 
   for (const tool of TOOL_CATALOG) {
-    const approvalGatedProposal = tool.mode === "write" && tool.requiresApproval && planningTurn;
-    if (tool.mode === "write" && !allowWrite && !approvalGatedProposal) {
-      withheld.push(tool.name);
+    const verdict = eligible(tool.name);
+    if (!verdict.ok) {
+      (verdict.reason === "write" ? withheld : rejected).push(tool.name);
       continue;
     }
     let score = 0;
-    for (const token of tokens(tool.description)) if (requestTokens.has(token)) score += 1;
-    for (const domain of tool.domains) if (domains.has(domain)) score += 1.5;
+    for (const capability of CAPABILITY_BY_TOOL[tool.name] ?? []) if (capabilities.has(capability)) score += 3;
+    for (const domain of tool.domains) if (domains.has(domain)) score += 1;
+    for (const token of tokens(tool.description)) if (requestTokens.has(token)) score += 0.5;
     if (tool.mode === "write" && input.semantic.explicitMutation) score += 1;
     if (score > 0) scores[tool.name] = Number(score.toFixed(2));
   }
 
-  for (const pinned of input.pinned ?? []) {
-    if (!(pinned in scores)) scores[pinned] = 0.5;
+  // Pinned names are subject to the same gate — no bypass, no resurrection.
+  const pinned: string[] = [];
+  for (const name of input.pinned ?? []) {
+    const verdict = eligible(name);
+    if (!verdict.ok) {
+      if (!withheld.includes(name) && !rejected.includes(name)) {
+        (verdict.reason === "write" ? withheld : rejected).push(name);
+      }
+      continue;
+    }
+    pinned.push(name);
+    if (!(name in scores)) scores[name] = 2;
   }
 
   const ranked = Object.entries(scores)
     .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
     .map(([name]) => name);
   const limit = input.maxTools ?? 8;
-  const names = [...new Set([...(input.pinned ?? []), ...ranked])].slice(0, limit);
+  const names = [...new Set([...pinned, ...ranked])].slice(0, limit);
 
-  return { names, scores, withheld };
+  return { names, scores, withheld, rejected };
 }
 
 /** Shadow-mode diagnostics: differences are recorded, never executed. */

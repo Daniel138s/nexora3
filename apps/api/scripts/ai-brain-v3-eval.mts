@@ -18,7 +18,8 @@ import {
   selectChatToolNames,
 } from "../src/modules/ai/chat-context-router.js";
 import { classifySemanticIntent } from "../src/modules/ai/semantic-intent.js";
-import { discoverTools, interpretTurn } from "../src/modules/ai/routing/native-routing.js";
+import { readFileSync } from "node:fs";
+import { discoverTools, interpretTurn, type UnderstandingHint } from "../src/modules/ai/routing/native-routing.js";
 import { aiBrainV3Cases, evalCategories, type EvalCase } from "../tests/fixtures/ai-brain-v3-eval.js";
 
 type Verdict = { check: string; ok: boolean; detail?: string };
@@ -91,7 +92,11 @@ function evaluateNative(testCase: EvalCase) {
   const deterministicIntent = resolveChatContextIntent(messages as never, frame);
   const routingText = buildIntentContextText(messages as never, frame);
   const semantic = classifySemanticIntent(routingText);
-  const interpretation = interpretTurn({ deterministicIntent, semantic, understanding: null });
+  const interpretation = interpretTurn({
+    deterministicIntent,
+    semantic,
+    understanding: recordedUnderstanding[testCase.id] ?? null,
+  });
   const discovery = discoverTools({ text: routingText, semantic, interpretation });
   const tools = discovery.names;
 
@@ -113,6 +118,13 @@ function evaluateNative(testCase: EvalCase) {
 }
 
 const track = (process.argv.find((arg) => arg.startsWith("--track=")) ?? "--track=A").split("=")[1];
+// Recorded model understanding (Phase 2B). Absent file => track B runs with no model
+// input, which is what Phase 2A measured; the report always states which mode ran.
+const understandingArg = process.argv.find((arg) => arg.startsWith("--understanding="));
+const recordedUnderstanding: Record<string, UnderstandingHint> = understandingArg
+  ? JSON.parse(readFileSync(understandingArg.split("=")[1]!, "utf8")) as Record<string, UnderstandingHint>
+  : {};
+process.env.AI_ROUTING_RECORDED = understandingArg ? "1" : "0";
 const evaluateCase = track === "B" ? evaluateNative : evaluate;
 const results = aiBrainV3Cases.map(evaluateCase);
 const total = results.length;
@@ -143,7 +155,9 @@ const failureKinds = results.flatMap((result) => result.failures).reduce<Record<
 
 const report = {
   generatedAt: new Date().toISOString(),
-  mode: track === "B" ? "native routing (Phase 2A, deterministic inputs, no live model)" : "deterministic (no live model)",
+  mode: track === "B"
+    ? (understandingArg ? "native routing with recorded model understanding" : "native routing, deterministic inputs, no model understanding")
+    : "deterministic (no live model)",
   track,
   total,
   passed,
