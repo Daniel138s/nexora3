@@ -6,16 +6,27 @@
  * server is still working. React state cannot survive that, so the run state
  * lives here, in module scope, and the page only subscribes to it.
  *
+ * Key contract: a key is `<scope>:<conversationId>`, or `<scope>:pending` while a
+ * brand-new conversation has not been created yet. `<scope>` identifies the user
+ * and the workspace (`<userId>:<workspaceId>`), so two users or two workspaces can
+ * never address the same run.
+ *
  * Rules encoded here:
- * - one run per (user, workspace, conversation) key — a second send is rejected
- *   instead of silently cancelling the first;
- * - unmounting never aborts; only an explicit `stop()` does;
+ * - one run per key — a second send is rejected instead of silently cancelling
+ *   the first;
+ * - a subscription is valid before the run exists and survives StrictMode
+ *   double-subscribe/unsubscribe, so a page that mounts first still sees the
+ *   first delta;
+ * - a run that creates its own conversation becomes reachable under the real
+ *   conversation key (alias), so the page and Stop work as soon as the id is
+ *   known — the pending key never leaks into the UI;
+ * - unmounting never aborts; only an explicit `stopChatRun()` does;
  * - the accumulated text survives a remount, so a returning user sees the same
  *   partial answer and the same stop button;
  * - a finished run keeps its result until the page consumes it, and never fires
  *   a second request;
  * - the manager never touches localStorage or any other persistent store, so no
- *   conversation text leaks between users or tabs.
+ *   conversation text leaks between users, workspaces or tabs.
  */
 
 export type ChatRunPhase = "idle" | "preparing" | "streaming" | "settled" | "stopped" | "failed";
@@ -24,6 +35,8 @@ export type ChatRunFeedback = {
   kind: "info" | "error";
   message: string;
   retryable?: boolean;
+  /** Machine-readable reason so the page can localise without parsing prose. */
+  reason?: "stopped" | "failed";
 };
 
 export type ChatRunState = {
@@ -52,6 +65,16 @@ export type ChatRunStart = {
   onSettled?: (state: ChatRunState) => void;
 };
 
+type Listener = (state: ChatRunState) => void;
+
+type Run = {
+  state: ChatRunState;
+  controller: AbortController;
+  /** Every key this run answers to: the start key plus the real conversation key. */
+  aliases: Set<string>;
+  start: ChatRunStart;
+};
+
 const IDLE: ChatRunState = {
   conversationId: null,
   createdConversation: false,
@@ -62,56 +85,95 @@ const IDLE: ChatRunState = {
   active: false,
 };
 
-type Run = {
-  state: ChatRunState;
-  controller: AbortController;
-  listeners: Set<(state: ChatRunState) => void>;
-  start: ChatRunStart;
-};
-
 const runs = new Map<string, Run>();
+/** key → run, including the pending key and the real conversation key. */
+const index = new Map<string, Run>();
+/** Subscriptions live apart from runs so they survive before the first send. */
+const hubs = new Map<string, Set<Listener>>();
+/** The identity that currently owns the registry, set by the authenticated shell. */
+let currentScope: string | null = null;
 
 function snapshot(run: Run): ChatRunState {
   return { ...run.state };
 }
 
-function emit(run: Run) {
-  const value = snapshot(run);
-  for (const listener of [...run.listeners]) listener(value);
+function listenersFor(run: Run): Set<Listener> {
+  const listeners = new Set<Listener>();
+  for (const alias of run.aliases) {
+    for (const listener of hubs.get(alias) ?? []) listeners.add(listener);
+  }
+  return listeners;
 }
 
-export function subscribeChatRun(key: string, listener: (state: ChatRunState) => void): () => void {
-  const run = runs.get(key);
-  if (!run) {
-    listener({ ...IDLE });
-    return () => {};
-  }
-  run.listeners.add(listener);
-  listener(snapshot(run));
-  return () => { run.listeners.delete(listener); };
+/** Synchronous fan-out: a delta is visible to every subscriber in the same tick. */
+function emit(run: Run) {
+  for (const listener of listenersFor(run)) listener(snapshot(run));
+}
+
+function resolve(key: string): Run | undefined {
+  return index.get(key);
+}
+
+/** `<scope>:<conversationId>` — the key a run is addressable by once its id is known. */
+export function conversationRunKey(scope: string | null | undefined, conversationId: string | null): string {
+  return `${scope ?? "anon:none"}:${conversationId ?? "pending"}`;
+}
+
+function aliasForConversation(key: string, conversationId: string): string {
+  const separator = key.lastIndexOf(":");
+  const scope = separator > 0 ? key.slice(0, separator) : key;
+  return `${scope}:${conversationId}`;
+}
+
+function bindAlias(run: Run, alias: string) {
+  if (run.aliases.has(alias)) return;
+  run.aliases.add(alias);
+  index.set(alias, run);
+  for (const key of run.aliases) runs.set(key, run);
+}
+
+/**
+ * Subscribe to the state of one conversation (or of `:pending` before its id is
+ * known). The subscription is kept even when no run exists yet, so a page that
+ * mounts before the first send still receives the first delta.
+ */
+export function subscribeChatRun(key: string, listener: Listener): () => void {
+  const hub = hubs.get(key) ?? new Set<Listener>();
+  hub.add(listener);
+  hubs.set(key, hub);
+
+  const run = resolve(key);
+  listener(run ? snapshot(run) : { ...IDLE });
+
+  return () => {
+    const current = hubs.get(key);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) hubs.delete(key);
+  };
 }
 
 export function getChatRunState(key: string): ChatRunState {
-  const run = runs.get(key);
+  const run = resolve(key);
   return run ? snapshot(run) : { ...IDLE };
 }
 
 export function isChatRunActive(key: string): boolean {
-  return runs.get(key)?.state.active ?? false;
+  return resolve(key)?.state.active ?? false;
 }
 
 /**
- * Start a run for `key`. Returns false when a run is already active, so a
- * double send or a remount cannot spawn a duplicate request.
+ * Start a run for `key`. Returns false when a run is already active for that
+ * key, so a double send or a remount cannot spawn a duplicate request.
  */
 export function startChatRun(input: ChatRunStart): boolean {
-  const existing = runs.get(input.key);
+  const existing = resolve(input.key);
   if (existing?.state.active) return false;
 
   const controller = new AbortController();
   const run: Run = {
     controller,
-    listeners: existing?.listeners ?? new Set(),
+    aliases: new Set([input.key]),
     start: input,
     state: {
       conversationId: input.conversationId,
@@ -124,6 +186,7 @@ export function startChatRun(input: ChatRunStart): boolean {
     },
   };
   runs.set(input.key, run);
+  index.set(input.key, run);
   emit(run);
 
   void (async () => {
@@ -135,6 +198,7 @@ export function startChatRun(input: ChatRunStart): boolean {
         if (controller.signal.aborted) return;
         conversationId = created.id;
         run.state = { ...run.state, conversationId, createdConversation: true, phase: "streaming" };
+        bindAlias(run, aliasForConversation(input.key, conversationId));
         emit(run);
       }
       await input.send({
@@ -156,7 +220,7 @@ export function startChatRun(input: ChatRunStart): boolean {
           ...run.state,
           phase: "stopped",
           active: false,
-          feedback: { kind: "info", retryable: true, message: "Response stopped." },
+          feedback: { kind: "info", retryable: true, reason: "stopped", message: "Response stopped." },
         };
         emit(run);
         return;
@@ -168,6 +232,7 @@ export function startChatRun(input: ChatRunStart): boolean {
         feedback: {
           kind: "error",
           retryable: true,
+          reason: "failed",
           message: error instanceof Error ? error.message : "The assistant could not complete the reply.",
         },
       };
@@ -179,42 +244,88 @@ export function startChatRun(input: ChatRunStart): boolean {
   return true;
 }
 
-/** Explicit stop: aborts the request and ignores any late delta. */
+/** Explicit stop: aborts this conversation's request and ignores any late delta. */
 export function stopChatRun(key: string): boolean {
-  const run = runs.get(key);
+  const run = resolve(key);
   if (!run || !run.state.active) return false;
   run.controller.abort();
-  run.state = { ...run.state, active: false, phase: "stopped", feedback: { kind: "info", retryable: true, message: "Response stopped." } };
+  run.state = {
+    ...run.state,
+    active: false,
+    phase: "stopped",
+    feedback: { kind: "info", retryable: true, reason: "stopped", message: "Response stopped." },
+  };
   emit(run);
   return true;
 }
 
-/** Clear a settled run once the page has consumed its result. */
-export function clearChatRun(key: string, options: { keepListeners?: boolean } = {}): void {
-  const run = runs.get(key);
+/** Clear a settled run once the page has consumed its result; listeners stay. */
+export function clearChatRun(key: string): void {
+  const run = resolve(key);
   if (!run || run.state.active) return;
-  if (options.keepListeners) {
-    run.state = { ...IDLE };
-    run.listeners.clear();
-    runs.delete(key);
-    return;
+  for (const alias of run.aliases) {
+    if (index.get(alias) === run) index.delete(alias);
+    runs.delete(alias);
   }
   run.state = { ...IDLE };
-  emit(run);
-  runs.delete(key);
+  for (const listener of listenersFor(run)) listener({ ...IDLE });
 }
 
-/** Abort and drop every run for a workspace — used on logout or identity change. */
+/**
+ * Abort and drop every run — used on logout or a real identity change. When a
+ * predicate is given only the matching scopes are reset (workspace switch).
+ */
 export function resetChatRuns(predicate?: (key: string) => boolean): void {
   for (const [key, run] of [...runs]) {
-    if (predicate && !predicate(key)) continue;
+    if (predicate && !predicate(key) && ![...run.aliases].some(predicate)) continue;
     run.controller.abort("reset");
     run.state = { ...IDLE };
-    runs.delete(key);
+    const listeners = [...listenersFor(run)];
+    for (const alias of run.aliases) {
+      if (index.get(alias) === run) index.delete(alias);
+      runs.delete(alias);
+    }
+    for (const listener of listeners) listener({ ...IDLE });
   }
+  if (!predicate) {
+    hubs.clear();
+    currentScope = null;
+  }
+}
+
+/**
+ * Called by the authenticated shell with `<userId>:<workspaceId>`. Only a real
+ * change of identity resets the registry — a remount, a re-render or a transient
+ * loading state must not abort an in-flight request or hide its answer.
+ * Returns true when a reset happened.
+ */
+export function setChatRunIdentity(identity: string | null | undefined): boolean {
+  // A missing identity means "not known yet", not "logged out".
+  if (!identity) return false;
+  if (currentScope === null) {
+    currentScope = identity;
+    return false;
+  }
+  if (currentScope === identity) return false;
+  currentScope = identity;
+  resetChatRuns();
+  currentScope = identity;
+  return true;
+}
+
+export function getChatRunIdentity(): string | null {
+  return currentScope;
 }
 
 /** Test helper: the number of runs currently tracked. */
 export function trackedChatRunCount(): number {
-  return runs.size;
+  // A single run answers to several keys (pending + real conversation id).
+  return new Set(runs.values()).size;
+}
+
+/** Test helper: the number of live subscriptions. */
+export function trackedChatRunListenerCount(): number {
+  let total = 0;
+  for (const hub of hubs.values()) total += hub.size;
+  return total;
 }

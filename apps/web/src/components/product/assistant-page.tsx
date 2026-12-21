@@ -43,6 +43,7 @@ import {
 } from "@/features/ai/queries";
 import {
   clearChatRun,
+  conversationRunKey,
   getChatRunState,
   resetChatRuns,
   startChatRun,
@@ -240,7 +241,7 @@ export function AssistantProductPage() {
   // The run lives outside React: navigation must not cancel it and a remount must
   // show the text that has already streamed in.
   const identity = `${user?.id ?? "anon"}:${activeWorkspace?.id ?? "none"}`;
-  const runKey = `${identity}:${startFresh || !conversationId ? "pending" : conversationId}`;
+  const runKey = conversationRunKey(identity, startFresh ? null : conversationId);
   const [runState, setRunState] = useState<ChatRunState>(() => getChatRunState(runKey));
   const streamedAnswer = runState.answer;
   const chatFeedbackShown = chatFeedback ?? runState.feedback;
@@ -255,10 +256,14 @@ export function AssistantProductPage() {
       if (runState.phase === "failed" && runState.feedback) {
         setMessage(runState.prompt);
       }
-      clearChatRun(runKey);
     }
-  }, [runState, conversationId, runKey]);
-  useEffect(() => { resetChatRuns(); }, [user?.id]);
+    // A finished run keeps its answer until the server copy can replace it, otherwise
+    // coming back to a conversation that finished in the background would show nothing.
+    const persisted = (messages.data ?? []).some(
+      (item) => item.role === "assistant" && item.content === runState.answer,
+    );
+    if (runState.phase === "settled" && persisted) clearChatRun(runKey);
+  }, [runState, conversationId, runKey, messages.data]);
 
   const tasksContext = useQuery({
     queryKey: ["tasks", "assistant-context", activeWorkspace?.id],
@@ -306,7 +311,9 @@ export function AssistantProductPage() {
     const workspaceId = activeWorkspace?.id;
     if (!workspaceId) return;
     if (previousWorkspaceIdRef.current && previousWorkspaceIdRef.current !== workspaceId) {
-      resetChatRuns();
+      const previousScope = `${user?.id ?? "anon"}:${previousWorkspaceIdRef.current}`;
+      resetChatRuns((key) => key.startsWith(`${previousScope}:`));
+      setRunState(getChatRunState(conversationRunKey(identity, null)));
       setConversationId(null);
       setStartFresh(false);
       setPendingQuestion("");
@@ -475,7 +482,7 @@ export function AssistantProductPage() {
   }
 
   function newChat() {
-    if (runState.active || createConversation.isPending) return;
+    if (createConversation.isPending) return;
     setConversationId(null);
     setStartFresh(true);
     setMessage("");
@@ -490,7 +497,7 @@ export function AssistantProductPage() {
   }
 
   function chooseConversation(id: string) {
-    if (runState.active || createConversation.isPending) return;
+    if (createConversation.isPending) return;
     setConversationId(id);
     setStartFresh(false);
     setPendingQuestion("");

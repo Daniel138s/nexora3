@@ -130,3 +130,63 @@ describe("chat run manager: lifetime is independent of the page", () => {
     expect(getChatRunState(key)).toMatchObject({ active: false, phase: "idle", answer: "" });
   });
 });
+
+describe("chat run manager: isolation between conversations and users", () => {
+  it("keeps two conversations independent: stopping one leaves the other streaming", async () => {
+    const a = controlledRequest();
+    const b = controlledRequest();
+    startChatRun({ key: "u:w:a", prompt: "A", conversationId: "a", send: a.send });
+    startChatRun({ key: "u:w:b", prompt: "B", conversationId: "b", send: b.send });
+    a.delta("from A");
+    b.delta("from B");
+    expect(stopChatRun("u:w:b")).toBe(true);
+    expect(b.signal?.aborted).toBe(true);
+    expect(a.signal?.aborted).toBe(false);
+    expect(getChatRunState("u:w:a")).toMatchObject({ active: true, answer: "from A" });
+    expect(getChatRunState("u:w:b")).toMatchObject({ active: false, phase: "stopped", answer: "from B" });
+  });
+
+  it("stops a run whose conversation id was not known when it started", async () => {
+    let finish!: () => void;
+    const waiting = new Promise<void>((resolve) => { finish = resolve; });
+    const createConversation = vi.fn(async () => ({ id: "conv-new" }));
+    startChatRun({
+      key: "u:w:pending",
+      prompt: "hi",
+      conversationId: null,
+      createConversation,
+      send: async ({ onDelta, signal }) => { onDelta("x"); await waiting; void signal; },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(createConversation).toHaveBeenCalledTimes(1);
+    expect(getChatRunState("u:w:conv-new")).toMatchObject({ active: true, answer: "x", conversationId: "conv-new" });
+    expect(stopChatRun("u:w:conv-new")).toBe(true);
+    finish();
+    await Promise.resolve();
+    expect(getChatRunState("u:w:conv-new")).toMatchObject({ active: false, phase: "stopped" });
+    expect(trackedChatRunCount()).toBe(1);
+  });
+
+  it("does not deliver one conversation's deltas to another conversation's subscriber", () => {
+    const seenB: string[] = [];
+    const offB = subscribeChatRun("u:w:b", (state) => seenB.push(state.answer));
+    const a = controlledRequest();
+    startChatRun({ key: "u:w:a", prompt: "A", conversationId: "a", send: a.send });
+    a.delta("secret of A");
+    offB();
+    expect(seenB).toEqual([""]);
+  });
+
+  it("ignores the previous run's late answer after an explicit retry", async () => {
+    const first = controlledRequest();
+    startChatRun({ key: "u:w:c", prompt: "one", conversationId: "c", send: first.send });
+    first.delta("old ");
+    stopChatRun("u:w:c");
+    first.delta("old late");
+    const second = controlledRequest();
+    expect(startChatRun({ key: "u:w:c", prompt: "one", conversationId: "c", send: second.send })).toBe(true);
+    second.delta("new");
+    expect(getChatRunState("u:w:c")).toMatchObject({ active: true, answer: "new" });
+  });
+});
