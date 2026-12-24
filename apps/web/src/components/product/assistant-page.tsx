@@ -198,6 +198,14 @@ function toolDisplayLabel(tool: string, t: (fa: string, en: string) => string): 
   return labels[tool] ?? tool.replace(/_/g, " ");
 }
 
+/**
+ * The send that owns the shared pending address. Module scope on purpose: the pending
+ * address must keep its owner across an unmount/remount, while an explicit New Chat
+ * clears it so the next context never adopts the previous answer. The value is a full
+ * run key, so it is already scoped by user and workspace.
+ */
+let pendingSendOwnerKey: string | null = null;
+
 export function AssistantProductPage() {
   const { t, locale } = useLanguage();
   const { user } = useAuth();
@@ -255,7 +263,9 @@ export function AssistantProductPage() {
     const inPendingContext = runKey === pendingKey && (startFresh || conversationId === null);
     // The pending address is released as soon as the run receives its real id, so the
     // id is adopted through the explicit adoption read (never through that address).
-    const adopted = inPendingContext ? getPendingOriginState(pendingKey) : null;
+    const adopted = inPendingContext && pendingSendOwnerKey === runKey
+      ? getPendingOriginState(pendingKey)
+      : null;
     if (adopted?.conversationId && adopted.conversationId !== conversationId) {
       setConversationId(adopted.conversationId);
       setStartFresh(false);
@@ -450,6 +460,7 @@ export function AssistantProductPage() {
     setMessage("");
     setChatFeedback(null);
     setPendingQuestion(value);
+    if (!conversationId) pendingSendOwnerKey = runKey;
     startChatRun({
       key: runKey,
       prompt: value,
@@ -492,6 +503,7 @@ export function AssistantProductPage() {
 
   function newChat() {
     if (createConversation.isPending) return;
+    pendingSendOwnerKey = null;
     setConversationId(null);
     setStartFresh(true);
     setMessage("");
@@ -507,6 +519,7 @@ export function AssistantProductPage() {
 
   function chooseConversation(id: string) {
     if (createConversation.isPending) return;
+    pendingSendOwnerKey = null;
     setConversationId(id);
     setStartFresh(false);
     setPendingQuestion("");

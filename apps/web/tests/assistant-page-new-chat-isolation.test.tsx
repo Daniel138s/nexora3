@@ -119,7 +119,22 @@ vi.mock("@/lib/api/client", () => {
     api: {
       stream,
       get: vi.fn(async () => []),
-      post: vi.fn(async () => ({ id: "c1", title: "t" })),
+      // The page creates the conversation through this boundary (not through the
+      // mutation hook), so the deferred creation and its reactive isPending live here.
+      post: vi.fn((path: string, body: unknown) => {
+        if (typeof path === "string" && path.includes("/ai/conversations")) {
+          store.pendingCreates += 1;
+          store.notify();
+          return new Promise((resolve, reject) => {
+            store.creates.push({
+              body,
+              resolve: (value: { id: string }) => { store.pendingCreates = Math.max(0, store.pendingCreates - 1); store.notify(); resolve(value); },
+              reject: (error: unknown) => { store.pendingCreates = Math.max(0, store.pendingCreates - 1); store.notify(); reject(error); },
+            });
+          });
+        }
+        return Promise.resolve({});
+      }),
       patch: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
       page: vi.fn(async () => ({ data: [], meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 } })),
@@ -158,9 +173,13 @@ async function resolveCreate(index: number, id: string) {
 async function send(text: string) {
   const user = userEvent.setup();
   await user.type(composer(), text);
+  const streamsBefore = streamCalls.length;
+  const createsBefore = store.creates.length;
   await user.keyboard("{Enter}");
-  await waitFor(() => expect(streamCalls.length).toBeGreaterThan(0));
-  return streamCalls[streamCalls.length - 1]!;
+  // A brand-new conversation reaches the creation boundary first; an existing one goes
+  // straight to the stream. Either way the send must have started exactly once.
+  await waitFor(() => expect(streamCalls.length + store.creates.length).toBeGreaterThan(streamsBefore + createsBefore));
+  return { streamsBefore, createsBefore };
 }
 
 beforeEach(() => {
@@ -182,11 +201,12 @@ describe("R6.2 — explicit New Chat owns a fresh request", () => {
     await send("A question");
     await waitFor(() => expect(store.creates.length).toBe(1));
     await resolveCreate(0, "c1");
+    await waitFor(() => expect(streamCalls.length).toBe(1));
     const first = streamCalls[0]!;
     expect(first.body.conversationId).toBe("c1");
     await act(async () => { first.emit("A1"); });
     await waitFor(() => expect(screen.getByText(/A1/)).toBeTruthy());
-    expect(newChat()).toBeEnabled();
+    expect((newChat() as HTMLButtonElement).disabled).toBe(false);
 
     // Explicit New Chat while A is still streaming.
     await userEvent.click(newChat());
@@ -210,6 +230,7 @@ describe("R6.2 — explicit New Chat owns a fresh request", () => {
     await send("B question");
     await waitFor(() => expect(store.creates.length).toBe(2));
     await resolveCreate(1, "c2");
+    await waitFor(() => expect(streamCalls.length).toBe(2));
     const second = streamCalls[1]!;
     expect(streamCalls.length).toBe(2);
     expect(second.body.conversationId).toBe("c2");

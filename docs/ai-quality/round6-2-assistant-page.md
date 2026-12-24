@@ -1,76 +1,107 @@
 # Round 6.2 (v14) — Assistant Page: New Chat و مالکیت پاسخ
 
-## نتیجه: **BLOCKED** — هارنس component به GREEN نرسید؛ هیچ اصلاح production اعمال نشد
+## نتیجهٔ کلی: **Phase 1 = GREEN؛ R6.2 = BLOCKED (فاز ۲ انجام نشد)**
 
-بریف صریح می‌گوید خطای fixture/tool، RED محصول نیست و در صورت BLOCKED نباید اصلاح حدسی
-انجام شود. تست جدید ساخته و اجرا شد، اما در سطح **fixture** متوقف ماند؛ بنابراین R6.2
-PASS نیست و `assistant-page.tsx` دست‌نخورده است.
+فاز ۱ کامل شد: هارنس واقعی ساخته شد، یک **RED رفتاری اثبات‌شده** ثبت شد، با حداقلی‌ترین
+اصلاح در `assistant-page.tsx` برطرف شد و همهٔ suiteهای مرتبط سبز شدند. سناریوهای ۲ تا ۵
+فاز ۲ نوشته و اجرا نشدند؛ طبق بریف در این حالت R6.2 را PASS اعلام نمی‌کنم.
 
 ## مبنا
 
 | مورد | مقدار |
 |---|---|
 | شاخه | `arena/7a354ff8-nexora3` |
-| HEAD هنگام شروع | `2782a2c` (گزارش BLOCKED قبلی) روی `f48ab8e` |
-| مبنای اعلام‌شدهٔ v14 | `f48ab8ef83c37a92d90d8acfb0cf570aa293bf3e` — **جدّ HEAD، تأیید شد** |
-| تغییرات `apps/api` (کامیت `cluade-fix`) | دست‌نخورده؛ هیچ بازتولید artifact/ارزیابی Brain V3 انجام نشد |
+| HEAD شروع | `fe105d9` روی `f48ab8e` |
+| مبنای v14 | `f48ab8e` — جدّ HEAD، تأیید شد |
+| تغییرات `apps/api` کامیت `cluade-fix` | دست‌نخورده؛ هیچ artifact/ارزیابی Brain V3 بازتولید نشد |
 
-## کار انجام‌شده
+## هارنس (فاز ۱)
 
-فایل جدید `apps/web/tests/assistant-page-new-chat-isolation.test.tsx` ساخته شد:
-`AssistantProductPage` واقعی + `LanguageProvider` + `QueryClientProvider` + StrictMode،
-Manager واقعی (بدون mock)، و مرز کنترل‌شده:
+`apps/web/tests/assistant-page-new-chat-isolation.test.tsx`: `AssistantProductPage` واقعی،
+`LanguageProvider`، `QueryClientProvider`، StrictMode، **Manager واقعی** (بدون mock).
 
-- `create` با deferred و `isPending` واکنشی (شمارندهٔ pending + `useSyncExternalStore`)
-- history قابل تغییر (`store.conversations`)، پیام‌ها به تفکیک id
-- stream مستقل برای هر درخواست با `emit`/`fail`/`finish` و `AbortSignal` واقعی
-- ثبت `body.conversationId` و تعداد فراخوانی‌ها در مرز ارسال
+مرز کنترل‌شده و کشف مهم:
 
-سناریوی نوشته‌شده همان تست اصلی فاز ۱ است (ارسال A، پذیرش c1، A1، New Chat حین
-stream، بررسی welcome/composer خالی/نبود Stop/نبود محتوای A، A2 + refresh تاریخچه، سپس
-ارسال B با c2 و ارسال دقیقاً یک‌باره).
+- ساخت گفتگو در این صفحه از `api.post("/ai/conversations")` انجام می‌شود، **نه** از
+  `useCreateConversation().mutateAsync` (خط ۴۵۷). تا این کشف، هارنس اولیه هرگز به مرز
+  ساخت نمی‌رسید — همان خطای `expected +0 to be 1` گزارش قبلی که یک ایراد fixture بود،
+  نه رفتار محصول.
+- اکنون `api.post` ساخت را با deferred ثبت می‌کند و `pendingCreates` را واکنشی می‌سازد
+  (`useSyncExternalStore`)، history قابل تغییر است، پیام‌ها به تفکیک id، و هر درخواست
+  `stream` مستقل با `emit/fail/finish` و `AbortSignal` واقعی دارد؛ `body.conversationId`
+  و تعداد ارسال‌ها در مرز ثبت می‌شود.
+- خطاهای fixture که بدون تغییر production رفع شدند: snapshot ناپایدار
+  (`Maximum update depth exceeded`)، نبود matcher `toBeEnabled`، انتظار اشتباه برای stream
+  پیش از حل شدن ساخت.
 
-## شواهد اجرا (RED در سطح fixture)
+## RED رفتاری اثبات‌شده (پیش از اصلاح)
 
 ```
 npx vitest run tests/assistant-page-new-chat-isolation.test.tsx
-→ 1 failed
-
-1) نخستین اجرا: Error: Maximum update depth exceeded (useSyncExternalStore snapshot
-   ناپایدار برای messages). اصلاح شد: EMPTY ثابت مشترک در getSnapshot/serverSnapshot.
-2) پس از اصلاح: AssertionError: expected +0 to be 1
-   در `await waitFor(() => expect(store.creates.length).toBe(1))` — یعنی مسیر ارسال صفحه
-   در این هارنس اصلاً `useCreateConversation().mutateAsync` را صدا نزده است، در حالی که
-   در `assistant-page-run-continuity.test.tsx` همان الگوی «type + Enter + انتظار برای
-   stream» با create ثابت کار می‌کند.
+→ AssertionError: expected <p></p> to be null
+  ❯ tests/assistant-page-new-chat-isolation.test.tsx:217  (پس از کلیک New Chat)
 ```
 
-این یک **شکست fixture** است: رفتار مشاهده‌شده «صفحه پیام را نفرستاد» است، نه «صفحه
-گفتگوی قبلی را پذیرفت». لذا نه RED رفتاری اثبات شده و نه GREEN؛ و طبق بریف هیچ اصلاحی
-روی production انجام نشد.
+ترتیب رویدادها: ارسال A → ساخت معلق → `c1` → `A1` روی stream دیده می‌شود → New Chat
+کلیک می‌شود → **A1 هنوز در پنل فعال است**. علت ریشه‌ای: بلوک adoption از
+`getPendingOriginState(pendingKey)` استفاده می‌کرد و شرط آن `inPendingContext` بود
+(`startFresh || conversationId === null`). New Chat همان `startFresh` را ست می‌کند، پس
+صفحه شناسهٔ `c1` گفتگوی قبلی را می‌پذیرفت و پاسخ A را دوباره رندر می‌کرد.
 
-## چیزهایی که هنوز اثبات نشده‌اند
+## اصلاح حداقلی (`assistant-page.tsx`)
 
-- ترتیب رویدادهای New Chat و مالکیت پذیرش شناسه (فاز ۱)
-- پنج سناریوی تکمیلی فاز ۲ (شامل `getPendingOriginState` در New Chat تازه)
-- typecheck/build/suite کامل برای **این** تغییر، چون هنوز تغییر production وجود ندارد
+مالکیت پذیرش شناسه به **نیت ارسال** محدود شد، نه به حالت pending:
 
-## وضعیت تست‌های موجود
+- `pendingSendOwnerKey` در سطح ماژول (نه ref) نگه داشته می‌شود تا مالکیت از remount جان
+  سالم ببرد — remount continuity موجود نمی‌شکند.
+- `submit()` هنگام ارسال در بافت pending مقدار را ست می‌کند؛ `newChat()` و
+  `chooseConversation()` آن را پاک می‌کنند.
+- adoption فقط وقتی رخ می‌دهد که `pendingSendOwnerKey === runKey` باشد.
 
-هیچ تست موجودی تغییر، حذف، skip یا ضعیف نشده است؛ فایل مرجع
-`apps/web/tests/chat-run-navigation-independent.test.ts` باید بریف‌محور
-`603a7b314f417df2f3449c05ddc0ee8f53cb96890134bab24db98311575f8435` باشد (در اجرای
-R6.1.1 تأیید شد و در این مرحله دست نخورد).
+هیچ‌کدام از کارهای ممنوعه انجام نشد: نه پاک/توقف A، نه reset سراسری، نه مخفی‌سازی ظاهری،
+نه تغییر key ری‌اکت، نه بستن navigation حین stream، نه حذف سادهٔ `startFresh`.
 
-## گام بعدی (اجرایی و کوچک)
+اعتبارسنجی این نکته با تست موجود: چرخهٔ remount (بدون New Chat) پس از نسخهٔ اول اصلاح
+شکست (`2 failed`) و با انتقال مالکیت به سطح ماژول سبز شد — یعنی سنجهٔ درست، نه حدس.
 
-1. علت نرسیدن پیام به `mutateAsync` در این هارنس مشخص شود: احتمالاً `useCreateConversation`
-   از مسیر دیگری مصرف می‌شود یا composer به‌خاطر حالت context (workspace/plan/pending action)
-   غیرفعال است. باید با `screen.debug()` و بررسی نام دکمهٔ ارسال انجام شود، نه با حدس.
-2. پس از GREEN شدن هارنس، تست اصلی فاز ۱ و پنج سناریوی فاز ۲ اجرا و RED/GREEN هر کدام ثبت شود.
-3. فقط در صورت RED رفتاری اثبات‌شده، مالکیت پذیرش شناسه در `assistant-page.tsx` محدود شود.
+## نتایج اعتبارسنجی (این ریویژن)
 
-## وضعیت Gate A
+| دستور | نتیجه |
+|---|---|
+| `npx vitest run` روی ۸ فایل مرتبط (chat-run ×۵، assistant-page ×۳) | **۸ فایل / ۴۷ تست PASS** |
+| `npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0 |
+| `npx vitest run` (کل وب) | ۱۴ فایل pass، **۶۶ passed / ۱۴ skipped**؛ تنها `tests/pages.test.tsx` **BLOCKED** (`ECONNREFUSED :4000`، نیازمند API) |
+| `git diff --check` | پاک |
 
-Gate A همچنان **NO-GO** است. Stage B و Conversation Intelligence V2 شروع نشده‌اند و هیچ
-merge/deploy/push انجام نشد.
+SHA-256 تست‌های موجود (بدون تغییر): `chat-run-navigation-independent` = `603a7b31…f8435`
+(مطابق مرجع بریف)، `assistant-page-run-continuity` = `e2fab0a0…`، `chat-run-manager` =
+`3ba087b2…`.
+
+## فایل‌ها
+
+- جدید: `apps/web/tests/assistant-page-new-chat-isolation.test.tsx`
+- اصلاح: `apps/web/src/components/product/assistant-page.tsx` (مالکیت پذیرش شناسه)
+- گزارش: `docs/ai-quality/round6-2-assistant-page.md`
+
+## انجام‌نشده / BLOCKED
+
+- **فاز ۲ سناریوهای ۲–۵** (create معلق و disabled بودن New Chat/history، A↔B با دو stream
+  باز، Stop فقط روی B، بازگشت بعد از unmount واقعی و جداسازی user/workspace): نوشته و
+  اجرا نشدند. سناریو ۱ (New Chat پس از اتمام A و رسیدن دیرهنگام history) نیز مستقل نوشته
+  نشد؛ رفتار فعلی فقط از مسیر suiteهای موجود پوشش دارد.
+- **Browser E2E**: NOT RUN (بدون باینری مرورگر).
+- محدودیت mockها: پنل واقعی است، ولی provider/auth/workspace و مرز API کنترل‌شده‌اند؛
+  رفتار شبکهٔ واقعی، SSE واقعی و پایگاه داده اثبات نشده است.
+
+## ریسک باقی‌مانده
+
+- `pendingSendOwnerKey` وضعیت سطح ماژول است: بین دو tab مشترک نیست (که خوب است)، ولی در
+  همان tab تا پاک شدن باقی می‌ماند؛ با کلید کامل scope دار، جابه‌جایی user/workspace آن را
+  بی‌اثر می‌کند ولی تست اختصاصی آن (فاز ۲ سناریو ۵) اجرا نشده است.
+- مالکیت admission در `getPendingOriginState` هنوز از دید Manager قابل تفکیک نیست؛ تصمیم
+  در لایهٔ صفحه گرفته می‌شود. پیشنهاد باقی‌مانده: افزودن intent به API مدیر در R6.2 ادامه.
+
+## Gate A
+
+همچنان **NO-GO**. Stage B و Conversation Intelligence V2 شروع نشده‌اند.
