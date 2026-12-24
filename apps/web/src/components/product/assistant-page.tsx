@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Mic, MicOff } from "lucide-react";
+import { useSpeechRecognition } from "@/features/assistant/use-speech-recognition";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import {
@@ -452,6 +454,13 @@ export function AssistantProductPage() {
     }
   }
 
+  // Browser-native dictation: the transcript is appended to the draft and never sent
+  // automatically, so the existing send/approval path stays untouched.
+  const dictation = useSpeechRecognition({
+    lang: locale === "fa" ? "fa-IR" : "en-US",
+    onText: (text) => setMessage((current) => (current.trim() ? `${current.trim()} ${text}` : text)),
+  });
+
   async function submit(event?: FormEvent) {
     event?.preventDefault();
     const value = message.trim();
@@ -718,6 +727,19 @@ export function AssistantProductPage() {
           <div className="assistant-composer-area assistant-composer-area-v14">
             <div className="assistant-prompt-chips assistant-prompt-chips-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={!canNavigate} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span>{suggestion.label}</button>)}</div>
             <form className="assistant-product-composer assistant-product-composer-v13 assistant-product-composer-v14" onSubmit={(event) => void submit(event)}>
+              {dictation.supported && (
+                <button
+                  type="button"
+                  className={`assistant-dictation-button${dictation.listening ? " is-listening" : ""}`}
+                  onClick={dictation.toggle}
+                  disabled={creatingConversation}
+                  aria-label={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")}
+                  aria-pressed={dictation.listening}
+                  title={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")}
+                >
+                  {dictation.listening ? <MicOff size={16} /> : <Mic size={16} />}
+                </button>
+              )}
               <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={creatingConversation} />
               {runState.active ? <button type="button" className="assistant-stop-button" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")}><Square size={14} fill="currentColor" /></button> : <button type="submit" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")}>{createConversation.isPending ? <LoaderCircle size={17} className="assistant-spin" /> : <Send size={17} />}</button>}
             </form>

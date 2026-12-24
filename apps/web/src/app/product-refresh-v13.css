@@ -320,3 +320,59 @@
   .assistant-loading-dots i, .task-button-spinner, .assistant-send-spinner { animation: none !important; }
   .assistant-welcome-prompts button:hover, .assistant-quick-action-grid button:hover { transform: none; }
 }
+
+/* ---- v15: chat readability + Persian typography + dictation ---- */
+.assistant-message-bubble,
+.assistant-message-bubble p,
+.assistant-message-bubble li,
+.assistant-message-bubble table {
+  font-family: "Vazirmatn", "IRANSansX", "IRANSans", "NEXORA Persian", Inter, system-ui, Tahoma, sans-serif;
+  font-size: 15px;
+  line-height: 1.95;
+  letter-spacing: 0;
+  word-spacing: 0.02em;
+}
+
+.assistant-message-bubble p + p { margin-top: 1em; }
+.assistant-message-bubble ul,
+.assistant-message-bubble ol { padding-inline-start: 1.4em; }
+.assistant-message-bubble li { margin: 0.35em 0; }
+.assistant-message-bubble pre,
+.assistant-message-bubble code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13.5px;
+  line-height: 1.7;
+  direction: ltr;
+  text-align: left;
+}
+
+.assistant-message-bubble:dir(rtl),
+.assistant-message-bubble p:dir(rtl) { text-align: right; }
+
+.assistant-message-copy { font-family: inherit; }
+
+.assistant-dictation-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  border: 1px solid rgb(0 0 0 / 0.08);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.assistant-dictation-button:hover:not(:disabled) { background: rgb(0 0 0 / 0.05); }
+.assistant-dictation-button:disabled { opacity: 0.45; cursor: not-allowed; }
+.assistant-dictation-button.is-listening {
+  background: #ef4444;
+  border-color: #ef4444;
+  color: #fff;
+  animation: assistant-dictation-pulse 1.4s ease-in-out infinite;
+}
+@keyframes assistant-dictation-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(239 68 68 / 0.45); }
+  50% { box-shadow: 0 0 0 6px rgb(239 68 68 / 0); }
+}
