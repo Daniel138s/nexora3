@@ -25,6 +25,7 @@ export type PlannerTask = {
   priority: "low" | "medium" | "high" | "urgent";
   startAt?: Date | null;
   dueAt: Date | null;
+  deadlineType?: "hard" | "soft";
   estimatedMinutes: number | null;
   originalEstimatedMinutes?: number | null;
   energyRequirement?: DemandLevel;
@@ -48,6 +49,31 @@ export type PlannerEstimateEvidence = {
 
 export type BusyInterval = { start: Date; end: Date };
 
+export type PlannerExistingBlock = {
+  id: string;
+  taskId: string | null;
+  title: string;
+  startsAt: Date;
+  endsAt: Date;
+  lockedByUser?: boolean;
+  createdByAI?: boolean;
+};
+
+export type PlannerChangeReason = { fa: string; en: string };
+export type PlannerChangeSet = {
+  added: Array<{ taskId: string; title: string; startsAt: Date; endsAt: Date; reason: PlannerChangeReason }>;
+  moved: Array<{ blockId: string; taskId: string; title: string; fromStart: Date; fromEnd: Date; toStart: Date; toEnd: Date; reason: PlannerChangeReason }>;
+  removed: Array<{ blockId: string; taskId: string; title: string; startsAt: Date; endsAt: Date; reason: PlannerChangeReason }>;
+};
+
+export type PlannerOverflow = {
+  taskId: string;
+  title: string;
+  reason: string;
+  reasonFa: string;
+  options: { fa: string[]; en: string[] };
+};
+
 export type PlannerInput = {
   now: Date;
   timezone: string;
@@ -56,6 +82,8 @@ export type PlannerInput = {
   busy: BusyInterval[];
   /** Includes today plus this many following local calendar days. */
   horizonDays?: number;
+  /** Earliest instant at which newly proposed work may start. */
+  earliestStartAt?: Date;
   defaultTaskMinutes?: number;
   maxBlockMinutes?: number;
   minChunkMinutes?: number;
@@ -64,6 +92,13 @@ export type PlannerInput = {
   /** Break inserted between consecutive blocks created by this planner. */
   bufferMinutes?: number;
   focusWindows?: FocusWindow[];
+  /** Opt-in constraints and preferences used only by trigger-driven re-planning. */
+  replanning?: {
+    existingBlocks: PlannerExistingBlock[];
+    frozenWindowMinutes?: number;
+    useSlack?: boolean;
+    reason?: PlannerChangeReason;
+  };
 };
 
 export type PlannedBlock = {
@@ -119,6 +154,8 @@ export type PlannerResult = {
   warnings: string[];
   summary: PlannerSummary;
   days: PlannerDaySummary[];
+  overflow: PlannerOverflow[];
+  changeSet?: PlannerChangeSet;
 };
 
 type Slot = { start: number; end: number; date: string };
@@ -159,7 +196,64 @@ function buildEstimateEvidence(task: PlannerTask): PlannerEstimateEvidence {
   return { source: "user_estimate", confidence: "low", sampleTasks: 0 };
 }
 
+function assertUniquePlannerDemand(input: PlannerInput): void {
+  const taskIds = new Set<string>();
+  for (const task of input.tasks) {
+    if (!task.id || taskIds.has(task.id)) {
+      throw new RangeError(`PlannerInput.tasks contains a missing or duplicate task id: ${task.id || "<empty>"}`);
+    }
+    taskIds.add(task.id);
+    if (task.estimatedMinutes !== null && (!Number.isFinite(task.estimatedMinutes) || task.estimatedMinutes < 0)) {
+      throw new RangeError(`Planner task ${task.id} has an invalid estimate; use null for an unknown estimate`);
+    }
+  }
+
+  const blockIds = new Set<string>();
+  for (const block of input.replanning?.existingBlocks ?? []) {
+    if (!block.id || blockIds.has(block.id)) {
+      throw new RangeError(`PlannerInput.replanning contains a missing or duplicate block id: ${block.id || "<empty>"}`);
+    }
+    blockIds.add(block.id);
+  }
+}
+
+function assertPlannerDemandReconciled(
+  input: PlannerInput,
+  result: PlannerResult,
+  fixedBlocks: PlannerExistingBlock[],
+): void {
+  const taskIds = new Set(input.tasks.map((task) => task.id));
+  const decisions = new Map(result.taskDecisions.map((decision) => [decision.taskId, decision]));
+  const unscheduledIds = new Set(result.unscheduled.map((item) => item.taskId));
+  const fixedMinutes = new Map<string, number>();
+  const allocatedMinutes = new Map<string, number>();
+  const countMinutes = (block: Pick<PlannerExistingBlock, "startsAt" | "endsAt">) =>
+    Math.ceil((block.endsAt.getTime() - block.startsAt.getTime()) / MINUTE);
+
+  for (const block of fixedBlocks) {
+    if (block.taskId && taskIds.has(block.taskId)) {
+      fixedMinutes.set(block.taskId, (fixedMinutes.get(block.taskId) ?? 0) + countMinutes(block));
+    }
+  }
+  for (const block of result.blocks) {
+    allocatedMinutes.set(block.taskId, (allocatedMinutes.get(block.taskId) ?? 0) + countMinutes(block));
+  }
+
+  for (const task of input.tasks) {
+    const decision = decisions.get(task.id);
+    if (!decision) throw new Error(`Planner did not produce a decision for task ${task.id}`);
+    const fixed = fixedMinutes.get(task.id) ?? 0;
+    const totalAllocated = allocatedMinutes.get(task.id) ?? 0;
+    const newlyAllocated = totalAllocated - fixed;
+    const expectedNew = unscheduledIds.has(task.id) ? 0 : decision.planningEstimateMinutes;
+    if (newlyAllocated < 0 || newlyAllocated !== expectedNew) {
+      throw new Error(`Planner demand did not reconcile for task ${task.id}: expected ${expectedNew}, received ${newlyAllocated}`);
+    }
+  }
+}
+
 export function planSchedule(input: PlannerInput): PlannerResult {
+  assertUniquePlannerDemand(input);
   const horizonDays = positiveInteger(input.horizonDays, 14, 0, 30);
   const defaultMinutes = positiveInteger(input.defaultTaskMinutes, 30, 1, 24 * 60);
   const maxBlockMinutes = positiveInteger(input.maxBlockMinutes, 120, 1, 12 * 60);
@@ -180,14 +274,33 @@ export function planSchedule(input: PlannerInput): PlannerResult {
   }
 
   const days = buildLocalDays(input, horizonDays);
+  const frozenCutoff = nowMs + nonNegativeInteger(input.replanning?.frozenWindowMinutes, 60, 0, 360) * MINUTE;
+  const existingBlocks = (input.replanning?.existingBlocks ?? []).filter((block) =>
+    Number.isFinite(block.startsAt.getTime())
+    && Number.isFinite(block.endsAt.getTime())
+    && block.endsAt > block.startsAt
+    && block.endsAt.getTime() > nowMs,
+  );
+  const fixedExistingBlocks = existingBlocks.filter((block) =>
+    block.lockedByUser === true
+    || block.createdByAI !== true
+    || block.startsAt.getTime() <= frozenCutoff,
+  );
+  const preferredBlocks = existingBlocks.filter((block) => !fixedExistingBlocks.includes(block));
   const intervals = mergeIntervals(
-    input.busy
-      .filter((item) => Number.isFinite(item.start.getTime()) && Number.isFinite(item.end.getTime()))
-      .filter((item) => item.end.getTime() > item.start.getTime())
-      .map((item) => ({ start: item.start.getTime(), end: item.end.getTime() })),
+    [
+      ...input.busy
+        .filter((item) => Number.isFinite(item.start.getTime()) && Number.isFinite(item.end.getTime()))
+        .filter((item) => item.end.getTime() > item.start.getTime())
+        .map((item) => ({ start: item.start.getTime(), end: item.end.getTime() })),
+      ...fixedExistingBlocks.map((block) => ({ start: block.startsAt.getTime(), end: block.endsAt.getTime() })),
+    ],
   );
   const committedByDay = countBusyMinutesByDay(days, intervals);
-  const earliest = ceilToMinutes(nowMs, 5);
+  const requestedEarliest = input.earliestStartAt && Number.isFinite(input.earliestStartAt.getTime())
+    ? input.earliestStartAt.getTime()
+    : nowMs;
+  const earliest = ceilToMinutes(Math.max(nowMs, requestedEarliest), 5);
   const bufferedBusyIntervals = intervals.map((interval) => ({
     start: interval.start - bufferMinutes * MINUTE,
     end: interval.end + bufferMinutes * MINUTE,
@@ -199,6 +312,11 @@ export function planSchedule(input: PlannerInput): PlannerResult {
   const freeWindowByDay = sumSlotsByDay(initialSlots);
   const scheduledByDay = new Map<string, number>();
   let slots = initialSlots.map((slot) => ({ ...slot }));
+  for (const block of fixedExistingBlocks) {
+    if (block.taskId && input.tasks.some((task) => task.id === block.taskId)) {
+      blocks.push({ taskId: block.taskId, title: block.title, startsAt: block.startsAt, endsAt: block.endsAt });
+    }
+  }
 
   for (const day of days) {
     const committed = committedByDay.get(day.date) ?? 0;
@@ -212,6 +330,9 @@ export function planSchedule(input: PlannerInput): PlannerResult {
   const taskById = new Map<string, PlannerTask>(input.tasks.map((task): [string, PlannerTask] => [task.id, task]));
   const pending = new Set(input.tasks.map((task) => task.id));
   const scheduledEndByTask = new Map<string, number>();
+  for (const block of fixedExistingBlocks) {
+    if (block.taskId) scheduledEndByTask.set(block.taskId, Math.max(scheduledEndByTask.get(block.taskId) ?? Number.NEGATIVE_INFINITY, block.endsAt.getTime()));
+  }
   const failedTaskIds = new Set<string>();
 
   while (pending.size > 0) {
@@ -222,7 +343,7 @@ export function planSchedule(input: PlannerInput): PlannerResult {
       .filter((task) => (task.dependencies ?? []).every((dependency) =>
         dependency.status === "done" || !taskById.has(dependency.id) || !pending.has(dependency.id),
       ))
-      .sort(compareTasks);
+      .sort((a, b) => compareTasks(a, b, nowMs, input.replanning?.useSlack === true));
 
     if (ready.length === 0) {
       // No node is ready: the remaining prerequisite graph contains a cycle,
@@ -261,10 +382,12 @@ export function planSchedule(input: PlannerInput): PlannerResult {
     const task = ready[0]!;
     pending.delete(task.id);
     const estimate = task.estimatedMinutes;
-    const taskMinutes = estimate !== null && Number.isFinite(estimate) && estimate > 0
-      ? Math.ceil(estimate)
-      : defaultMinutes;
-    if (estimate === null || !Number.isFinite(estimate) || estimate <= 0) {
+    const taskMinutes = estimate === 0
+      ? 0
+      : estimate !== null && Number.isFinite(estimate) && estimate > 0
+        ? Math.ceil(estimate)
+        : defaultMinutes;
+    if (estimate !== 0 && (estimate === null || !Number.isFinite(estimate) || estimate <= 0)) {
       warnings.push(`"${task.title}" has no estimate or a non-positive estimate; assumed ${defaultMinutes} minutes.`);
     }
 
@@ -293,22 +416,25 @@ export function planSchedule(input: PlannerInput): PlannerResult {
       continue;
     }
 
-    if (task.dueAt && task.dueAt.getTime() < nowMs) {
+    if (task.deadlineType !== "soft" && task.dueAt && task.dueAt.getTime() < nowMs) {
       unscheduled.push({ taskId: task.id, title: task.title, reason: "The due date has already passed." });
       failedTaskIds.add(task.id);
       continue;
     }
-    if (task.startAt && task.dueAt && task.startAt.getTime() >= task.dueAt.getTime()) {
+    if (task.deadlineType !== "soft" && task.startAt && task.dueAt && task.startAt.getTime() >= task.dueAt.getTime()) {
       unscheduled.push({ taskId: task.id, title: task.title, reason: "The task start date is at or after its due date." });
       failedTaskIds.add(task.id);
       continue;
     }
+    if (taskMinutes === 0) continue;
 
     const prerequisiteReadyAt = unresolvedDependencies.reduce(
       (latest, dependency) => Math.max(latest, scheduledEndByTask.get(dependency.id) ?? latest),
       nowMs,
     );
-    const placementResult = tryPlace({
+    const preferredBlocksForTask = preferredBlocks.filter((block) => block.taskId === task.id);
+    const focusWindows = input.focusWindows ?? [];
+    const placementInput = {
       slots,
       needed: taskMinutes * MINUTE,
       notBefore: Math.max(
@@ -316,7 +442,11 @@ export function planSchedule(input: PlannerInput): PlannerResult {
         task.startAt && Number.isFinite(task.startAt.getTime()) ? task.startAt.getTime() : nowMs,
         prerequisiteReadyAt,
       ),
-      deadline: task.dueAt?.getTime() ?? Number.POSITIVE_INFINITY,
+      deadline: task.deadlineType === "soft" && input.replanning
+        ? Number.POSITIVE_INFINITY
+        : task.dueAt?.getTime() ?? Number.POSITIVE_INFINITY,
+      preferredBlocks: preferredBlocksForTask,
+      preferExisting: Boolean(input.replanning),
       maxBlock: maxBlockMinutes * MINUTE,
       minChunk: minChunkMinutes * MINUTE,
       buffer: bufferMinutes * MINUTE,
@@ -326,9 +456,24 @@ export function planSchedule(input: PlannerInput): PlannerResult {
       splitAllowed: task.splitAllowed ?? true,
       focusRequirement: task.focusRequirement ?? "medium",
       energyRequirement: task.energyRequirement ?? "medium",
-      focusWindows: input.focusWindows ?? [],
+      focusWindows,
       timezone: input.timezone,
-    });
+    };
+    let placementResult = tryPlace(placementInput);
+    const hasSoftPlacementPreference = (placementInput.preferExisting && preferredBlocksForTask.length > 0)
+      || focusWindows.some((window) => window.sampleCount >= 3 && window.score !== null);
+    if (!placementResult.placement && hasSoftPlacementPreference) {
+      // Retry exactly once from the original slots and counters. Movable-block
+      // locations and learned focus ratings rank candidates only; they are not
+      // hard constraints. Availability, busy blocks, capacity, deadlines,
+      // dependencies, buffers, chunking and explicit task constraints remain.
+      placementResult = tryPlace({
+        ...placementInput,
+        preferredBlocks: [],
+        preferExisting: false,
+        focusWindows: [],
+      });
+    }
 
     if (!placementResult.placement) {
       const reason: string = placementResult.failure === "daily-capacity"
@@ -356,7 +501,11 @@ export function planSchedule(input: PlannerInput): PlannerResult {
         endsAt: new Date(chunk.end),
       });
     }
-    scheduledEndByTask.set(task.id, Math.max(...placement.chunks.map((chunk) => chunk.end)));
+    const taskScheduledEnd = Math.max(...placement.chunks.map((chunk) => chunk.end));
+    scheduledEndByTask.set(task.id, Math.max(scheduledEndByTask.get(task.id) ?? Number.NEGATIVE_INFINITY, taskScheduledEnd));
+    if (task.deadlineType === "soft" && task.dueAt && taskScheduledEnd > task.dueAt.getTime()) {
+      warnings.push(`"${task.title}" is planned after its soft deadline; review the due date or scope.`);
+    }
   }
 
   if (unscheduled.length > 0) {
@@ -402,10 +551,35 @@ export function planSchedule(input: PlannerInput): PlannerResult {
   }, 0);
   const scheduledTaskIds = new Set(blocks.map((block) => block.taskId));
 
-  return {
+  const overflow = unscheduled.map((item): PlannerOverflow => ({
+    taskId: item.taskId,
+    title: item.title,
+    reason: item.reason,
+    reasonFa: item.reason.startsWith("Blocked by unfinished prerequisite")
+      ? "وابستگی‌های انجام‌نشده مانع زمان‌بندی این وظیفه هستند."
+      : item.reason.includes("circular dependency")
+        ? "زنجیرهٔ وابستگی این وظیفه دوری است و نیاز به اصلاح دارد."
+        : item.reason.includes("due date has already passed")
+          ? "موعد این وظیفه گذشته است."
+          : item.reason.includes("at or after its due date")
+            ? "زمان شروع وظیفه در موعد یا پس از آن قرار دارد."
+            : item.reason.includes("daily work limit")
+              ? "محدودیت ظرفیت روزانه فضای کافی برای این وظیفه باقی نمی‌گذارد."
+              : item.reason.includes("uninterrupted block")
+                ? "این وظیفه به یک بازهٔ پیوسته نیاز دارد؛ تقسیم‌کردن یا کاهش برآورد زمان را بررسی کنید."
+                : item.reason.includes("before the due date")
+                  ? "تا پیش از موعد، زمان خالی کافی وجود ندارد."
+                  : "در افق برنامه‌ریزی فعلی زمان خالی کافی پیدا نشد.",
+    options: {
+      fa: ["ساعات کاری را افزایش دهید", "ددلاین را جابه‌جا کنید", "دامنهٔ کار را کاهش دهید", "کار را واگذار کنید"],
+      en: ["Extend working hours", "Move the deadline", "Reduce scope", "Delegate the work"],
+    },
+  }));
+  const result: PlannerResult = {
     blocks,
     taskDecisions,
     unscheduled,
+    overflow,
     warnings: [...new Set(warnings)],
     days: daysSummary,
     summary: {
@@ -421,6 +595,78 @@ export function planSchedule(input: PlannerInput): PlannerResult {
       remainingCapacityMinutes,
       utilizationPercent: percentage(committedMinutes + scheduledMinutes, maxCapacityMinutes),
     },
+  };
+  if (input.replanning) result.changeSet = buildPlannerChangeSet(existingBlocks, blocks, input.replanning.reason);
+  assertPlannerDemandReconciled(input, result, fixedExistingBlocks);
+  return result;
+}
+
+function buildPlannerChangeSet(
+  existing: PlannerExistingBlock[],
+  planned: PlannedBlock[],
+  defaultReason?: PlannerChangeReason,
+): PlannerChangeSet {
+  const reason = defaultReason ?? {
+    fa: "برای رعایت قیود برنامه، این بازچینی کمترین تغییر لازم را اعمال می‌کند.",
+    en: "This replan makes the smallest necessary change while preserving scheduling constraints.",
+  };
+  const oldRemaining = new Set(existing.map((_, index) => index));
+  const newRemaining = new Set(planned.map((_, index) => index));
+
+  for (const oldIndex of [...oldRemaining]) {
+    const oldBlock = existing[oldIndex]!;
+    const match = [...newRemaining].find((newIndex) => {
+      const next = planned[newIndex]!;
+      return oldBlock.taskId === next.taskId
+        && oldBlock.startsAt.getTime() === next.startsAt.getTime()
+        && oldBlock.endsAt.getTime() === next.endsAt.getTime();
+    });
+    if (match !== undefined) {
+      oldRemaining.delete(oldIndex);
+      newRemaining.delete(match);
+    }
+  }
+
+  const moved: PlannerChangeSet["moved"] = [];
+  for (const oldIndex of [...oldRemaining]) {
+    const oldBlock = existing[oldIndex]!;
+    if (!oldBlock.taskId) continue;
+    const candidateIndex = [...newRemaining]
+      .filter((index) => planned[index]!.taskId === oldBlock.taskId)
+      .sort((a, b) => Math.abs(planned[a]!.startsAt.getTime() - oldBlock.startsAt.getTime()) - Math.abs(planned[b]!.startsAt.getTime() - oldBlock.startsAt.getTime()))[0];
+    if (candidateIndex === undefined) continue;
+    const next = planned[candidateIndex]!;
+    oldRemaining.delete(oldIndex);
+    newRemaining.delete(candidateIndex);
+    moved.push({
+      blockId: oldBlock.id,
+      taskId: oldBlock.taskId,
+      title: next.title,
+      fromStart: oldBlock.startsAt,
+      fromEnd: oldBlock.endsAt,
+      toStart: next.startsAt,
+      toEnd: next.endsAt,
+      reason,
+    });
+  }
+
+  return {
+    added: [...newRemaining].map((index) => {
+      const block = planned[index]!;
+      return { taskId: block.taskId, title: block.title, startsAt: block.startsAt, endsAt: block.endsAt, reason };
+    }),
+    moved,
+    removed: [...oldRemaining].map((index) => {
+      const block = existing[index]!;
+      return {
+        blockId: block.id,
+        taskId: block.taskId ?? "",
+        title: block.title,
+        startsAt: block.startsAt,
+        endsAt: block.endsAt,
+        reason,
+      };
+    }),
   };
 }
 
@@ -446,6 +692,12 @@ function dateKey(date: { year: number; month: number; day: number }): string {
 function buildLocalDays(input: PlannerInput, horizonDays: number): LocalDay[] {
   const today = localDate(input.now, input.timezone);
   const configuredWeekdays = new Set(input.availability.map((window) => window.weekday));
+  // An explicit earliest start (the user's requested first day) also defines
+  // the first day of the reported window: the lead-in days before it are never
+  // part of a request such as "the seven days starting tomorrow".
+  const requestedEarliest = input.earliestStartAt && Number.isFinite(input.earliestStartAt.getTime())
+    ? input.earliestStartAt.getTime()
+    : null;
   return Array.from({ length: horizonDays + 1 }, (_, offset) => {
     const dateParts = addDays(today, offset);
     const nextParts = addDays(dateParts, 1);
@@ -456,12 +708,17 @@ function buildLocalDays(input: PlannerInput, horizonDays: number): LocalDay[] {
       end: zonedTimeToUtc({ ...nextParts, hour: 0, minute: 0 }, input.timezone).getTime(),
       hasAvailability: configuredWeekdays.has(dateParts.weekday),
     };
-  });
+  }).filter((day) => requestedEarliest === null || day.end > requestedEarliest);
 }
 
-function compareTasks(a: PlannerTask, b: PlannerTask): number {
+function compareTasks(a: PlannerTask, b: PlannerTask, nowMs = 0, useSlack = false): number {
   const dueA = a.dueAt?.getTime() ?? Number.POSITIVE_INFINITY;
   const dueB = b.dueAt?.getTime() ?? Number.POSITIVE_INFINITY;
+  if (useSlack) {
+    const slackA = dueA === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : dueA - nowMs - Math.max(1, a.estimatedMinutes ?? 30) * MINUTE;
+    const slackB = dueB === Number.POSITIVE_INFINITY ? Number.POSITIVE_INFINITY : dueB - nowMs - Math.max(1, b.estimatedMinutes ?? 30) * MINUTE;
+    if (slackA !== slackB) return slackA < slackB ? -1 : 1;
+  }
   if (dueA !== dueB) return dueA < dueB ? -1 : 1;
   const rank = PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority];
   if (rank !== 0) return rank;
@@ -578,6 +835,8 @@ function tryPlace(input: {
   maxBlock: number;
   minChunk: number;
   buffer: number;
+  preferredBlocks?: PlannerExistingBlock[];
+  preferExisting?: boolean;
   maxDailyMinutes: number;
   committedByDay: Map<string, number>;
   scheduledByDay: Map<string, number>;
@@ -611,6 +870,10 @@ function tryPlace(input: {
         const lastStart = usableEnd - requiredChunk;
         if (lastStart < firstStart) return [];
         const starts = [firstStart];
+        for (const preferred of input.preferredBlocks ?? []) {
+          const preferredStart = preferred.startsAt.getTime();
+          if (preferredStart >= firstStart && preferredStart <= lastStart) starts.push(preferredStart);
+        }
         // Search half-hour boundaries inside long free windows. This lets
         // high-focus work move into a proven peak window instead of always
         // being placed at the beginning of an availability window.
@@ -619,16 +882,20 @@ function tryPlace(input: {
         for (let candidateStart = firstHalfHour + 30 * MINUTE; candidateStart <= lastStart; candidateStart += 30 * MINUTE) {
           starts.push(candidateStart);
         }
-        return starts.map((start) => {
+        return [...new Set(starts)].map((start) => {
           const focusScore = focusWindowScoreAt(new Date(start), input.timezone, input.focusWindows, input.focusRequirement);
           const energyScore = focusWindowScoreAt(new Date(start), input.timezone, input.focusWindows, input.energyRequirement);
           const preference = focusScore === null && energyScore === null
             ? null
             : ((focusScore ?? energyScore ?? 50) + (energyScore ?? focusScore ?? 50)) / 2;
-          return { slot, start, preference };
+          const movePenalty = input.preferredBlocks?.length
+            ? Math.min(...input.preferredBlocks.map((block) => Math.abs(start - block.startsAt.getTime())))
+            : Number.POSITIVE_INFINITY;
+          return { slot, start, preference, movePenalty };
         });
       })
       .sort((a, b) => {
+        if (input.preferExisting && a.movePenalty !== b.movePenalty) return a.movePenalty - b.movePenalty;
         // Unobserved windows are neutral (50), not automatically worse than
         // windows that happen to have some recorded feedback.
         const scoreA = a.preference ?? 50;

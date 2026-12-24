@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { AppError } from "../../common/errors/app-error.js";
 import { lockUserMutation } from "../../common/utils/lock-user.js";
-import { localDate, planningHorizonEnd, zonedTimeToUtc } from "../../common/utils/time.js";
+import { addDays, localDate, plannerHorizonOffsetForCalendarDayCount, planningHorizonEnd, zonedTimeToUtc } from "../../common/utils/time.js";
 import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import { availabilitySchema, DEFAULT_AVAILABILITY, type AvailabilityWindow } from "../users/availability.js";
 import { buildAdaptiveProfile, applyDurationCalibration, type AdaptiveProfile } from "../adaptive/adaptive-learning.js";
@@ -9,8 +9,7 @@ import { buildBehavioralLearningProfile, type BehavioralLearningProfile } from "
 import { buildAdaptiveSchedulingOptions, type AdaptiveScheduleScenarioId, type AdaptiveSchedulingResult } from "../schedule/adaptive-scheduling.js";
 import { buildAdaptiveReschedulingSummary, recoveryContextExplanation } from "../schedule/adaptive-rescheduling.js";
 import { buildNextActionBriefing } from "../ai/decision-core.js";
-import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, loadSchedulePolicyContext } from "../schedule/schedule-policy.js";
-import { sweepMissed as sweepElapsedScheduleBlocks } from "../schedule/schedule.service.js";
+import { assertScheduleBlocksWithinPolicy, assertTaskDependenciesScheduledBefore, assertUserCalendarConnectionsFresh, loadSchedulePolicyContext } from "../schedule/schedule-policy.js";
 import type { PlannerInput } from "../schedule/planner.js";
 import type { BlockInput } from "../schedule/schedule.schema.js";
 import {
@@ -62,6 +61,7 @@ type UnifiedTask = {
   priority: "low" | "medium" | "high" | "urgent";
   startAt: Date | null;
   dueAt: Date | null;
+  deadlineType: "hard" | "soft";
   estimatedMinutes: number | null;
   originalEstimatedMinutes: number | null;
   estimateAdjustmentFactor: number;
@@ -147,6 +147,7 @@ async function loadUnifiedSnapshot(
   referenceTime: Date,
   options: { allowMissingRequestedTasks?: boolean } = {},
 ): Promise<UnifiedSnapshot> {
+  await assertUserCalendarConnectionsFresh(db, userId, referenceTime);
   const memberships = await db.workspaceMember.findMany({
     where: { userId },
     select: {
@@ -199,6 +200,7 @@ async function loadUnifiedSnapshot(
             priority: true,
             startAt: true,
             dueAt: true,
+            deadlineType: true,
             estimatedMinutes: true,
             energyRequirement: true,
             focusRequirement: true,
@@ -340,6 +342,7 @@ async function loadUnifiedSnapshot(
       priority: task.priority,
       startAt: task.startAt,
       dueAt: task.dueAt,
+      deadlineType: task.deadlineType,
       estimatedMinutes: calibrated.minutes,
       originalEstimatedMinutes: task.estimatedMinutes,
       estimateAdjustmentFactor: calibrated.factor,
@@ -482,6 +485,9 @@ function buildPlannerInput(
   now: Date,
   options: { allowPastDueForRecovery?: boolean; reviewBufferMinutes?: number } = {},
 ): PlannerInput {
+  const earliestLocalDate = input.startAfterDays === undefined
+    ? null
+    : addDays(localDate(now, snapshot.timezone), input.startAfterDays);
   return {
     // Interactive proposals reserve a short review window. Opt-in automatic
     // scheduling passes zero because the user has already granted standing consent.
@@ -494,6 +500,7 @@ function buildPlannerInput(
       priority: task.priority,
       startAt: task.startAt,
       dueAt: options.allowPastDueForRecovery && task.dueAt && task.dueAt.getTime() < now.getTime() ? null : task.dueAt,
+      deadlineType: task.deadlineType,
       estimatedMinutes: task.estimatedMinutes,
       originalEstimatedMinutes: task.originalEstimatedMinutes,
       estimateAdjustmentFactor: task.estimateAdjustmentFactor,
@@ -506,7 +513,16 @@ function buildPlannerInput(
     })),
     busy: snapshot.busy,
     horizonDays: input.horizonDays,
-    maxDailyMinutes: snapshot.maxDailyWorkMinutes,
+    ...(earliestLocalDate ? {
+      earliestStartAt: zonedTimeToUtc({
+        year: earliestLocalDate.year,
+        month: earliestLocalDate.month,
+        day: earliestLocalDate.day,
+        hour: 0,
+        minute: 0,
+      }, snapshot.timezone),
+    } : {}),
+    maxDailyMinutes: Math.min(snapshot.maxDailyWorkMinutes, input.dailyCapacityMinutes ?? snapshot.maxDailyWorkMinutes),
     bufferMinutes: snapshot.bufferMinutes,
     focusWindows: snapshot.adaptiveProfile.focusWindows,
   };
@@ -575,7 +591,15 @@ export async function getMyWorkNextActions(
   input: ProposeMyWorkScheduleInput,
   now = new Date(),
 ) {
-  const { snapshot, enriched } = await buildMyWorkSchedulePreview(userId, input, now, { reviewBufferMinutes: 0 });
+  // The public next-actions horizon is an inclusive count of local calendar
+  // dates (1 means today only). The shared planner keeps its legacy maximum
+  // day-offset semantics, so convert at this API boundary rather than changing
+  // existing scheduling/proposal contracts.
+  const plannerInput = {
+    ...input,
+    horizonDays: plannerHorizonOffsetForCalendarDayCount(input.horizonDays),
+  };
+  const { snapshot, enriched } = await buildMyWorkSchedulePreview(userId, plannerInput, now, { reviewBufferMinutes: 0 });
   const selected = enriched.scenarios.find((scenario) => scenario.id === enriched.recommendedScenarioId);
   if (!selected) throw AppError.conflict("The planner did not return its recommended scenario", "PLAN_SCENARIO_MISSING");
 
@@ -687,12 +711,8 @@ export async function proposeMyWorkSchedule(
  * original deadline can still be met.
  */
 export async function proposeMyWorkReschedule(userId: string, input: ProposeMyWorkRescheduleInput, now = new Date()) {
-  // Match the calendar's existing housekeeping behavior so My Work can recover
-  // elapsed blocks even when the user has not opened the Calendar page first.
-  const sweepMembership = await prisma.workspaceMember.findFirst({ where: { userId, workspace: { type: "personal", ownerId: userId } }, select: { workspaceId: true } });
-  const sweepResult = sweepMembership
-    ? await sweepElapsedScheduleBlocks(userId, sweepMembership.workspaceId, now)
-    : { missedCount: 0, taskIds: [] as string[] };
+  // Proposal generation is a pure preview: elapsed-block housekeeping belongs to calendar workflows.
+  const elapsedBlocksMarkedMissed = 0;
   const snapshot = await loadUnifiedSnapshot(prisma, userId, {
     horizonDays: input.horizonDays,
     ...(input.taskIds ? { taskIds: input.taskIds } : {}),
@@ -750,7 +770,7 @@ export async function proposeMyWorkReschedule(userId: string, input: ProposeMyWo
         horizonDays: input.horizonDays,
         ...(input.reason ? { reason: input.reason } : {}),
         ...(input.notes ? { notes: input.notes } : {}),
-        elapsedBlocksMarkedMissed: sweepResult.missedCount,
+        elapsedBlocksMarkedMissed,
       }),
     };
   });
@@ -760,7 +780,7 @@ export async function proposeMyWorkReschedule(userId: string, input: ProposeMyWo
     scenarios: scenarioRecovery,
     rescheduling: {
       ...recommendedRecovery,
-      elapsedBlocksMarkedMissed: sweepResult.missedCount,
+      elapsedBlocksMarkedMissed,
       contextExplanation: recoveryContextExplanation(input.reason),
     },
   };
@@ -856,7 +876,7 @@ export async function createMyWorkScheduleBlocks(
   const taskIds = [...new Set(blocks.flatMap((block) => block.taskId ? [block.taskId] : []))];
   return prisma.$transaction(async (tx) => {
     await lockUserMutation(tx, userId);
-    const policyContext = await loadSchedulePolicyContext(tx, userId, blocks);
+    const policyContext = await loadSchedulePolicyContext(tx, userId, blocks, { now });
     assertScheduleBlocksWithinPolicy(blocks, policyContext, now);
 
     const memberships = await tx.workspaceMember.findMany({
@@ -1164,6 +1184,7 @@ export async function commitMyWorkSchedulePlan(
           title: task.title,
           startsAt: block.startsAt,
           endsAt: block.endsAt,
+          createdByAI: true,
         },
       }));
     }
@@ -1245,128 +1266,31 @@ export async function autoScheduleNewTaskFromEvent(input: {
   eventId: string;
   now?: Date;
 }) {
-  const now = input.now ?? new Date();
+  // New-task automation is owned by the transactional schedule-trigger worker,
+  // which persists a ScheduleChangeSet, audit record and undo notification.
+  // This legacy workflow hook intentionally never writes schedule blocks.
   const task = await prisma.task.findFirst({
     where: { id: input.taskId, workspaceId: input.workspaceId },
     select: {
       id: true,
-      title: true,
       status: true,
-      assigneeId: true,
       workspace: { select: { id: true, type: true, ownerId: true } },
     },
   });
   if (!task || (task.status !== "todo" && task.status !== "in_progress")) {
     return { status: "not_eligible" as const };
   }
-
-  const userId = task.workspace.type === "personal" ? task.workspace.ownerId : task.assigneeId;
-  if (!userId) return { status: "unassigned_team_task" as const };
-
-  const dedupeKey = `auto-schedule:${input.eventId}`;
-  const [preference, membership, existingNotification] = await Promise.all([
-    prisma.userPreference.findUnique({
-      where: { userId },
-      select: { autoScheduleNewTasks: true, locale: true },
-    }),
-    prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId: input.workspaceId, userId } },
-      select: { role: true },
-    }),
-    prisma.workspaceNotification.findUnique({ where: { dedupeKey }, select: { id: true } }),
-  ]);
-  if (existingNotification) return { status: "already_processed" as const };
-  if (!preference?.autoScheduleNewTasks) return { status: "disabled" as const };
-  if (!membership || membership.role === "guest") return { status: "not_schedulable" as const };
-
-  const createNotification = async (result: {
-    status: "scheduled" | "unscheduled";
-    blockId?: string;
-    proposalId?: string;
-    startsAt?: Date;
-    endsAt?: Date;
-    reason?: string;
-  }) => {
-    const isPersian = preference.locale === "fa";
-    const title = result.status === "scheduled"
-      ? (isPersian ? "وظیفه به‌صورت خودکار زمان‌بندی شد" : "Task scheduled automatically")
-      : (isPersian ? "برای این وظیفه زمان خالی پیدا نشد" : "No available time found for this task");
-    const body = result.status === "scheduled"
-      ? (isPersian ? `وظیفه «${task.title}» با رعایت ظرفیت، ساعات دسترسی و تعهدهای تقویم زمان‌بندی شد.` : `“${task.title}” was placed using your availability, daily capacity and existing calendar commitments.`)
-      : (isPersian ? `وظیفه «${task.title}» در تقویم ثبت نشد. ${result.reason ?? "ظرفیت یا زمان آزاد کافی وجود ندارد."}` : `“${task.title}” remains unscheduled. ${result.reason ?? "There was not enough safe capacity or free time."}`);
-    await prisma.workspaceNotification.createMany({
-      data: [{
-        workspaceId: input.workspaceId,
-        recipientId: userId,
-        actorId: null,
-        type: "auto_schedule",
-        title,
-        body: body.slice(0, 1000),
-        data: toInputJson({
-          source: "auto_schedule",
-          taskId: task.id,
-          proposalId: result.proposalId ?? null,
-          scheduleBlockId: result.blockId ?? null,
-          startsAt: result.startsAt?.toISOString() ?? null,
-          endsAt: result.endsAt?.toISOString() ?? null,
-          reason: result.reason ?? null,
-        }),
-        dedupeKey,
-      }],
-      skipDuplicates: true,
-    });
-  };
-
-  // A replay after a worker crash must notify from the already-created block,
-  // not create a second block or a second proposal.
-  const existingBlock = await prisma.scheduleBlock.findFirst({
-    where: { userId, taskId: task.id, status: "planned", endsAt: { gt: now } },
-    orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+  if (task.workspace.type !== "personal" || task.workspace.ownerId === null) {
+    return { status: "not_schedulable" as const };
+  }
+  const preference = await prisma.userPreference.findUnique({
+    where: { userId: task.workspace.ownerId },
+    select: { automationLevel: true },
   });
-  if (existingBlock) {
-    return { status: "already_scheduled" as const, blockId: existingBlock.id };
-  }
-
-  const proposal = await proposeMyWorkSchedule(
-    userId,
-    { horizonDays: 30, taskIds: [task.id] },
-    now,
-    { reviewBufferMinutes: 0 },
-  );
-  const recommended = proposal.proposal.scenarios.find((scenario) => scenario.id === proposal.proposal.recommendedScenarioId);
-  const viableScenario = [...proposal.proposal.scenarios]
-    .filter((scenario) => scenario.proposal.blocks.some((block) => block.taskId === task.id))
-    .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))[0];
-  const selectedScenario = viableScenario ?? recommended;
-  const taskBlocks = selectedScenario?.proposal.blocks.filter((block) => block.taskId === task.id) ?? [];
-
-  if (!selectedScenario || taskBlocks.length === 0) {
-    const reason = selectedScenario?.proposal.unscheduled.find((item) => item.taskId === task.id)?.reason
-      ?? "No safe slot was found within the next 30 days.";
-    await prisma.schedulePlanProposal.updateMany({
-      where: { id: proposal.id, status: "draft" },
-      data: { status: "expired" },
-    });
-    await createNotification({ status: "unscheduled", proposalId: proposal.id, reason });
-    return { status: "unscheduled" as const, proposalId: proposal.id, reason };
-  }
-
-  const committed = await commitMyWorkSchedulePlan(
-    userId,
-    proposal.id,
-    selectedScenario.id,
-    undefined,
-    now,
-    "auto_schedule",
-    { eventId: input.eventId, workspaceId: input.workspaceId, taskId: task.id, locale: preference.locale },
-  );
-  const block = committed.blocks.find((item) => item.taskId === task.id);
-  if (!block) {
-    throw new AppError("Automatic scheduling did not persist the expected task block", 500, { code: "AUTO_SCHEDULE_RESULT_UNVERIFIED" });
-  }
-  return { status: "scheduled" as const, proposalId: proposal.id, blockId: block.id };
+  return preference?.automationLevel === "auto_schedule"
+    ? { status: "delegated_to_schedule_trigger" as const }
+    : { status: "disabled" as const };
 }
-
 
 export async function rejectMyWorkSchedulePlan(userId: string, id: string) {
   const result = await prisma.$transaction(async (tx) => {

@@ -26,6 +26,23 @@ describe("live conversational quality benchmark fixtures", () => {
     }
   });
 
+  it("covers bilingual history, goal analysis and review-gated goal planning with answer checks", () => {
+    const ids = ["fa-history-completed-work", "en-history-completed-work", "fa-goal-risk-analysis", "en-goal-plan-review-gate"];
+    for (const id of ids) expect(aiConversationQualityCases.find((scenario) => scenario.id === id), id).toBeDefined();
+
+    const historyCases = aiConversationQualityCases.filter((scenario) => scenario.id.includes("history-completed-work"));
+    expect(historyCases.map((scenario) => scenario.locale).sort()).toEqual(["en", "fa"]);
+    for (const scenario of historyCases) {
+      expect(scenario.steps[0]?.tool).toBe("list_my_work_tasks");
+      expect(scenario.steps[0]?.expectArgs).toEqual({ status: "done" });
+      expect(scenario.expectFinalReplyIncludes).toHaveLength(1);
+    }
+
+    const goalPlan = aiConversationQualityCases.find((scenario) => scenario.id === "en-goal-plan-review-gate");
+    expect(goalPlan?.steps[0]?.tool).toBe("propose_goal_plan");
+    expect(goalPlan?.expectFinalReplyExcludes).toContain("created the goal");
+  });
+
   it("routes incomplete and deterministic create requests through production server guards", () => {
     const missingTitle = aiConversationQualityCases.find((item) => item.id === "en-task-missing-title");
     const simpleTask = aiConversationQualityCases.find((item) => item.id === "fa-task-create-colloquial");

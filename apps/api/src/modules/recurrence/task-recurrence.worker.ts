@@ -6,6 +6,7 @@ import { assertPlanCapacity } from "../billing/entitlements.js";
 import { enqueueWorkspaceEvent } from "../workflows/workspace-events.js";
 import { notifyTaskAssignee } from "../tasks/task-notifications.js";
 import { nextTaskOccurrence } from "./task-recurrence.time.js";
+import { enqueueScheduleTrigger } from "../schedule/schedule-trigger.service.js";
 
 function dateOnly(value: Date) { return value.toISOString().slice(0, 10); }
 
@@ -33,7 +34,7 @@ export async function processDueTaskRecurrences(batchSize = 25, now = new Date()
         const recurrence = await tx.taskRecurrence.findUnique({
           where: { id: candidate.id },
           include: {
-            workspace: { select: { id: true, ownerId: true, timezone: true } },
+            workspace: { select: { id: true, ownerId: true, type: true, timezone: true } },
             templateTask: { select: {
               id: true, title: true, description: true, priority: true, estimatedMinutes: true,
               projectId: true, projectMilestoneId: true, assigneeId: true, position: true,
@@ -90,6 +91,17 @@ export async function processDueTaskRecurrences(batchSize = 25, now = new Date()
           },
         });
         await tx.taskRecurrenceOccurrence.create({ data: { recurrenceId: recurrence.id, taskId: task.id, scheduledFor } });
+        const schedulingUserId = recurrence.workspace.type === "personal" ? recurrence.workspace.ownerId : task.assigneeId;
+        if (schedulingUserId) {
+          if (schedulingUserId !== recurrence.workspace.ownerId) await lockUserMutation(tx, schedulingUserId);
+          await enqueueScheduleTrigger(tx, {
+            userId: schedulingUserId,
+            workspaceId: recurrence.workspaceId,
+            type: "task_created",
+            ...(task.dueAt ? { scopeEnd: task.dueAt } : {}),
+            payload: { taskId: task.id, workspaceType: recurrence.workspace.type, source: "task_recurrence" },
+          });
+        }
         await notifyTaskAssignee(tx, { workspaceId: recurrence.workspaceId, actorId: recurrence.createdById, recipientId: task.assigneeId, taskId: task.id, taskTitle: task.title, projectId: task.projectId, type: "task_assigned" });
         await tx.workspaceActivity.create({
           data: { workspaceId: recurrence.workspaceId, actorId: recurrence.createdById, action: "task.recurrence_generated", entityType: "task", entityId: task.id, metadata: { recurrenceId: recurrence.id, templateTaskId: template.id } },

@@ -23,6 +23,31 @@ function proposalArgs(tool: string, args: unknown): { proposalId: string; scenar
 }
 
 /**
+ * An approval for calendar content that is still in the future has not gone
+ * stale: it can be reviewed and applied exactly as prepared. Never expire such
+ * an action before the earliest block it would write, so a user who comes back
+ * later can still approve the plan that was shown to them. Content in the past
+ * keeps the plain TTL (it will fail policy checks anyway).
+ */
+function contentWindowExpiry(tool: string, args: unknown, defaultExpiry: Date): Date {
+  if (tool !== "commit_schedule" || !isRecord(args)) return defaultExpiry;
+  const starts = asArray(args.blocks)
+    .filter(isRecord)
+    .map((block) => {
+      // Validated tool args may already hold Date instances, not ISO strings.
+      const raw = block.startsAt;
+      if (raw instanceof Date) return raw;
+      const text = stringValue(raw);
+      return text ? new Date(text) : undefined;
+    })
+    .filter((date): date is Date => date !== undefined && Number.isFinite(date.getTime()))
+    .sort((a, b) => a.getTime() - b.getTime());
+  const earliest = starts[0];
+  if (!earliest || earliest.getTime() <= defaultExpiry.getTime()) return defaultExpiry;
+  return earliest;
+}
+
+/**
  * A My Work proposal expires before the general 24-hour action TTL. Keep the
  * approval window aligned with the proposal so the user is never shown an
  * apparently valid approval that can no longer be committed.
@@ -34,7 +59,7 @@ export async function resolvePendingActionExpiry(
   now: Date,
   defaultTtlMs: number,
 ): Promise<Date> {
-  const defaultExpiry = new Date(now.getTime() + defaultTtlMs);
+  const defaultExpiry = contentWindowExpiry(tool, args, new Date(now.getTime() + defaultTtlMs));
   const proposal = proposalArgs(tool, args);
   if (!proposal) return defaultExpiry;
 

@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { addLocalDaysToInstant, planningHorizonEnd } from "./time.js";
+import { addLocalDaysToInstant, plannerHorizonOffsetForCalendarDayCount, planningHorizonEnd, startOfLocalDay } from "./time.js";
+
+describe("planner horizon calendar-day conversion", () => {
+  it.each([[1, 0], [2, 1], [7, 6]] as const)("converts %i included dates to offset %i", (calendarDays, offset) => {
+    expect(plannerHorizonOffsetForCalendarDayCount(calendarDays)).toBe(offset);
+  });
+
+  it("rejects a zero-day inclusive window", () => {
+    expect(() => plannerHorizonOffsetForCalendarDayCount(0)).toThrow(RangeError);
+  });
+
+  it("keeps a one-date local window exactly one calendar day over DST changes", () => {
+    const springNow = new Date("2026-03-29T12:00:00.000Z");
+    const fallNow = new Date("2026-10-25T12:00:00.000Z");
+    const offset = plannerHorizonOffsetForCalendarDayCount(1);
+    const springStart = startOfLocalDay("2026-03-29", "Europe/Berlin");
+    const fallStart = startOfLocalDay("2026-10-25", "Europe/Berlin");
+    expect(planningHorizonEnd(springNow, "Europe/Berlin", offset).getTime() - springStart.getTime()).toBe(23 * 60 * 60 * 1000);
+    expect(planningHorizonEnd(fallNow, "Europe/Berlin", offset).getTime() - fallStart.getTime()).toBe(25 * 60 * 60 * 1000);
+  });
+});
 
 describe("planningHorizonEnd", () => {
   it("uses local calendar days across the spring daylight-saving transition", () => {

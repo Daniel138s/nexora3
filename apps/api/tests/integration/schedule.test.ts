@@ -32,6 +32,28 @@ function futureLocalStart(daysAhead: number, timezone: string): Date {
 }
 
 describe("schedule blocks", () => {
+  it("keeps AI provenance server-owned and pins a block after a manual time change", async () => {
+    const { token, user } = await setup();
+    const start = futureLocalStart(2, user.timezone);
+    const end = new Date(start.getTime() + 30 * 60_000);
+    const created = await request(app).post(`${API}/schedule/blocks`).set(bearer(token)).send(block(start.toISOString(), end.toISOString()));
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({ createdByAI: false, lockedByUser: false });
+
+    const attemptedClientPin = await request(app)
+      .patch(`${API}/schedule/blocks/${created.body.data.id}`)
+      .set(bearer(token))
+      .send({ lockedByUser: false });
+    expect(attemptedClientPin.status).toBe(400);
+
+    const manuallyMoved = await request(app)
+      .patch(`${API}/schedule/blocks/${created.body.data.id}`)
+      .set(bearer(token))
+      .send({ startsAt: new Date(start.getTime() + 60 * 60_000).toISOString() });
+    expect(manuallyMoved.status).toBe(200);
+    expect(manuallyMoved.body.data).toMatchObject({ createdByAI: false, lockedByUser: true });
+  });
+
   it("creates, lists, updates and deletes a block", async () => {
     const { token, user } = await setup();
     const start = futureLocalStart(2, user.timezone);
@@ -217,9 +239,16 @@ describe("schedule proposal", () => {
     expect(circular.status).toBe(422);
 
     const proposal = await request(app).post(`${API}/schedule/propose`).set(bearer(token)).send({ horizonDays: 2 });
-    expect(proposal.body.data.blocks.map((item: { taskId: string }) => item.taskId)).toContain(prerequisite.id);
-    expect(proposal.body.data.blocks.map((item: { taskId: string }) => item.taskId)).not.toContain(dependentResponse.body.data.id);
-    expect(proposal.body.data.unscheduled).toEqual(expect.arrayContaining([expect.objectContaining({ taskId: dependentResponse.body.data.id, reason: expect.stringContaining("Prepare source material") })]));
+    const proposalBlocks = proposal.body.data.blocks as Array<{ taskId: string; startsAt: string; endsAt: string }>;
+    expect(proposalBlocks.map((item) => item.taskId)).toContain(prerequisite.id);
+    // The dependent task is planned in the same proposal, but only after its
+    // prerequisite has been placed and has finished according to the plan; the
+    // planner never assumes an unfinished prerequisite.
+    expect(proposalBlocks.map((item) => item.taskId)).toContain(dependentResponse.body.data.id);
+    const prerequisiteBlock = proposalBlocks.find((item) => item.taskId === prerequisite.id)!;
+    const dependentBlock = proposalBlocks.find((item) => item.taskId === dependentResponse.body.data.id)!;
+    expect(new Date(dependentBlock.startsAt).getTime()).toBeGreaterThanOrEqual(new Date(prerequisiteBlock.endsAt).getTime());
+    expect(proposal.body.data.unscheduled.map((item: { taskId: string }) => item.taskId)).not.toContain(dependentResponse.body.data.id);
 
     await request(app).patch(`${API}/tasks/${prerequisite.id}`).set(bearer(token)).send({ status: "done" });
     const unlocked = await request(app).post(`${API}/schedule/propose`).set(bearer(token)).send({ horizonDays: 2 });

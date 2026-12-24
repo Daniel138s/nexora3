@@ -6,6 +6,7 @@ import { readFormError, type FormError } from "@/components/layout/auth-form-hel
 import { AvailabilityEditor } from "@/components/settings/availability-editor";
 import { PushNotificationSettings } from "@/components/settings/push-notification-settings";
 import { AiMemorySettings } from "@/components/settings/ai-memory-settings";
+import { CalendarConnectionsSettings } from "@/components/settings/calendar-connections-settings";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorState, LoadingBlock, PageHeader } from "@/components/ui/feedback";
 import { Select, Switch } from "@/components/ui/form";
@@ -198,6 +199,8 @@ export default function SettingsPage() {
         )}
       </Section>
 
+      <CalendarConnectionsSettings />
+
       <Section title={t("دستیار روزانه", "Daily assistant")} description={t("زمان تهیهٔ برنامهٔ صبحگاهی و مرور عصرگاهی را در منطقهٔ زمانی خودت مشخص کن.", "Choose when NEXORA should prepare a personal morning plan and an evening review in your timezone.")}>
         {prefs.isPending ? (
           <LoadingBlock />
@@ -270,21 +273,26 @@ export default function SettingsPage() {
                 </Button>
               </div>
             </form>
-            <div className="mt-5 rounded-xl border border-line p-4">
-              <Switch
-                checked={prefs.data.autoScheduleNewTasks}
-                onChange={(autoScheduleNewTasks) => savePrefs(
-                  { autoScheduleNewTasks },
-                  autoScheduleNewTasks
-                    ? t("زمان‌بندی خودکار وظایف جدید فعال شد", "Automatic scheduling for new tasks enabled")
-                    : t("زمان‌بندی خودکار وظایف جدید غیرفعال شد", "Automatic scheduling for new tasks disabled"),
-                )}
-                label={t("زمان‌بندی خودکار وظایف جدید", "Automatically schedule new tasks")}
-                description={t(
-                  "وقتی فعال باشد، NEXORA وظایف جدید را با رعایت ساعات دسترسی، ظرفیت روزانه، وابستگی‌ها و تعهدهای تقویم در یک بازهٔ امن قرار می‌دهد. برنامه‌های موجود جابه‌جا نمی‌شوند؛ اگر زمان مناسبی پیدا نشود، وظیفه بدون زمان باقی می‌ماند و اعلان می‌گیری.",
-                  "When enabled, NEXORA places newly created tasks into a safe available slot using your working hours, daily capacity, dependencies and calendar commitments. Existing blocks are never moved. If no safe slot is found, the task stays unscheduled and you receive a notification.",
-                )}
-              />
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <Select
+                label={t("سطح خودکارسازی برنامه", "Schedule automation level")}
+                value={prefs.data.automationLevel}
+                onChange={(e) => savePrefs({ automationLevel: e.target.value as "manual" | "suggest" | "auto_schedule" | "auto_reschedule" }, t("سطح خودکارسازی ذخیره شد", "Automation level saved"))}
+              >
+                <option value="manual">{t("دستی — فقط با درخواست صریح", "Manual — only on explicit request")}</option>
+                <option value="suggest">{t("پیشنهاد — بدون اعمال خودکار", "Suggest — never auto-apply")}</option>
+                <option value="auto_schedule">{t("زمان‌بندی خودکار وظایف جدید", "Auto-schedule new tasks")}</option>
+                <option value="auto_reschedule">{t("بازچینی محدود بلوک‌های هوش مصنوعی", "Limited AI-block rescheduling")}</option>
+              </Select>
+              <p className="self-end text-xs leading-5 text-muted">
+                {prefs.data.automationLevel === "manual"
+                  ? t("هیچ برنامه‌ریزی هوش مصنوعی در پس‌زمینه انجام نمی‌شود؛ فقط درخواست صریح تو بررسی می‌شود.", "No background AI planning. Only explicit requests are considered.")
+                  : prefs.data.automationLevel === "suggest"
+                    ? t("رویدادها فقط پیشنهاد پایدار و قابل بررسی می‌سازند؛ هیچ بلوکی خودکار تغییر نمی‌کند.", "Triggers create reviewable proposals only; no blocks are changed automatically.")
+                    : prefs.data.automationLevel === "auto_schedule"
+                      ? t("فقط جای‌گذاری وظیفهٔ جدیدِ شخصی مجاز است. بلوک‌های موجود، داده‌های وظیفه و تقویم تغییر نمی‌کنند.", "Only a new personal task may be placed. Existing blocks, task data and calendar events are never changed.")
+                      : t("فقط جابه‌جایی محدود بلوک‌های برنامه‌ریزی‌شدهٔ هوش مصنوعی مجاز است؛ بلوک کاربر، رویداد خارجی، حذف یا تغییر دادهٔ وظیفه ممنوع است.", "Only bounded moves of planned AI-created blocks are allowed; user blocks, external events, deletions and task-data changes are forbidden.")}
+              </p>
             </div>
           </>
         )}

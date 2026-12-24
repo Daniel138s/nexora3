@@ -10,10 +10,11 @@ import { commitMyWorkSchedulePlan, createMyWorkScheduleBlocks, getMyWorkNextActi
 import { listMyWorkCalendar, listMyWorkItems } from "../my-work/my-work.service.js";
 import { blockInputSchema } from "../schedule/schedule.schema.js";
 import { createTask, createTaskWithSchedule, deleteTask, listTasks, updateTask } from "../tasks/task.service.js";
-import { taskPrioritySchema, taskStatusSchema } from "../tasks/task.schema.js";
+import { taskDeadlineTypeSchema, taskPrioritySchema, taskStatusSchema } from "../tasks/task.schema.js";
 import { getGoal } from "../goals/goal.service.js";
 import { getDashboard } from "../dashboard/dashboard.service.js";
 import { listMembers } from "../workspaces/workspace.service.js";
+import { getPreferences } from "../users/user.service.js";
 import { getPersonalWorkspaceId, getWorkspaceAccess } from "../workspaces/workspace-access.js";
 import { createGoalPlanDraft } from "./draft.service.js";
 import { createDocument, getDocument, listDocuments, updateDocument } from "../documents/document.service.js";
@@ -26,6 +27,7 @@ import { createRoutineSchema, updateRoutineSchema } from "../routines/routine.sc
 import { searchWorkspace } from "../search/search.service.js";
 import type { ToolDefinition } from "./provider.js";
 import { normalizeDialogueText } from "./dialogue-intelligence.js";
+import { createToolPolicy, isToolPolicyValid, type ToolPolicy } from "./ai-tool-policy.js";
 
 /**
  * Tools the assistant may use. Rules enforced here, not by the model:
@@ -37,7 +39,7 @@ import { normalizeDialogueText } from "./dialogue-intelligence.js";
  *    the user must approve.
  */
 
-export type ToolExecutionContext = {
+export type ToolHandlerOptions = {
   /** Stable across retries of the same approved action. */
   idempotencyKey: string;
   /** Version observed when an update/delete proposal was created. */
@@ -48,19 +50,22 @@ export type Tool<S extends ZodType = ZodType> = {
   name: string;
   description: string;
   mode: "read" | "write";
+  /** Server-owned effect policy; never derived from model arguments. */
+  policy: ToolPolicy;
   schema: S;
   execute: (
     userId: string,
     args: z.output<S>,
     workspaceId?: string,
-    executionContext?: ToolExecutionContext,
+    executionContext?: ToolHandlerOptions,
+    signal?: AbortSignal,
   ) => Promise<unknown>;
   /** Human-readable summary shown in the approval prompt. */
   summarize: (args: z.output<S>) => string;
 };
 
-function defineTool<S extends ZodType>(tool: Tool<S>): Tool {
-  return tool as unknown as Tool;
+function defineTool<S extends ZodType>(tool: Omit<Tool<S>, "policy">): Tool {
+  return { ...tool, policy: createToolPolicy(tool) } as unknown as Tool;
 }
 
 const listTasksArgs = z.object({
@@ -96,6 +101,9 @@ const nextActionsArgs = z.object({
 const proposeScheduleArgs = z.object({
   horizonDays: z.number().int().min(1).max(30).optional(),
   taskIds: z.array(z.uuid()).min(1).max(100).optional(),
+  startAfterDays: z.number().int().min(0).max(30).optional(),
+  endAfterDays: z.number().int().min(0).max(30).optional(),
+  dailyCapacityMinutes: z.number().int().min(1).max(1440).optional(),
 }).strict();
 const proposeRescheduleArgs = z.object({
   horizonDays: z.number().int().min(1).max(30).optional(),
@@ -159,6 +167,7 @@ const createTaskArgs = z.object({
   title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(2000).optional(),
   priority: taskPrioritySchema.optional(),
+  deadlineType: taskDeadlineTypeSchema.optional(),
   startAt: instantSchema.optional(),
   dueAt: instantSchema.optional(),
   calendarBlock: z.object({ startsAt: instantSchema, endsAt: instantSchema }).strict().optional(),
@@ -294,7 +303,7 @@ export async function captureTaskVersionForAction(
   return task.version;
 }
 
-function taskMutationOptions(executionContext?: ToolExecutionContext) {
+function taskMutationOptions(executionContext?: ToolHandlerOptions) {
   if (!executionContext) return {};
   return {
     idempotencyKey: executionContext.idempotencyKey,
@@ -720,11 +729,23 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "get_my_work_calendar",
-    description: "Read the authenticated user's calendar across ALL personal and team workspaces, including every schedule block owned by the user and events from all active external calendar connections. Use this before proposing exact times for personal tasks or cross-workspace work; it prevents conflicts hidden in another workspace.",
+    description: "Read the authenticated user's calendar across ALL personal and team workspaces, including every schedule block owned by the user, events from all active external calendar connections, the user's weekly availability, daily work-capacity limit and timezone. Use this before proposing flexible times for study or personal blocks and before scheduling personal tasks; choose only a slot inside availability and outside all busy events.",
     mode: "read",
     schema: calendarArgs,
     summarize: () => "Check my work calendar across workspaces",
-    execute: async (userId, args) => listMyWorkCalendar(userId, { from: args.from, to: args.to, ...(args.limit === undefined ? {} : { limit: args.limit }) }),
+    execute: async (userId, args) => {
+      const [calendar, preferences, user] = await Promise.all([
+        listMyWorkCalendar(userId, { from: args.from, to: args.to, ...(args.limit === undefined ? {} : { limit: args.limit }) }),
+        getPreferences(userId),
+        prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } }),
+      ]);
+      return {
+        ...calendar,
+        timezone: user.timezone,
+        weeklyAvailability: preferences.availability,
+        maxDailyWorkMinutes: preferences.maxDailyWorkMinutes,
+      };
+    },
   }),
   defineTool({
     name: "get_focus_insights",
@@ -769,7 +790,7 @@ const TOOLS: Tool[] = [
     mode: "read",
     schema: proposeGoalPlanArgs,
     summarize: (args) => `Prepare a reviewable plan for: ${args.goal.slice(0, 80)}`,
-    execute: async (userId, args, workspaceId) => {
+    execute: async (userId, args, workspaceId, _executionContext, signal) => {
       const now = new Date();
       const selectedWorkspaceId = workspaceId ?? await getPersonalWorkspaceId(userId);
       const access = await getWorkspaceAccess(userId, selectedWorkspaceId);
@@ -778,7 +799,7 @@ const TOOLS: Tool[] = [
         : args.deadline ? Math.max(1, Math.round((Date.parse(args.deadline) - Date.parse(today)) / 86_400_000)) : null);
       if (!args.deadline && !durationDays) throw AppError.badRequest("Specify a deadline or duration before planning.");
       const deadline = args.deadline ?? formatIsoDate(addDays(localDate(now, access.timezone), durationDays!));
-      const draft = await createGoalPlanDraft(userId, { ...args, deadline }, now, selectedWorkspaceId);
+      const draft = await createGoalPlanDraft(userId, { ...args, deadline }, now, selectedWorkspaceId, signal);
       const plan = draft.plan as Record<string, unknown> & { title?: string; keyResults?: unknown[]; milestones?: Array<{ tasks?: unknown[] }> };
       return {
         draftId: draft.id,
@@ -865,14 +886,23 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "propose_schedule",
-    description: "Planning operation (does not write calendar blocks): generate one unified My Work schedule across the user's personal workspace and every team workspace where they have a schedulable assigned task. It considers all existing calendar commitments and personal capacity, not only the currently selected workspace. If the user names one or more specific tasks, pass their exact IDs in taskIds; omit taskIds only when planning the whole workload. Returns a persisted proposalId (expires in 30 minutes), scenario comparison and exact proposed blocks. It does not create recovery blocks or change task ownership/status. To apply a scenario, call commit_schedule with proposalId and scenarioId; user approval is still required.",
+    description: "Planning operation (does not write calendar blocks): generate one unified My Work schedule across the user's personal workspace and every team workspace where they have a schedulable assigned task. It considers all existing calendar commitments and personal capacity, not only the currently selected workspace. If the user names one or more specific tasks, pass their exact IDs in taskIds; omit taskIds only when planning the whole workload. When the user explicitly gives a start date, preserve it via startAfterDays (the chat server fills explicit relative dates such as tomorrow); never infer a start date. Preserve any user-stated goal-specific daily capacity via dailyCapacityMinutes, subject to the user's saved hard cap. Returns a persisted proposalId (expires in 30 minutes), scenario comparison and exact proposed blocks. It does not create recovery blocks or change task ownership/status. To apply a scenario, call commit_schedule with proposalId and scenarioId; user approval is still required.",
     mode: "read",
     schema: proposeScheduleArgs,
     summarize: () => "Generate a unified personal and team work schedule",
     execute: async (userId, args) => {
+      const startAfterDays = args.startAfterDays ?? 0;
+      // An explicit window (end date or duration) fixes the last planned day; the
+      // default horizon is only used when the user did not bound the request.
+      const requestedEnd = args.endAfterDays;
+      const boundedHorizon = requestedEnd !== undefined
+        ? Math.max(startAfterDays, Math.min(30, requestedEnd))
+        : Math.min(30, 14 + startAfterDays);
       const result = await proposeMyWorkSchedule(userId, {
-        horizonDays: args.horizonDays ?? 14,
+        horizonDays: boundedHorizon,
         ...(args.taskIds ? { taskIds: args.taskIds } : {}),
+        ...(args.startAfterDays !== undefined ? { startAfterDays: args.startAfterDays } : {}),
+        ...(args.dailyCapacityMinutes !== undefined ? { dailyCapacityMinutes: args.dailyCapacityMinutes } : {}),
       });
       const recommended = result.proposal.scenarios.find((scenario) => scenario.id === result.proposal.recommendedScenarioId);
       return {
@@ -904,7 +934,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "propose_reschedule",
-    description: "Planning operation (does not create or move calendar blocks): recover open work that has missed schedule blocks or passed deadlines across the user's personal workspace and every team workspace where they have a schedulable assigned task. It runs the existing calendar housekeeping sweep to mark elapsed planned blocks as missed, and reports how many block statuses were normalized. It uses the same unified planning snapshot, existing calendar commitments, deadlines, dependencies and personal capacity. Past deadlines are explicitly marked overdue; any proposed new slot is a recovery plan, not a claim that the original deadline can still be met. Optionally pass exact taskIds when the user named specific tasks and a grounded reason such as too_busy, unexpected_work, low_energy, dependency, unclear or other. Returns a persisted proposalId, task-level recovery actions and scenario comparison. It does not create recovery blocks or change task ownership/status. To apply a scenario, call commit_schedule with only proposalId and scenarioId; user approval is still required.",
+    description: "Planning operation (does not create or move calendar blocks): recover open work that already has missed schedule blocks or passed deadlines across the user's personal workspace and every team workspace where they have a schedulable assigned task. This is a preview/draft operation only: it does not run calendar housekeeping or change block statuses. Run the existing calendar housekeeping sweep separately when elapsed planned blocks need normalization. It uses the same unified planning snapshot, existing calendar commitments, deadlines, dependencies and personal capacity. Past deadlines are explicitly marked overdue; any proposed new slot is a recovery plan, not a claim that the original deadline can still be met. Optionally pass exact taskIds when the user named specific tasks and a grounded reason such as too_busy, unexpected_work, low_energy, dependency, unclear or other. Returns a persisted proposalId, task-level recovery actions and scenario comparison. It does not create recovery blocks or change task ownership/status. To apply a scenario, call commit_schedule with only proposalId and scenarioId; user approval is still required.",
     mode: "read",
     schema: proposeRescheduleArgs,
     summarize: () => "Prepare an adaptive recovery plan for missed work",
@@ -970,7 +1000,6 @@ const TOOLS: Tool[] = [
         };
       }
       const manualOptions = {
-        acceptedProposal: true,
         // Manual exact-time blocks are explicit user choices. Preserve that
         // choice outside default work hours while still enforcing conflicts,
         // future-time and daily-capacity policy.
@@ -1014,6 +1043,7 @@ const TOOLS: Tool[] = [
         title: args.title,
         status: "todo" as const,
         priority: args.priority ?? "medium",
+        deadlineType: args.deadlineType ?? "soft",
         energyRequirement: "medium" as const,
         focusRequirement: "medium" as const,
         splitAllowed: true,
@@ -1188,6 +1218,30 @@ const TOOLS: Tool[] = [
       return { projectId: project.id };
     },
   }),
+  defineTool({
+    name: "get_recent_auto_changes",
+    description: "Read the authenticated user's latest automatically applied schedule changes, including the change summary, apply time and whether Undo is still available. This tool is read-only; use the schedule changeset revert endpoint only when the user explicitly asks to undo.",
+    mode: "read",
+    schema: z.object({ limit: z.number().int().min(1).max(20).default(5) }),
+    summarize: () => "Read recent automatic schedule changes",
+    execute: async (userId, args) => {
+      const changes = await prisma.scheduleChangeSet.findMany({
+        where: { userId, automatic: true, actor: "ai_auto" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: args.limit,
+        select: { id: true, status: true, createdAt: true, appliedAt: true, undoneAt: true, changeSet: true },
+      });
+      return changes.map((change) => ({
+        id: change.id,
+        status: change.status,
+        appliedAt: change.appliedAt?.toISOString() ?? null,
+        createdAt: change.createdAt.toISOString(),
+        undoneAt: change.undoneAt?.toISOString() ?? null,
+        undoAvailable: change.status === "applied",
+        changes: change.changeSet,
+      }));
+    },
+  }),
 ];
 
 const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
@@ -1195,6 +1249,16 @@ const BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 export function getTool(name: string): Tool | undefined {
   return BY_NAME.get(name);
 }
+
+/** Registry-wide invariant: metadata is attached to every tool and agrees with legacy mode. */
+export function validateToolRegistry(): void {
+  if (BY_NAME.size !== TOOLS.length) throw new Error("Duplicate AI tool names are not allowed");
+  for (const tool of TOOLS) {
+    if (!isToolPolicyValid(tool)) throw new Error(`Invalid mandatory tool policy for ${tool.name}`);
+  }
+}
+
+validateToolRegistry();
 
 const TOOL_DEFINITION_CACHE = new Map<string, ToolDefinition[]>();
 

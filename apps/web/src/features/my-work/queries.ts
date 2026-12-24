@@ -217,6 +217,82 @@ export function useCommitMyWorkPlan() {
   });
 }
 
+export type ScheduleReplanChangeSet = {
+  id: string;
+  status: "proposed" | "applied" | "undone" | "rejected" | "expired";
+  automatic: boolean;
+  createdAt: string;
+  appliedAt: string | null;
+  undoneAt: string | null;
+  movedBlockCount: number;
+  unscheduledTaskCount: number;
+  totalTaskCount: number;
+  changeSet: {
+    added?: Array<{ taskId: string; title: string; startsAt: string; endsAt: string }>;
+    moved?: Array<{ blockId: string; taskId: string; title: string; fromStart: string; toStart: string }>;
+    removed?: Array<{ blockId: string; taskId: string; title: string; startsAt: string; endsAt: string }>;
+    overflow?: Array<{ taskId: string; title: string; reason: string; reasonFa: string; options: { fa: string[]; en: string[] } }>;
+    directApplyBlockedReason?: string;
+  };
+};
+
+export type ScheduleReplanMetrics = {
+  periodDays: number;
+  replans: number;
+  automaticallyApplied: number;
+  averageMovedBlocks: number;
+  tasksWithoutSlotPercent: number;
+};
+
+export function useScheduleReplanMetrics() {
+  return useQuery({
+    queryKey: ["my-work", "schedule-replan-metrics"],
+    queryFn: () => api.get<ScheduleReplanMetrics>("/my-work/schedule-replan-metrics"),
+    staleTime: 60_000,
+  });
+}
+
+export function useScheduleReplans() {
+  return useQuery({
+    queryKey: ["my-work", "schedule-replans"],
+    queryFn: () => api.get<ScheduleReplanChangeSet[]>("/my-work/schedule-replans"),
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useRequestScheduleReplan() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post("/my-work/schedule-replans", {}),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ["my-work", "schedule-replans"] }); },
+  });
+}
+
+export function useApplyScheduleReplan() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/my-work/schedule-replans/${id}/apply`, {}),
+    onSuccess: async () => { await client.invalidateQueries(); },
+  });
+}
+
+export function useRejectScheduleReplan() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/my-work/schedule-replans/${id}/reject`, {}),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ["my-work", "schedule-replans"] }); },
+  });
+}
+
+export function useUndoScheduleReplan() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post(`/my-work/schedule-replans/${id}/undo`, {}),
+    onSuccess: async () => { await client.invalidateQueries(); },
+  });
+}
+
 export function useRejectMyWorkPlan() {
   const client = useQueryClient();
   return useMutation({

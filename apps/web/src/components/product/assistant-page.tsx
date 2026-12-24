@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Mic, MicOff } from "lucide-react";
+import { useSpeechRecognition } from "@/features/assistant/use-speech-recognition";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import {
@@ -33,7 +35,6 @@ import {
 } from "lucide-react";
 import {
   useApproveAction,
-  useChat,
   useConversationMessages,
   useConversations,
   useCreateConversation,
@@ -42,8 +43,19 @@ import {
   useRejectAction,
   useRenameConversation,
 } from "@/features/ai/queries";
+import {
+  clearChatRun,
+  conversationRunKey,
+  getPendingOriginState,
+  getChatRunState,
+  resetChatRuns,
+  startChatRun,
+  stopChatRun,
+  subscribeChatRun,
+  type ChatRunState,
+} from "@/features/assistant/chat-run-manager";
 import { api } from "@/lib/api/client";
-import type { PendingAction, Project, StoredChatMessage } from "@/lib/api/types";
+import type { PendingAction, Project, StoredChatMessage, ChatReply } from "@/lib/api/types";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useWorkspace } from "@/components/workspace/workspace-provider";
@@ -188,6 +200,24 @@ function toolDisplayLabel(tool: string, t: (fa: string, en: string) => string): 
   return labels[tool] ?? tool.replace(/_/g, " ");
 }
 
+function dictationErrorMessage(code: string, t: (fa: string, en: string) => string): string {
+  if (code === "not-allowed" || code === "service-not-allowed") {
+    return t("دسترسی میکروفن رد شد. از تنظیمات مرورگر اجازهٔ میکروفن را بده.", "Microphone access was blocked. Allow the microphone in your browser settings.");
+  }
+  if (code === "no-speech") return t("صدایی شنیده نشد؛ دوباره تلاش کن.", "No speech was detected. Try again.");
+  if (code === "network") return t("اتصال سرویس تشخیص قطع شد.", "The speech service connection failed.");
+  if (code === "audio-capture") return t("میکروفنی پیدا نشد.", "No microphone was found.");
+  return t("دیکته در دسترس نیست؛ متن را تایپ کن.", "Dictation is unavailable; please type instead.");
+}
+
+/**
+ * The send that owns the shared pending address. Module scope on purpose: the pending
+ * address must keep its owner across an unmount/remount, while an explicit New Chat
+ * clears it so the next context never adopts the previous answer. The value is a full
+ * run key, so it is already scoped by user and workspace.
+ */
+let pendingSendOwnerKey: string | null = null;
+
 export function AssistantProductPage() {
   const { t, locale } = useLanguage();
   const { user } = useAuth();
@@ -202,7 +232,6 @@ export function AssistantProductPage() {
   const createConversation = useCreateConversation();
   const deleteConversation = useDeleteConversation();
   const renameConversation = useRenameConversation();
-  const chat = useChat();
   const pendingActions = usePendingActions();
   const approveAction = useApproveAction();
   const rejectAction = useRejectAction();
@@ -211,7 +240,6 @@ export function AssistantProductPage() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [startFresh, setStartFresh] = useState(false);
   const [message, setMessage] = useState("");
-  const [streamedAnswer, setStreamedAnswer] = useState("");
   const [pendingQuestion, setPendingQuestion] = useState("");
   const [chatFeedback, setChatFeedback] = useState<{ kind: "info" | "error"; message: string; retryable?: boolean } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -228,9 +256,45 @@ export function AssistantProductPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const historyWrapRef = useRef<HTMLDivElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
   const previousWorkspaceIdRef = useRef<string | null>(null);
   const messages = useConversationMessages(conversationId);
+
+  // The run lives outside React: navigation must not cancel it and a remount must
+  // show the text that has already streamed in.
+  const identity = `${user?.id ?? "anon"}:${activeWorkspace?.id ?? "none"}`;
+  const runKey = conversationRunKey(identity, startFresh ? null : conversationId);
+  const [runState, setRunState] = useState<ChatRunState>(() => getChatRunState(runKey));
+  const streamedAnswer = runState.answer;
+  const chatFeedbackShown = chatFeedback ?? runState.feedback;
+  useEffect(() => subscribeChatRun(runKey, setRunState), [runKey]);
+  useEffect(() => {
+    // Read the run that belongs to the *current* key instead of a snapshot captured
+    // for the previous one: switching to B must never be undone by A's late state.
+    const current = getChatRunState(runKey);
+    const pendingKey = conversationRunKey(identity, null);
+    const inPendingContext = runKey === pendingKey && (startFresh || conversationId === null);
+    // The pending address is released as soon as the run receives its real id, so the
+    // id is adopted through the explicit adoption read (never through that address).
+    const adopted = inPendingContext && pendingSendOwnerKey === runKey
+      ? getPendingOriginState(pendingKey)
+      : null;
+    if (adopted?.conversationId && adopted.conversationId !== conversationId) {
+      setConversationId(adopted.conversationId);
+      setStartFresh(false);
+    }
+    if (current.phase === "settled" || current.phase === "stopped" || current.phase === "failed") {
+      setPendingQuestion("");
+      if (current.phase === "failed" && current.feedback) {
+        setMessage(current.prompt);
+      }
+    }
+    // A finished run keeps its answer until the server copy can replace it, otherwise
+    // coming back to a conversation that finished in the background would show nothing.
+    const persisted = (messages.data ?? []).some(
+      (item) => item.role === "assistant" && item.content === current.answer,
+    );
+    if (current.phase === "settled" && persisted) clearChatRun(runKey);
+  }, [runState, conversationId, runKey, messages.data, startFresh, identity]);
 
   const tasksContext = useQuery({
     queryKey: ["tasks", "assistant-context", activeWorkspace?.id],
@@ -278,11 +342,12 @@ export function AssistantProductPage() {
     const workspaceId = activeWorkspace?.id;
     if (!workspaceId) return;
     if (previousWorkspaceIdRef.current && previousWorkspaceIdRef.current !== workspaceId) {
-      abortControllerRef.current?.abort();
+      const previousScope = `${user?.id ?? "anon"}:${previousWorkspaceIdRef.current}`;
+      resetChatRuns((key) => key.startsWith(`${previousScope}:`));
+      setRunState(getChatRunState(conversationRunKey(identity, null)));
       setConversationId(null);
       setStartFresh(false);
       setPendingQuestion("");
-      setStreamedAnswer("");
       setMessage("");
       setChatFeedback(null);
       setActionFeedback(null);
@@ -300,8 +365,8 @@ export function AssistantProductPage() {
   }, [activeWorkspace?.id]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: chat.isPending ? "smooth" : "auto", block: "end" });
-  }, [messages.data, streamedAnswer, pendingQuestion, chat.isPending, chatFeedback]);
+    messagesEndRef.current?.scrollIntoView({ behavior: runState.active ? "smooth" : "auto", block: "end" });
+  }, [messages.data, streamedAnswer, pendingQuestion, runState.active, chatFeedback]);
 
   useEffect(() => {
     const composer = composerRef.current;
@@ -332,7 +397,8 @@ export function AssistantProductPage() {
     };
   }, [historyOpen]);
 
-  useEffect(() => () => abortControllerRef.current?.abort(), []);
+  // Leaving the page only unsubscribes: the run keeps its own lifetime.
+  useEffect(() => () => { /* unsubscribe is handled by the subscription effect */ }, []);
 
   const selectedConversation = conversations.data?.find((item) => item.id === conversationId);
   const latestStoredMessage = messages.data?.at(-1);
@@ -398,103 +464,93 @@ export function AssistantProductPage() {
     }
   }
 
-  async function submit(event?: FormEvent) {
-    event?.preventDefault();
-    const value = message.trim();
-    if (!value || chat.isPending || createConversation.isPending) return;
+  // Browser-native dictation: the transcript is appended to the draft and never sent
+  // automatically, so the existing send/approval path stays untouched.
+  const messageRef = useRef(message);
+  messageRef.current = message;
+  const creatingRef = useRef(false);
+  const runStateRef = useRef(runState);
+  runStateRef.current = runState;
+  const [embeddedPreview] = useState(() => typeof window !== "undefined" && window.self !== window.top);
+  const [autoSendDictation, setAutoSendDictation] = useState(false);
+  const autoSendRef = useRef(false);
+  autoSendRef.current = autoSendDictation;
+  // Dictation language is explicit and Persian-first: the UI locale defaults to "en", so
+  // deriving the recogniser language from it made Persian speech transcribe as gibberish.
+  const [dictationLang, setDictationLang] = useState<"fa-IR" | "en-US">(() => {
+    if (typeof window === "undefined") return "fa-IR";
+    return window.localStorage.getItem("nexora-dictation-lang") === "en-US" ? "en-US" : "fa-IR";
+  });
+  useEffect(() => {
+    window.localStorage.setItem("nexora-dictation-lang", dictationLang);
+  }, [dictationLang]);
+  const dictation = useSpeechRecognition({
+    lang: dictationLang,
+    onText: (text) => {
+      const next = messageRef.current.trim() ? `${messageRef.current.trim()} ${text}` : text;
+      setMessage(next);
+      // Optional: send the dictated turn as soon as the browser finishes transcribing.
+      // It respects every existing guard, so a stopped or in-flight run is never disturbed.
+      if (autoSendRef.current && !runStateRef.current.active && !creatingRef.current) void submit(undefined, next);
+    },
+  });
 
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    let id = conversationId;
+  async function submit(event?: FormEvent, override?: string) {
+    event?.preventDefault();
+    const value = (override ?? message).trim();
+    if (!value || runState.active || createConversation.isPending) return;
+
     setMessage("");
     setChatFeedback(null);
-    setStreamedAnswer("");
     setPendingQuestion(value);
-    try {
-      if (!id) {
-        const created = await createConversation.mutateAsync(value.slice(0, 70));
-        id = created.id;
-        setConversationId(id);
-        setStartFresh(false);
-      }
-      if (controller.signal.aborted) throw new DOMException("The request was cancelled.", "AbortError");
-      await chat.mutateAsync({
-        conversationId: id,
-        message: value,
-        signal: controller.signal,
-        onDelta: (delta) => setStreamedAnswer((current) => current + delta),
-      });
-      setPendingQuestion("");
-      setStreamedAnswer("");
-    } catch (error) {
-      setPendingQuestion("");
-      setStreamedAnswer("");
-      const saved = Boolean(id && await checkSavedReply(id, value));
-      if (saved) {
-        setMessage("");
-        setChatFeedback({ kind: "info", message: t("پاسخ در گفتگو ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The reply was saved to this conversation; history has been refreshed.") });
-      } else {
-        setMessage(value);
-        if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-          setChatFeedback({ kind: "info", retryable: true, message: t("پاسخ متوقف شد. برای ادامه، دوباره ارسال کن.", "Response stopped. Send again to continue this turn.") });
-        } else {
-          setChatFeedback({ kind: "error", retryable: true, message: error instanceof Error ? error.message : t("پاسخ دستیار دریافت نشد.", "The assistant could not complete the reply.") });
-        }
-      }
-    } finally {
-      if (abortControllerRef.current === controller) abortControllerRef.current = null;
-    }
+    if (!conversationId) pendingSendOwnerKey = runKey;
+    startChatRun({
+      key: runKey,
+      prompt: value,
+      conversationId: conversationId ?? null,
+      createConversation: () => api.post<{ id: string }>("/ai/conversations", { title: value.slice(0, 70) }),
+      send: async ({ conversationId: activeId, signal, onDelta }) => {
+        await api.stream<ChatReply>("/ai/chat/stream", { conversationId: activeId, message: value }, onDelta, signal);
+      },
+      onSettled: () => {
+        void queryClient.invalidateQueries({ queryKey: ["ai", "conversations"] });
+        void queryClient.invalidateQueries({ queryKey: ["ai", "actions"] });
+        if (conversationId) void queryClient.invalidateQueries({ queryKey: ["ai", "conversation-messages", conversationId] });
+      },
+    });
   }
 
   function stopResponse() {
-    abortControllerRef.current?.abort();
+    stopChatRun(runKey);
   }
 
   async function regenerateLastResponse() {
     if (!conversationId || !canRegenerateLastReply || !latestStoredMessage || !previousStoredMessage || busy) return;
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-    setRegeneratingMessageId(latestStoredMessage.id);
-    setStreamedAnswer("");
-    setChatFeedback(null);
     const prompt = previousStoredMessage.content;
-    try {
-      await chat.mutateAsync({
-        conversationId,
-        regenerate: true,
-        message: prompt,
-        signal: controller.signal,
-        onDelta: (delta) => setStreamedAnswer((current) => current + delta),
-      });
-      setStreamedAnswer("");
-      setRegeneratingMessageId(null);
-    } catch (error) {
-      setStreamedAnswer("");
-      setRegeneratingMessageId(null);
-      const saved = await checkSavedReply(conversationId, prompt);
-      if (saved) {
-        setMessage("");
-        setChatFeedback({ kind: "info", message: t("پاسخ جدید ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The regenerated reply was saved; history has been refreshed.") });
-      } else {
-        setMessage(prompt);
-        if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-          setChatFeedback({ kind: "info", retryable: true, message: t("تولید دوباره متوقف شد. برای ادامه، دوباره ارسال کن.", "Regeneration stopped. Send again to continue this turn.") });
-        } else {
-          setChatFeedback({ kind: "error", retryable: true, message: error instanceof Error ? error.message : t("تولید دوباره پاسخ انجام نشد.", "Could not regenerate this response.") });
-        }
-      }
-    } finally {
-      if (abortControllerRef.current === controller) abortControllerRef.current = null;
-    }
+    setRegeneratingMessageId(latestStoredMessage.id);
+    setChatFeedback(null);
+    startChatRun({
+      key: runKey,
+      prompt,
+      conversationId,
+      send: async ({ conversationId: activeId, signal, onDelta }) => {
+        await api.stream<ChatReply>("/ai/chat/stream", { conversationId: activeId, regenerate: true, message: prompt }, onDelta, signal);
+      },
+      onSettled: () => {
+        setRegeneratingMessageId(null);
+        void queryClient.invalidateQueries({ queryKey: ["ai", "conversations"] });
+        void queryClient.invalidateQueries({ queryKey: ["ai", "conversation-messages", conversationId] });
+      },
+    });
   }
 
   function newChat() {
-    if (chat.isPending || createConversation.isPending) return;
+    if (createConversation.isPending) return;
+    pendingSendOwnerKey = null;
     setConversationId(null);
     setStartFresh(true);
     setMessage("");
     setPendingQuestion("");
-    setStreamedAnswer("");
     setChatFeedback(null);
     setActionFeedback(null);
     setReviewActionId(null);
@@ -505,11 +561,11 @@ export function AssistantProductPage() {
   }
 
   function chooseConversation(id: string) {
-    if (chat.isPending || createConversation.isPending) return;
+    if (createConversation.isPending) return;
+    pendingSendOwnerKey = null;
     setConversationId(id);
     setStartFresh(false);
     setPendingQuestion("");
-    setStreamedAnswer("");
     setChatFeedback(null);
     setActionFeedback(null);
     setReviewActionId(null);
@@ -564,8 +620,7 @@ export function AssistantProductPage() {
         setConversationId(null);
         setStartFresh(true);
         setPendingQuestion("");
-        setStreamedAnswer("");
-        setMessage("");
+          setMessage("");
       }
       setDeleteConversationId(null);
       setDialogError(null);
@@ -603,15 +658,23 @@ export function AssistantProductPage() {
     }
   }
 
-  const busy = chat.isPending || createConversation.isPending;
+  // A running response must never lock navigation; only an in-flight conversation
+  // creation disables the navigation controls, and each action has its own state.
+  // The page creates a conversation through api.post (not through the mutation hook), so
+  // the hook's isPending is not a truthful "a creation is in flight" signal. The run itself
+  // knows: it sits in `preparing` until the server returns the real id.
+  const creatingConversation = createConversation.isPending || runState.phase === "preparing";
+  creatingRef.current = creatingConversation;
+  const busy = runState.active || creatingConversation;
+  const canNavigate = !creatingConversation;
 
   return (
-    <div className="product-page assistant-page assistant-page-v14">
-      <div className={`assistant-product-grid assistant-product-grid-v13 assistant-product-grid-v14 ${contextOpen ? "has-context" : ""}`}>
-        <aside id="assistant-conversation-sidebar" className="assistant-conversation-sidebar" aria-label={t("گفتگوهای قبلی", "Conversation history")}>
+    <div className="product-page assistant-page assistant-page-v14 assistant-page-v15">
+      <div className={`assistant-product-grid assistant-product-grid-v13 assistant-product-grid-v14 assistant-product-grid-v15 ${contextOpen ? "has-context" : ""}`}>
+        <aside id="assistant-conversation-sidebar" className="assistant-conversation-sidebar assistant-conversation-sidebar-v15" aria-label={t("گفتگوهای قبلی", "Conversation history")}>
           <div className="assistant-conversation-sidebar-top">
             <label className="assistant-history-search"><Search size={14} /><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
-            <button type="button" className="assistant-sidebar-new-chat" disabled={busy} onClick={newChat}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</button>
+            <button type="button" className="assistant-sidebar-new-chat" disabled={!canNavigate} onClick={newChat}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</button>
           </div>
           <div className="assistant-conversation-sidebar-list">
             {conversations.isPending ? <p className="assistant-history-empty"><LoaderCircle size={15} className="assistant-spin" />{t("در حال بارگذاری…", "Loading conversations…")}</p> : conversations.isError ? <div className="assistant-history-empty"><p>{t("تاریخچه بارگذاری نشد.", "Could not load history.")}</p><button type="button" onClick={() => void conversations.refetch()}>{t("تلاش دوباره", "Try again")}</button></div> : conversationGroups.length ? conversationGroups.map((group) => (
@@ -619,7 +682,7 @@ export function AssistantProductPage() {
                 <h3>{group.label}</h3>
                 {group.items.map((conversation) => (
                   <div key={conversation.id} className={`assistant-conversation-row ${conversation.id === conversationId ? "is-selected" : ""}`}>
-                    <button type="button" className="assistant-conversation-row-select" disabled={busy} onClick={() => chooseConversation(conversation.id)}>
+                    <button type="button" className="assistant-conversation-row-select" disabled={!canNavigate} onClick={() => chooseConversation(conversation.id)}>
                       <span className="assistant-conversation-row-icon"><Sparkles size={15} /></span>
                       <span className="assistant-conversation-row-copy"><strong>{conversation.title}</strong><small>{conversation.preview || t("گفتگوی جدید", "New conversation")}</small></span>
                       <time>{formatMessageTime(conversation.lastMessageAt, locale, timezone)}</time>
@@ -642,7 +705,7 @@ export function AssistantProductPage() {
             <div className="assistant-chat-toolbar">
               <Link href="/agent" className="assistant-chat-icon-tool" aria-label={t("اجرای مأموریت", "Run a mission")} title={t("اجرای مأموریت", "Run a mission")}><WandSparkles size={16} /></Link>
               <div className="assistant-history-wrap" ref={historyWrapRef}>
-                <button type="button" className={`assistant-chat-icon-tool assistant-history-button ${historyOpen ? "is-open" : ""}`} aria-label={t("تاریخچه", "History")} title={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={busy} onClick={() => { setHistoryOpen((open) => !open); setConversationMenuId(null); document.getElementById("assistant-conversation-sidebar")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }}><History size={16} /></button>
+                <button type="button" className={`assistant-chat-icon-tool assistant-history-button ${historyOpen ? "is-open" : ""}`} aria-label={t("تاریخچه", "History")} title={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={!canNavigate} onClick={() => { setHistoryOpen((open) => !open); setConversationMenuId(null); document.getElementById("assistant-conversation-sidebar")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }}><History size={16} /></button>
               </div>
               <button type="button" className={`assistant-chat-icon-tool assistant-context-toggle ${contextOpen ? "is-active" : ""}`} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} aria-expanded={contextOpen} onClick={() => setContextOpen((open) => !open)}><FolderKanban size={16} /></button>
               <div className={`assistant-chat-status assistant-chat-status-v14 ${busy ? "is-busy" : ""}`}><span />{busy ? t("در حال پاسخ‌گویی", "Working") : t("آماده پاسخ‌گویی", "Ready")}</div>
@@ -658,7 +721,7 @@ export function AssistantProductPage() {
               <p className="assistant-welcome-eyebrow">NEXORA INTELLIGENCE</p>
               <h3>{t("از کجا شروع کنیم؟", "What would you like to work on?")}</h3>
               <p className="assistant-welcome-copy">{t("درباره وظایف، پروژه‌ها یا برنامه‌ات بپرس. NEXORA فقط از اطلاعاتی استفاده می‌کند که در فضای کاری به آن دسترسی دارد.", "Ask about your tasks, projects or schedule. NEXORA uses only the workspace information it can access.")}</p>
-              <div className="assistant-welcome-prompts assistant-welcome-prompts-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={busy} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span><strong>{suggestion.label}</strong><ArrowRight size={14} /></button>)}</div>
+              <div className="assistant-welcome-prompts assistant-welcome-prompts-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={!canNavigate} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span><strong>{suggestion.label}</strong><ArrowRight size={14} /></button>)}</div>
             </div>}
 
             {(messages.data ?? []).filter((item) => item.id !== regeneratingMessageId).map((item) => <div key={item.id} className={`assistant-message-row assistant-message-row-v13 assistant-message-row-v14 ${item.role === "user" ? "is-user" : "is-assistant"}`}>
@@ -675,9 +738,9 @@ export function AssistantProductPage() {
 
             {pendingQuestion && <div className="assistant-message-row assistant-message-row-v13 assistant-message-row-v14 is-user"><div className="assistant-message-stack assistant-message-stack-v14"><div className="assistant-message-meta assistant-message-meta-v14"><strong>{user?.name ?? t("شما", "You")}</strong><time>{t("اکنون", "Just now")}</time></div><div className="assistant-message-bubble assistant-message-bubble-v13 assistant-message-bubble-v14"><p dir="auto">{pendingQuestion}</p></div></div><Avatar name={user?.name} email={user?.email} className="assistant-user-avatar" /></div>}
 
-            {(streamedAnswer || chat.isPending) && <div className="assistant-message-row assistant-message-row-v13 assistant-message-row-v14 is-assistant"><Avatar name="NEXORA" className="assistant-bot-avatar" /><div className="assistant-message-stack assistant-message-stack-v14"><div className="assistant-message-meta assistant-message-meta-v14"><strong>NEXORA</strong><time>{t("اکنون", "Just now")}</time></div><div className="assistant-message-bubble assistant-message-bubble-v13 assistant-message-bubble-v14">{streamedAnswer ? <AssistantMessage content={streamedAnswer} /> : <div className="assistant-thinking-v13"><span className="assistant-loading-dots"><i /><i /><i /></span>{t("در حال بررسی زمینه و آماده‌سازی پاسخ…", "Thinking through your workspace context…")}</div>}<span className="assistant-stream-cursor" /></div></div></div>}
+            {(streamedAnswer || runState.active) && <div className="assistant-message-row assistant-message-row-v13 assistant-message-row-v14 is-assistant"><Avatar name="NEXORA" className="assistant-bot-avatar" /><div className="assistant-message-stack assistant-message-stack-v14"><div className="assistant-message-meta assistant-message-meta-v14"><strong>NEXORA</strong><time>{t("اکنون", "Just now")}</time></div><div className="assistant-message-bubble assistant-message-bubble-v13 assistant-message-bubble-v14">{streamedAnswer ? <AssistantMessage content={streamedAnswer} /> : <div className="assistant-thinking-v13"><span className="assistant-loading-dots"><i /><i /><i /></span>{t("در حال بررسی زمینه و آماده‌سازی پاسخ…", "Thinking through your workspace context…")}</div>}<span className="assistant-stream-cursor" /></div></div></div>}
 
-            {chatFeedback && <div role={chatFeedback.kind === "error" ? "alert" : "status"} className={`assistant-chat-feedback assistant-chat-feedback-${chatFeedback.kind}`}><span>{chatFeedback.kind === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}</span><p>{chatFeedback.message}</p>{chatFeedback.retryable && !busy && message.trim() && <button type="button" onClick={() => void submit()}>{t("تلاش دوباره", "Try again")}<ArrowRight size={13} /></button>}<button type="button" aria-label={t("بستن پیام", "Dismiss message")} onClick={() => setChatFeedback(null)}><X size={14} /></button></div>}
+            {chatFeedbackShown && <div role={chatFeedbackShown.kind === "error" ? "alert" : "status"} className={`assistant-chat-feedback assistant-chat-feedback-${chatFeedbackShown.kind}`}><span>{chatFeedbackShown.kind === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}</span><p>{chatFeedbackShown.message}</p>{chatFeedbackShown.retryable && !busy && message.trim() && <button type="button" onClick={() => void submit()}>{t("تلاش دوباره", "Try again")}<ArrowRight size={13} /></button>}<button type="button" aria-label={t("بستن پیام", "Dismiss message")} onClick={() => setChatFeedback(null)}><X size={14} /></button></div>}
 
             {actionFeedback && <div className={`assistant-action-feedback assistant-action-feedback-${actionFeedback.kind}`} role={actionFeedback.kind === "error" ? "alert" : "status"}>{actionFeedback.message}</div>}
             {(pendingActions.data ?? []).length > 0 && <section className="assistant-action-center assistant-action-center-v14">
@@ -697,11 +760,74 @@ export function AssistantProductPage() {
           </div>
 
           <div className="assistant-composer-area assistant-composer-area-v14">
-            <div className="assistant-prompt-chips assistant-prompt-chips-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={busy} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span>{suggestion.label}</button>)}</div>
+            <div className="assistant-prompt-chips assistant-prompt-chips-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={!canNavigate} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span>{suggestion.label}</button>)}</div>
             <form className="assistant-product-composer assistant-product-composer-v13 assistant-product-composer-v14" onSubmit={(event) => void submit(event)}>
-              <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={busy} />
-              {chat.isPending ? <button type="button" className="assistant-stop-button" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")}><Square size={14} fill="currentColor" /></button> : <button type="submit" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")}>{createConversation.isPending ? <LoaderCircle size={17} className="assistant-spin" /> : <Send size={17} />}</button>}
+              {dictation.supported && dictation.listening && (
+                <span className="assistant-dictation-level" aria-hidden="true">
+                  {[0.45, 1, 0.7].map((factor, index) => (
+                    <span
+                      key={index}
+                      style={{ transform: `scaleY(${Math.max(0.15, dictation.level * factor)})` }}
+                    />
+                  ))}
+                </span>
+              )}
+              {dictation.supported && (
+                <button
+                  type="button"
+                  className="assistant-dictation-auto"
+                  onClick={() => setDictationLang((current) => (current === "fa-IR" ? "en-US" : "fa-IR"))}
+                  disabled={creatingConversation || dictation.listening}
+                  aria-label={t("زبان دیکته", "Dictation language")}
+                  title={t("زبان دیکته", "Dictation language")}
+                >
+                  {dictationLang === "fa-IR" ? "فارسی" : "EN"}
+                </button>
+              )}
+              {dictation.supported && (
+                <button
+                  type="button"
+                  className="assistant-dictation-auto"
+                  onClick={() => setAutoSendDictation((current) => !current)}
+                  disabled={creatingConversation}
+                  aria-pressed={autoSendDictation}
+                  aria-label={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")}
+                  title={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")}
+                >
+                  {autoSendDictation ? t("خودکار", "Auto") : t("دستی", "Manual")}
+                </button>
+              )}
+              {dictation.supported && (
+                <button
+                  type="button"
+                  className={`assistant-dictation-button${dictation.listening ? " is-listening" : ""}`}
+                  onClick={dictation.toggle}
+                  disabled={creatingConversation}
+                  aria-label={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")}
+                  aria-pressed={dictation.listening}
+                  title={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")}
+                >
+                  {dictation.listening ? <MicOff size={16} /> : <Mic size={16} />}
+                </button>
+              )}
+              <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={creatingConversation} />
+              {runState.active ? <button type="button" className="assistant-stop-button" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")}><Square size={14} fill="currentColor" /></button> : <button type="submit" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")}>{createConversation.isPending ? <LoaderCircle size={17} className="assistant-spin" /> : <Send size={17} />}</button>}
             </form>
+            {(dictation.listening || dictation.interim || dictation.error) && (
+              <div className="assistant-dictation-status" role="status" aria-live="polite">
+                {dictation.error ? (
+                  <span className="assistant-dictation-error" role="alert">
+                    {dictationErrorMessage(dictation.error, t)}
+                    {embeddedPreview ? t(" — این صفحه داخل قاب پیش‌نمایش است؛ میکروفن در تب جدید بهتر کار می‌کند.", " — this page is inside a preview frame; the microphone works better in a new tab.") : ""}
+                  </span>
+                ) : (
+                  <>
+                    <span className="assistant-dictation-dot" aria-hidden="true" />
+                    <span>{dictation.interim || t("در حال شنیدن… صحبت کن", "Listening… speak now")}</span>
+                  </>
+                )}
+              </div>
+            )}
             <div className="assistant-composer-caption assistant-composer-caption-v14"><span>{t("Enter برای ارسال · Shift + Enter برای خط جدید", "Enter to send · Shift + Enter for a new line")}</span><span><Sparkles size={13} />{t("تغییرات فقط با تأیید تو اجرا می‌شوند", "Actions require your approval")}</span></div>
           </div>
         </section>
@@ -730,10 +856,10 @@ export function AssistantProductPage() {
           <section className="assistant-context-card assistant-quick-actions-v13 assistant-context-card-v14">
             <div className="assistant-context-card-heading"><span><Zap size={16} /></span><h3>{t("شروع سریع", "Quick starts")}</h3></div>
             <div className="assistant-quick-action-grid assistant-quick-action-grid-v14">
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("یک وظیفه جدید برای من تعریف کن و قبل از ثبت جزئیاتش را پیشنهاد بده.", "Help me draft a new task and suggest its details before creating it.")); composerRef.current?.focus(); }}><span><Plus size={16} /></span><strong>{t("ایجاد وظیفه", "Create a task")}</strong><small>{t("ایده را به کار تبدیل کن", "Turn an idea into a task")}</small></button>
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("برای کارهای مهمم یک بازه تمرکز مناسب پیشنهاد بده.", "Find a good focus block for my important tasks.")); composerRef.current?.focus(); }}><span><Clock3 size={16} /></span><strong>{t("زمان تمرکز", "Focus time")}</strong><small>{t("زمان مناسب برای تمرکز", "Find time for focused work")}</small></button>
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("پیشرفت پروژه فعال را بررسی کن و اگر لازم است پیشنهاد اصلاح بده.", "Review the active project and suggest any needed adjustments.")); composerRef.current?.focus(); }}><span><Target size={16} /></span><strong>{t("به‌روزرسانی پروژه", "Project update")}</strong><small>{t("بررسی وضعیت و پیشرفت", "Review status and progress")}</small></button>
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("یک گزارش کوتاه از وضعیت کارها و روند پیشرفتم تهیه کن.", "Give me a concise overview of my work and recent progress.")); composerRef.current?.focus(); }}><span><Users size={16} /></span><strong>{t("نمای کلی کارها", "Work overview")}</strong><small>{t("خلاصه وضعیت فضای کاری", "Get a workspace overview")}</small></button>
+              <button type="button" disabled={!canNavigate} onClick={() => { setMessage(t("یک وظیفه جدید برای من تعریف کن و قبل از ثبت جزئیاتش را پیشنهاد بده.", "Help me draft a new task and suggest its details before creating it.")); composerRef.current?.focus(); }}><span><Plus size={16} /></span><strong>{t("ایجاد وظیفه", "Create a task")}</strong><small>{t("ایده را به کار تبدیل کن", "Turn an idea into a task")}</small></button>
+              <button type="button" disabled={!canNavigate} onClick={() => { setMessage(t("برای کارهای مهمم یک بازه تمرکز مناسب پیشنهاد بده.", "Find a good focus block for my important tasks.")); composerRef.current?.focus(); }}><span><Clock3 size={16} /></span><strong>{t("زمان تمرکز", "Focus time")}</strong><small>{t("زمان مناسب برای تمرکز", "Find time for focused work")}</small></button>
+              <button type="button" disabled={!canNavigate} onClick={() => { setMessage(t("پیشرفت پروژه فعال را بررسی کن و اگر لازم است پیشنهاد اصلاح بده.", "Review the active project and suggest any needed adjustments.")); composerRef.current?.focus(); }}><span><Target size={16} /></span><strong>{t("به‌روزرسانی پروژه", "Project update")}</strong><small>{t("بررسی وضعیت و پیشرفت", "Review status and progress")}</small></button>
+              <button type="button" disabled={!canNavigate} onClick={() => { setMessage(t("یک گزارش کوتاه از وضعیت کارها و روند پیشرفتم تهیه کن.", "Give me a concise overview of my work and recent progress.")); composerRef.current?.focus(); }}><span><Users size={16} /></span><strong>{t("نمای کلی کارها", "Work overview")}</strong><small>{t("خلاصه وضعیت فضای کاری", "Get a workspace overview")}</small></button>
             </div>
           </section>
         </aside>}

@@ -25,6 +25,10 @@ process.env.JWT_ACCESS_SECRET = "test-secret-test-secret-test-secret-1234";
 process.env.AI_PROVIDER = "mock";
 process.env.ENFORCE_PLAN_LIMITS = "true";
 process.env.LOG_LEVEL = "silent";
+// Deterministic test-only key for encrypted calendar token fixtures. Provider
+// OAuth remains disabled unless provider client credentials are configured.
+// Always override any local .env value so deterministic tests never consume a real token-encryption key.
+process.env.INTEGRATION_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 0x43).toString("base64url");
 for (const key of ["GAPGPT_API_KEY"]) {
   delete process.env[key];
 }

@@ -25,6 +25,7 @@ export const updatePreferencesSchema = z
     maxDailyWorkMinutes: z.number().int().min(60).max(960).optional(),
     bufferMinutes: z.number().int().min(0).max(120).optional(),
     autoScheduleNewTasks: z.boolean().optional(),
+    automationLevel: z.enum(["manual", "suggest", "auto_schedule", "auto_reschedule"]).optional(),
     shareAvailabilityWithWorkspace: z.boolean().optional(),
     availability: availabilitySchema.optional(),
   })

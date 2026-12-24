@@ -6,7 +6,7 @@ const PERSIAN_TASK_NOUN = /(?:تسک|وظیفه|کار(?:ها|های)?)/iu;
 const PERSIAN_BAZAN_TASK = /(?:(?:یه|یک)\s+(?:تسک|وظیفه|کار)\s+(?:(?:برام|واسم)\s+)?بزن(?:ی|ید)?|(?:برام|واسم)\s+(?:یه|یک)\s+(?:تسک|وظیفه|کار)\s+بزن(?:ی|ید)?)/iu;
 const ENGLISH_CREATE_VERB = /\b(?:create|make|add|set\s+up)\b/iu;
 const ENGLISH_PUT_TASK_IN = /\bput\s+(?:(?:a|an|new)\s+)?task\s+in\b/iu;
-const AFFIRMATIVE = /^(?:آره|اره|بله|باشه|حتما|حتماً|اوکی|اوکیه|تایید|تأیید|تأیید کن|تایید کن|موافقم|yes|yeah|yep|sure|ok|okay|yes do it|go ahead)$/iu;
+const AFFIRMATIVE = /^(?:آره|اره|بله|باشه|خوبه(?:\s+همین)?|حتما|حتماً|اوکی|اوکیه|تایید|تأیید|تأیید کن|تایید کن|موافقم|yes|yeah|yep|sure|ok|okay|yes do it|go ahead)$/iu;
 
 function preserveCaseNormalize(value: string): string {
   return value
@@ -27,8 +27,8 @@ function cleanTitle(candidate: string): string | undefined {
   value = value.replace(/\s+(?:in|on|to)\s+(?:the|my)\s+calendar\s*$/iu, "");
   value = value.replace(/\s+(?:and\s+)?(?:schedule|put|add|place)\s+(?:it\s+)?(?:on\s+)?(?:the\s+)?calendar\s*$/iu, "");
   value = value.replace(/\s+(?:برای\s+)?(?:امروز|فردا|پس\s*فردا|امشب|امروز|today|tomorrow|tonight)\b.*$/iu, "");
-  value = value.replace(/\s+(?:از\s*)?ساعت\s*[0-9۰-۹٠-٩]{1,2}(?::[0-9۰-۹٠-٩]{2})?.*$/iu, "");
-  value = value.replace(/\s+(?:at|from)\s+[0-9۰-۹٠-٩]{1,2}(?::[0-9۰-۹٠-٩]{2})?.*$/iu, "");
+  value = value.replace(/\s+(?:از\s*)?ساعت\s*[0-9۰-۹٠-٩]{1,2}(?:[:.][0-9۰-۹٠-٩]{2})?.*$/iu, "");
+  value = value.replace(/\s+(?:at|from)\s+[0-9۰-۹٠-٩]{1,2}(?:[:.][0-9۰-۹٠-٩]{2})?.*$/iu, "");
   value = value.replace(/\s+/g, " ").trim();
   if (!value || value.length > 120 || AFFIRMATIVE.test(normalizeDialogueText(value))) return undefined;
   if (/^(?:me|myself|something|anything|a task|the task|new task|امروز|فردا|پس\s*فردا|today|tomorrow|tonight|صبح|ظهر|عصر|شب|morning|afternoon|evening|night)$/iu.test(normalizeDialogueText(value))) return undefined;
@@ -61,7 +61,10 @@ export function extractTaskTitle(input: string): string | undefined {
   const latestVerbTitle = latestLine.match(/(?:بذار|بزار|بگذار|ثبت\s+کن|اضافه\s+کن)\s+(.+?)\s*$/iu)
     ?? latestLine.match(/\b(?:add|put|schedule|place)\s+(?!(?:(?:a|an|the|new)\s+)?task\b)(.+?)\s*$/iu);
   if (latestVerbTitle?.[1]) {
-    const rawTitle = latestVerbTitle[1].replace(/^(?:(?:a|an|the|new)\s+)?task\s*[:：-]\s*/iu, "").replace(/^(?:برای|به)\s+/iu, "");
+    const rawTitle = latestVerbTitle[1]
+      .replace(/^(?:(?:a|an|the|new)\s+)?task\s*[:：-]\s*/iu, "")
+      .replace(/^(?:برای|به)\s+/iu, "")
+      .replace(/^(?:عنوان|عهوان|موضوع|اسم)\s+/iu, "");
     const title = cleanTitle(rawTitle);
     if (title && /[\p{L}]{2,}/u.test(title) && !/^(?:it|this|that|همین|همان|این|آن)$/iu.test(title)) return title;
   }
@@ -134,7 +137,7 @@ export function isExplicitCalendarRequest(input: string): boolean {
   // A move/delete request can contain both a removal verb and a later "put it
   // there" phrase. Do not reinterpret that mutation as a new calendar add.
   if (detectCalendarMutationKind(text)) return false;
-  const mentionsCalendar = /(?:تقویم|calendar)/iu.test(text);
+  const mentionsCalendar = /(?:تقویم|calendar|\bmy\s+schedule\b|(?:توی|تو|داخل|به|در)\s*(?:برنامه|برنامم|برنامه‌م|برنامه‌ام|برنامه ام|برنامهٔ من|برنامه من|برننامم))/iu.test(text);
   const calendarAction = /(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|قرار\s+بده(?:ی|ید)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|بنداز|\b(?:put|add|place|schedule|book)\b)/iu.test(text);
   // Natural Persian placement often omits the literal word "calendar":
   // «برای فردا ساعت ۱۵ تا ۱۶ زمان مطالعه بگذار». This is still an explicit
@@ -148,11 +151,14 @@ export function isExplicitCalendarRequest(input: string): boolean {
 export function extractCalendarBlockTitle(input: string): string | undefined {
   const text = preserveCaseNormalize(input);
   const lines = text.split(/\r?\n+/).map((line) => line.trim()).filter(Boolean);
+  const meetingRequest = /(?:جلسه|ملاقات|قرار)\s*(?:دارم|بذار(?:ش|شون)?|بزار(?:ش|شون)?|بگذار(?:ش|شون)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)/iu;
+  if (lines.some((line) => meetingRequest.test(line)) && isExplicitCalendarRequest(text)) return "جلسه";
   const patterns = [
     /(?:برنامه\s+)?(ناهار|صبحانه|شام|میان.?وعده|وعده\s+غذایی|lunch|breakfast|dinner|snack)\s*(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?|\b(?:schedule|add|put|book)\b)/iu,
     /(?:با\s*(?:موضوع|عنوان)|موضوع|عنوان|به\s*نام|به\s*اسم|اسم(?:ش)?)\s*[:：]?\s*["'«“]?(.+?)["'»”]?\s*(?=$|\s+(?:بذار|بزار|بگذار|ثبت\s+کن|اضافه\s+کن))/iu,
     /\b(?:put|add|schedule|place)\s+(.+?)\s+(?:on|in|to)\s+(?:my|the)?\s*calendar\b/iu,
-    /(?<![\p{L}\p{N}-])(?:ساعت\s*)?[0-9۰-۹٠-٩]{1,2}(?::[0-9۰-۹٠-٩]{2})?\s*(?:am|pm|صبح|بامداد|ظهر|عصر|شب)?\s*(?:تا|الی|to|until|[-–—])\s*[0-9۰-۹٠-٩]{1,2}(?::[0-9۰-۹٠-٩]{2})?\s*(?:am|pm|صبح|بامداد|ظهر|عصر|شب)?\s+(.+?)\s*(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)\s*$/iu,
+    /(.+?)\s+(?:رو|را)\s*(?:بذار|بزار|بگذار|قرار\s+بده|ثبت\s+کن|اضافه\s+کن)(?:\s+دیگه)?\s*$/iu,
+    /(?<![\p{L}\p{N}-])(?:ساعت\s*)?[0-9۰-۹٠-٩]{1,2}(?:[:.][0-9۰-۹٠-٩]{2})?\s*(?:am|pm|صبح|بامداد|ظهر|عصر|شب)?\s*(?:تا|الی|to|until|[-–—])\s*[0-9۰-۹٠-٩]{1,2}(?:[:.][0-9۰-۹٠-٩]{2})?\s*(?:am|pm|صبح|بامداد|ظهر|عصر|شب)?\s+(.+?)\s*(?:بذار(?:ی|ید|ش|شون|م)?|بزار(?:ی|ید|ش|شون|م)?|بگذار(?:ی|ید|ش|شون|م)?|ثبت\s+کن(?:ی|ید)?|اضافه\s+کن(?:ی|ید)?)\s*$/iu,
   ];
   for (const line of [...lines].reverse()) {
     for (const pattern of patterns) {
@@ -171,17 +177,22 @@ export function extractCalendarBlockTitle(input: string): string | undefined {
  * This is only called when the user is answering the assistant's explicit
  * AM/PM question; it never invents a day-part from surrounding context.
  */
+export function normalizeCalendarDayPartAnswer(answer: string): string | undefined {
+  const value = normalizeDialogueText(answer).trim().replace(/[.!؟?،,]+$/u, "");
+  const match = value.match(/^(?:(?:برای|بازه|این\s+بازه|منظورم|ترجیحا|ترجیحاً|آره|اره|بله)\s+)*(صبح|صبخ|بامداد|ظهر|بعد\s*از\s*ظهر|عصر|شب|morning|afternoon|evening|night)$/iu);
+  if (!match) return undefined;
+  const answerPart = match[1]!.replace(/\s+/gu, " ");
+  return /^صبخ$/iu.test(answerPart) ? "صبح" : answerPart.replace(/بعدازظهر/iu, "بعد از ظهر");
+}
+
 export function applyCalendarDayPartClarification(input: string, answer: string): string {
-  const normalizedAnswer = normalizeDialogueText(answer);
-  const dayPart = /^(?:صبح|بامداد|ظهر|بعدازظهر|بعد از ظهر|عصر|شب|morning|afternoon|evening|night)$/iu.test(normalizedAnswer)
-    ? normalizedAnswer.replace(/بعدازظهر/iu, "بعد از ظهر")
-    : undefined;
+  const dayPart = normalizeCalendarDayPartAnswer(answer);
   if (!dayPart) return input;
   const normalizedInput = preserveCaseNormalize(input);
 
   const dayPartPattern = "(?:morning|afternoon|evening|night|صبح|بامداد|ظهر|بعد\\s*از\\s*ظهر|عصر|شب)";
   const rangePattern = new RegExp(
-    `(?<![\\p{L}\\p{N}-])([0-9۰-۹٠-٩]{1,2})(?::([0-9۰-۹٠-٩]{2}))?\\s*(am|pm)?\\s*(${dayPartPattern})?\\s*(?:to|until|تا|الی|[-–—])\\s*([0-9۰-۹٠-٩]{1,2})(?::([0-9۰-۹٠-٩]{2}))?\\s*(am|pm)?\\s*(${dayPartPattern})?(?![\\p{L}\\p{N}])`,
+    `(?<![\\p{L}\\p{N}-])([0-9۰-۹٠-٩]{1,2})(?:[:.]([0-9۰-۹٠-٩]{2}))?\\s*(am|pm)?\\s*(${dayPartPattern})?\\s*(?:to|until|تا|الی|[-–—])\\s*([0-9۰-۹٠-٩]{1,2})(?:[:.]([0-9۰-۹٠-٩]{2}))?\\s*(am|pm)?\\s*(${dayPartPattern})?(?![\\p{L}\\p{N}])`,
     "giu",
   );
   const matches = [...normalizedInput.matchAll(rangePattern)];
@@ -201,9 +212,9 @@ export function applyCalendarDayPartClarification(input: string, answer: string)
 export function containsTimeRange(input: string): boolean {
   const text = normalizeDialogueText(input);
   const dayPart = "(?:morning|afternoon|evening|night|صبح|بامداد|ظهر|بعد\\s*از\\s*ظهر|عصر|شب)";
-  const pattern = new RegExp(`(?<![\\p{L}\\p{N}-])\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?\\s*${dayPart}?\\s*(?:to|until|تا|الی|[-–—])\\s*\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?\\s*${dayPart}?(?![\\p{L}\\p{N}])`, "iu");
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}-])\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm)?\\s*${dayPart}?\\s*(?:to|until|تا|الی|[-–—])\\s*\\d{1,2}(?:[:.]\\d{2})?\\s*(?:am|pm)?\\s*${dayPart}?(?![\\p{L}\\p{N}])`, "iu");
   const hasTimeContext = /(?:ساعت|از\s*ساعت|\b(?:at|from|between|today|tomorrow|tonight|am|pm)\b|امروز|فردا|پس\s*فردا|امشب|صبح|بامداد|ظهر|عصر|شب)/iu.test(text);
-  const hasExplicitClock = /\d{1,2}:\d{2}/u.test(text);
+  const hasExplicitClock = /\d{1,2}[:.]\d{2}/u.test(text);
   return pattern.test(text) && (hasTimeContext || hasExplicitClock);
 }
 
@@ -216,7 +227,7 @@ export function parseCalendarWindow(
   const value = normalizeDialogueText(input);
   const dayPart = "(?:morning|afternoon|evening|night|صبح|بامداد|ظهر|بعد\\s*از\\s*ظهر|عصر|شب)";
   const rangePattern = new RegExp(
-    `(?<![\\p{L}\\p{N}-])(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\s*(${dayPart})?\\s*(?:to|until|تا|الی|[-–—])\\s*(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\s*(${dayPart})?(?![\\p{L}\\p{N}])`,
+    `(?<![\\p{L}\\p{N}-])(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?\\s*(${dayPart})?\\s*(?:to|until|تا|الی|[-–—])\\s*(\\d{1,2})(?:[:.](\\d{2}))?\\s*(am|pm)?\\s*(${dayPart})?(?![\\p{L}\\p{N}])`,
     "giu",
   );
   const match = [...value.matchAll(rangePattern)].at(-1);
@@ -284,8 +295,20 @@ export function parseCalendarWindow(
   }
 
   let dateParts = fallbackDate ? localDate(fallbackDate, timezone) : localDate(now, timezone);
-  const dateReferences = [...value.matchAll(/(20\d{2}-\d{2}-\d{2}|\bday after tomorrow\b|\btomorrow\b|\btoday\b|پس\s*فردا|فردا|امروز)/giu)];
+  const dateReferencePattern = /(20\d{2}-\d{2}-\d{2}|\bday after tomorrow\b|\btomorrow\b|\btoday\b|پس\s*فردا|فردا|امروز|\b(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b|سه\s*شنبه|یکشنبه|دوشنبه|چهارشنبه|پنجشنبه|جمعه|شنبه)/giu;
+  const dateReferences = [...value.matchAll(dateReferencePattern)];
   const lastDateReference = dateReferences.at(-1)?.[1];
+  const weekdayIndexes: Record<string, number> = {
+    sunday: 0, یکشنبه: 0,
+    monday: 1, دوشنبه: 1,
+    tuesday: 2, "سه شنبه": 2,
+    wednesday: 3, چهارشنبه: 3,
+    thursday: 4, پنجشنبه: 4,
+    friday: 5, جمعه: 5,
+    saturday: 6, شنبه: 6,
+  };
+  const weekdayReference = lastDateReference?.toLocaleLowerCase();
+  const explicitWeekday = weekdayReference !== undefined && weekdayIndexes[weekdayReference] !== undefined;
   if (lastDateReference && /^20\d{2}-/u.test(lastDateReference)) {
     const [year, month, day] = lastDateReference.split("-").map(Number) as [number, number, number];
     dateParts = { year, month, day, weekday: new Date(Date.UTC(year, month - 1, day)).getUTCDay() };
@@ -295,12 +318,25 @@ export function parseCalendarWindow(
     dateParts = addDays(localDate(now, timezone), 1);
   } else if (lastDateReference && /(?:today|امروز)/iu.test(lastDateReference)) {
     dateParts = localDate(now, timezone);
+  } else if (explicitWeekday && weekdayReference) {
+    const current = localDate(now, timezone);
+    const nextWeekRequested = /(?:\bnext\s+week\b|هفته\s*(?:بعد|دیگه|آینده)|هفتهٔ\s*(?:بعد|دیگه|آینده))/iu.test(value);
+    const daysAhead = (weekdayIndexes[weekdayReference]! - current.weekday + 7) % 7
+      + (nextWeekRequested ? 7 : 0);
+    dateParts = addDays(current, daysAhead);
   } else if (!fallbackDate) {
     return { clarification: "برای ثبت در تقویم، روز موردنظر را هم مشخص کن؛ مثلاً امروز یا فردا." };
   }
 
-  const startsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: startHour, minute: startMinute }, timezone);
-  const endsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: endHour, minute: endMinute }, timezone);
+  let startsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: startHour, minute: startMinute }, timezone);
+  let endsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: endHour, minute: endMinute }, timezone);
+  // A weekday that is today means today if the requested time is still ahead;
+  // otherwise it refers to the next occurrence, not a past calendar slot.
+  if (explicitWeekday && dateParts.weekday === localDate(now, timezone).weekday && startsAt <= now) {
+    dateParts = addDays(dateParts, 7);
+    startsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: startHour, minute: startMinute }, timezone);
+    endsAt = zonedTimeToUtc({ year: dateParts.year, month: dateParts.month, day: dateParts.day, hour: endHour, minute: endMinute }, timezone);
+  }
   if (endsAt <= startsAt || toLocalIsoDate(startsAt, timezone) !== toLocalIsoDate(new Date(endsAt.getTime() - 1), timezone)) {
     return { clarification: "این بازه باید در یک روز تقویمی و با پایان بعد از شروع باشد. لطفاً زمان را دوباره مشخص کن." };
   }

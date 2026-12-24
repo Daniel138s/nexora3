@@ -6,9 +6,12 @@ import * as controller from "./calendar.controller.js";
 
 const router = Router();
 
-// OAuth callback must be reachable without the app's bearer token. Its short-lived
-// PKCE state is one-use and is bound server-side to the initiating user/workspace.
+// Provider callbacks are public and independently authenticated with short-lived,
+// persisted channel secrets; they only enqueue a coalesced dirty job.
 router.get("/oauth/:provider/callback", apiRateLimiter, controller.oauthCallback);
+router.post("/webhooks/google", apiRateLimiter, controller.googleWebhook);
+router.get("/webhooks/microsoft", apiRateLimiter, controller.microsoftWebhook);
+router.post("/webhooks/microsoft", apiRateLimiter, controller.microsoftWebhook);
 
 router.use(authenticate, apiRateLimiter, apiWriteRateLimiter, resolveWorkspaceContext);
 router.get("/", controller.listConnections);

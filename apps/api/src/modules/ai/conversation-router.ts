@@ -6,6 +6,7 @@ import {
 } from "./conversation-understanding.js";
 import { selectChatToolNames, type ChatContextIntent } from "./chat-context-router.js";
 import type { SemanticIntentFrame } from "./semantic-intent.js";
+import { discoverTools, interpretTurn, recordRoutingDivergence, routingMode } from "./routing/native-routing.js";
 
 export type ConversationPlanInput = {
   contextText: string;
@@ -79,15 +80,50 @@ export function resolveConversationPlan(input: ConversationPlanInput): Conversat
         evidence: [...interpretedSemanticIntent.evidence, "unconfirmed-write-blocked"],
       }
     : interpretedSemanticIntent;
-  const selectedToolNames = blocksUnconfirmedWrite
+  const deterministicTools = blocksUnconfirmedWrite
     ? []
     : [...new Set([
         ...selectChatToolNames(intent, input.contextText),
         ...conversationUnderstandingTools(understanding),
       ])];
 
+  // Phase 2A: interpretation and tool discovery. Shadow mode measures the difference
+  // without changing behaviour; `on` replaces the bucket-based exposure. Authorization
+  // is untouched either way — execution-time policy and approval still decide.
+  const mode = routingMode();
+  let finalIntent = intent;
+  let selectedToolNames = deterministicTools;
+  if (mode !== "off") {
+    const native = interpretTurn({
+      deterministicIntent: input.deterministicIntent,
+      semantic: semanticIntent,
+      understanding: understanding
+        ? {
+            route: conversationUnderstandingRoute(understanding) ?? undefined,
+            action: understanding.action,
+            operation: understanding.operation,
+            explicitness: understanding.explicitness,
+            confidence: understanding.confidence,
+          }
+        : null,
+    });
+    const discovery = discoverTools({
+      text: input.contextText,
+      semantic: semanticIntent,
+      interpretation: native,
+      pinned: deterministicTools,
+    });
+    if (mode === "on" && !blocksUnconfirmedWrite) {
+      finalIntent = native.intent;
+      selectedToolNames = discovery.names;
+    }
+    if (native.intent !== intent || discovery.names.join(",") !== deterministicTools.join(",")) {
+      recordRoutingDivergence({ intent, proposed: native.intent, shadow: discovery.names.join(",") });
+    }
+  }
+
   return {
-    intent,
+    intent: finalIntent,
     semanticIntent,
     selectedToolNames,
     blocksUnconfirmedWrite,

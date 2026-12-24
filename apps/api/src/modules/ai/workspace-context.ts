@@ -69,7 +69,7 @@ export async function buildWorkspaceContext(
       select: { id: true, name: true, description: true, _count: { select: { tasks: true } } },
     }),
     options.includeCalendar === false
-      ? Promise.resolve([] as Awaited<ReturnType<typeof prisma.scheduleBlock.findMany>>)
+      ? Promise.resolve([])
       : prisma.scheduleBlock.findMany({
       where: {
         userId,
@@ -89,7 +89,7 @@ export async function buildWorkspaceContext(
       },
     }),
     options.includeCalendar === false
-      ? Promise.resolve([] as Awaited<ReturnType<typeof prisma.calendarExternalEvent.findMany>>)
+      ? Promise.resolve([])
       : prisma.calendarExternalEvent.findMany({
       where: {
         connection: { userId, workspaceId, status: "active" },

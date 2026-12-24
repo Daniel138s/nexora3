@@ -73,6 +73,40 @@ describe("routines and habit occurrences", () => {
     expect(occurrenceAfterCalendarDelete.scheduleBlock).toBeNull();
   });
 
+  it("does not create timed routine occurrences while external calendar data is stale", async () => {
+    const { token, user } = await signUp({ timezone: "Asia/Tehran" });
+    const workspace = await prisma.workspace.findFirstOrThrow({ where: { ownerId: user.id, type: "personal" } });
+    await prisma.calendarConnection.create({
+      data: {
+        userId: user.id,
+        workspaceId: workspace.id,
+        provider: "google",
+        providerAccountId: "routine-stale-account",
+        accountEmail: user.email,
+        accessTokenCiphertext: "test-ciphertext",
+        refreshTokenCiphertext: "test-refresh-ciphertext",
+        tokenExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        lastSyncedAt: new Date(Date.now() - 30 * 60 * 1000),
+        scopes: ["calendar"],
+      },
+    });
+
+    const response = await request(app).post(`${API}/routines`).set(bearer(token)).send({
+      title: "Deep work",
+      frequency: "daily",
+      interval: 1,
+      weekdays: [],
+      startDate: futureDate(2),
+      timeOfDay: "09:00",
+      durationMinutes: 60,
+    });
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe("CALENDAR_SYNC_REQUIRED");
+    expect(await prisma.routine.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.routineOccurrence.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
+  });
+
   it("requires at least one selected weekday for a weekly routine", async () => {
     const { token } = await signUp();
     const response = await request(app)

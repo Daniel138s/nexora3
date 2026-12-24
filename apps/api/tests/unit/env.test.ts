@@ -205,9 +205,11 @@ describe("loadEnv", () => {
 
   it("requires a valid VAPID contact when Web Push keys are enabled", () => {
     const ecdh = createECDH("prime256v1");
-    ecdh.generateKeys();
+    const privateBytes = Buffer.alloc(32);
+    privateBytes[31] = 1;
+    ecdh.setPrivateKey(privateBytes);
     const publicKey = ecdh.getPublicKey().toString("base64url");
-    const privateKey = ecdh.getPrivateKey().toString("base64url");
+    const privateKey = privateBytes.toString("base64url");
     expect(() => loadEnv({ ...valid, VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey })).toThrow(/VAPID_SUBJECT/);
     const env = loadEnv({ ...valid, VAPID_PUBLIC_KEY: publicKey, VAPID_PRIVATE_KEY: privateKey, VAPID_SUBJECT: "mailto:ops@example.com" });
     expect(env.VAPID_SUBJECT).toBe("mailto:ops@example.com");

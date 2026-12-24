@@ -15,6 +15,7 @@ import {
   shouldLoadSituation,
 } from "../../src/modules/ai/chat-context-router.js";
 import type { ChatMessage } from "../../src/modules/ai/chat.service.js";
+import { recallKind } from "../../src/modules/ai/memory-language.js";
 
 function route(messages: ChatMessage[]) {
   return resolveChatContextIntent(messages, buildDialogueFrame(messages));
@@ -31,6 +32,37 @@ describe("chat context routing", () => {
     expect(chatOutputBudget("general_assistance", 1200)).toBe(640);
     expect(chatOutputBudget("general_assistance", 1200, "Explain in detail")).toBe(940);
     expect(chatOutputBudget("workspace_insight", 1200, "خلاصه بگو")).toBe(620);
+  });
+
+  it("routes a standalone colloquial personal-agenda question to live task and calendar reads", () => {
+    const text = "ببین برنامه من چیه";
+    const messages: ChatMessage[] = [{ role: "user", content: text }];
+    const intent = route(messages);
+    expect(intent).toBe("workspace_insight");
+    const names = selectChatToolNames(intent, text);
+    expect(names).toEqual(expect.arrayContaining(["list_my_work_tasks", "get_my_work_calendar"]));
+    expect(requiredToolForChatTurn(intent, text, names, [])).toBe("get_my_work_calendar");
+    const calendarResult = [{ role: "tool" as const, results: [{ callId: "agenda-calendar", name: "get_my_work_calendar", content: JSON.stringify({ items: [] }) }] }];
+    expect(requiredToolForChatTurn(intent, text, names, calendarResult)).toBe("list_my_work_tasks");
+  });
+
+  it("routes a request about the previous chat to prior-conversation recall", () => {
+    for (const text of ["موضوع چت قبلي چي بوده", "موضوع گفتگوی قبلی چی بود؟", "What was the topic of my previous chat?", "What was the last conversation about?"]) {
+      expect(recallKind(text), text).toBe("previous_conversation");
+    }
+  });
+
+  it("routes a personal agenda request and a terse 'both' follow-up to both tasks and calendar", () => {
+    const messages: ChatMessage[] = [
+      { role: "user", content: "برنامه من چیه؟" },
+      { role: "assistant", content: "منظورت تقویمه یا کارهای انجام‌نشده؟" },
+      { role: "user", content: "هر دو رو بیار" },
+    ];
+    const intent = route(messages);
+    const frame = buildDialogueFrame(messages);
+    const context = buildIntentContextText(messages, frame);
+    expect(intent).toBe("workspace_insight");
+    expect(selectChatToolNames(intent, context)).toEqual(expect.arrayContaining(["list_my_work_tasks", "get_my_work_calendar"]));
   });
 
   it("uses the selected workspace for generic task lists and My Work for personal cross-workspace lists", () => {
@@ -385,6 +417,63 @@ describe("chat context routing", () => {
     expect(buildIntentContextText(messages, frame)).toBe("Show my overdue tasks.\nThe second one.");
   });
 
+  it("preserves explicit action intent across imperative clarification turns", () => {
+    const messages: ChatMessage[] = [
+      { role: "user", content: "بیا بزارش توی تقویم و برنامم" },
+      { role: "assistant", content: "برای برنامهٔ تکرارشونده، بازهٔ شروع و پایان را دقیق بگو؛ مثلاً هر شب از ۲۲:۰۰ تا ۲۳:۰۰." },
+      { role: "user", content: "ببین خودت برنامه‌مو تاییمشو خودت تعیین کن" },
+      { role: "assistant", content: "می‌خواهی یادآوری کوتاه داشته باشی یا کل هفته را یکجا؟" },
+      { role: "user", content: "یکجا برام درستش کن" },
+      { role: "assistant", content: "تسک یا بلوک تقویم؟ از فردا؟" },
+      { role: "user", content: "هر دو و آره از فردا باشه" },
+    ];
+    const frame = buildDialogueFrame(messages);
+    const context = buildIntentContextText(messages, frame);
+    expect(context).toContain("بیا بزارش توی تقویم و برنامم");
+    expect(context).toContain("هر دو و آره از فردا باشه");
+    expect(selectChatToolNames("workspace_change", context)).toContain("commit_schedule");
+  });
+
+  it("checks the My Work calendar when the user delegates a flexible time choice", () => {
+    for (const text of [
+      "از فردا شروع می‌کنم اما زمانش رو ببین کی آزاده بزار",
+      "خودت کی خوبه بزارش",
+      "Find a free slot and put it on my calendar",
+    ]) {
+      const intent = route([{ role: "user", content: text }]);
+      expect(intent, text).toBe("workspace_change");
+      const tools = selectChatToolNames(intent, text);
+      expect(tools, text).toEqual(expect.arrayContaining(["get_my_work_calendar", "commit_schedule"]));
+      expect(requiredToolForChatTurn(intent, text, tools, [])).toBe("get_my_work_calendar");
+    }
+
+    const conversation: ChatMessage[] = [
+      { role: "user", content: "برای یادگیری زبان از فردا یک برنامه برام بچین." },
+      { role: "assistant", content: "برنامهٔ یادگیری آماده است؛ می‌خواهی در تقویمت هم ثبتش کنم؟" },
+      { role: "user", content: "بله، صبح‌ها ترجیح می‌دم." },
+      { role: "assistant", content: "ساعت ۸ مناسب است؟" },
+      { role: "user", content: "بله، و روزی یک ساعت." },
+      { role: "assistant", content: "مدت یک ساعت در روز تأیید شد؛ زمان خالی را از تقویمت بررسی می‌کنم." },
+      { role: "user", content: "از فردا شروع کن، زمانش رو ببین کی آزاده بگذار." },
+    ];
+    const intent = route(conversation);
+    const finalText = conversation.at(-1)!.content;
+    expect(intent).toBe("workspace_change");
+    const tools = selectChatToolNames(intent, finalText);
+    expect(tools).toEqual(expect.arrayContaining(["get_my_work_calendar", "commit_schedule"]));
+    expect(requiredToolForChatTurn(intent, finalText, tools, [])).toBe("get_my_work_calendar");
+  });
+
+  it("routes colloquial calendar placement in the user's program to the approval-gated calendar path", () => {
+    for (const text of ["بزارش تو برنامم", "بزارش تو برننامم", "Put it in my schedule"]) {
+      const intent = route([{ role: "user", content: text }]);
+      expect(intent, text).toBe("workspace_change");
+      const tools = selectChatToolNames(intent, text);
+      expect(tools, text).toEqual(expect.arrayContaining(["get_my_work_calendar", "commit_schedule"]));
+      expect(requiredToolForChatTurn(intent, text, tools, [])).toBe("get_my_work_calendar");
+    }
+  });
+
   it("routes Persian overdue and count questions to the right read path", () => {
     const overdue = "کارهای عقب‌افتاده من کدام‌اند؟";
     expect(route([{ role: "user", content: overdue }])).toBe("workspace_insight");
@@ -583,6 +672,15 @@ describe("chat context routing", () => {
     const text = "این تسک رو فردا ساعت ۹ تا ۱۰ توی تقویم بزار";
     const tools = selectChatToolNames(route([{ role: "user", content: text }]), text);
     expect(tools).toEqual(expect.arrayContaining(["list_tasks", "get_my_work_calendar", "commit_schedule"]));
+    expect(tools).not.toContain("propose_schedule");
+  });
+
+  it("routes colloquial 'put it in my schedule' wording to an approval-gated calendar write", () => {
+    const text = "من شنبه ساعت 7 تا 8 شب کلاس شنا دارم، بیا توی برنامم بزارش";
+    const intent = route([{ role: "user", content: text }]);
+    const tools = selectChatToolNames(intent, text);
+    expect(intent).toBe("workspace_change");
+    expect(tools).toContain("commit_schedule");
     expect(tools).not.toContain("propose_schedule");
   });
 

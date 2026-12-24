@@ -37,6 +37,8 @@ class ScriptedProvider implements AiProvider {
 }
 
 const planRequest = (deadline = futureDate(60)) => ({ goal: "Prepare for a technical internship", deadline });
+const localIsoDate = (date: { year: number; month: number; day: number }) =>
+  `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
 
 async function createDraft(token: string, deadline = futureDate(60)) {
   const res = await request(app).post(`${API}/ai/goals/plan`).set(bearer(token)).send(planRequest(deadline));
@@ -82,6 +84,62 @@ describe("goal planning flow", () => {
 
     const goal = await request(app).get(`${API}/goals/${applied.body.data.goalId}`).set(bearer(token));
     expect(goal.body.data.progress.tasksTotal).toBe(9);
+  });
+
+  it("carries an approved goal plan through task creation and an explicitly future-dated calendar proposal", async () => {
+    const { token, user } = await signUp();
+    const draft = await createDraft(token);
+    const applied = await request(app).post(`${API}/ai/drafts/${draft.id}/apply`).set(bearer(token)).expect(200);
+    const goalId = applied.body.data.goalId as string;
+    const tasks = await prisma.task.findMany({ where: { goalId }, select: { id: true } });
+    expect(tasks.length).toBeGreaterThan(0);
+
+    await request(app).patch(`${API}/users/me/preferences`).set(bearer(token)).send({
+      availability: [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: "09:00", end: "17:00" })),
+      maxDailyWorkMinutes: 600,
+      bufferMinutes: 0,
+    }).expect(200);
+    const timezone = (await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { timezone: true } })).timezone;
+    const tomorrow = localIsoDate(addDays(localDate(new Date(), timezone), 1));
+
+    const proposalResponse = await request(app).post(`${API}/my-work/plans/propose`).set(bearer(token)).send({
+      horizonDays: 14,
+      taskIds: tasks.map((task) => task.id),
+      startAfterDays: 1,
+      dailyCapacityMinutes: 120,
+    }).expect(200);
+    const proposal = proposalResponse.body.data;
+    const balanced = proposal.proposal.scenarios.find((scenario: { id: string }) => scenario.id === "balanced");
+    expect(balanced.proposal.blocks.length).toBeGreaterThan(0);
+    expect(balanced.proposal.days.every((day: { scheduledMinutes: number }) => day.scheduledMinutes <= 120)).toBe(true);
+    expect(balanced.proposal.blocks.every((block: { taskId: string; startsAt: string }) =>
+      tasks.some((task) => task.id === block.taskId)
+      && localIsoDate(localDate(new Date(block.startsAt), timezone)) >= tomorrow)).toBe(true);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id, taskId: { in: tasks.map((task) => task.id) } } })).toBe(0);
+
+    const committed = await request(app).post(`${API}/my-work/plans/${proposal.id}/commit`).set(bearer(token)).send({ scenarioId: "balanced" }).expect(201);
+    expect(committed.body.data.blocks.length).toBe(balanced.proposal.blocks.length);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id, taskId: { in: tasks.map((task) => task.id) }, status: "planned" } }))
+      .toBe(balanced.proposal.blocks.length);
+  });
+
+  it("returns the authenticated user's weekly availability with calendar data for delegated slot selection", async () => {
+    const { token, user } = await signUp();
+    const availability = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start: "07:00", end: "12:00" }));
+    await request(app).patch(`${API}/users/me/preferences`).set(bearer(token)).send({
+      availability,
+      maxDailyWorkMinutes: 180,
+    }).expect(200);
+
+    const calendarTool = getTool("get_my_work_calendar");
+    expect(calendarTool).toBeDefined();
+    const result = await calendarTool!.execute(user.id, {
+      from: new Date(),
+      to: new Date(Date.now() + 7 * 24 * 60 * 60_000),
+    }) as { timezone: string; weeklyAvailability: unknown[]; maxDailyWorkMinutes: number };
+    expect(result.weeklyAvailability).toEqual(availability);
+    expect(result.maxDailyWorkMinutes).toBe(180);
+    expect(result.timezone).toBe(user.timezone);
   });
 
   it("creates AI-generated OKRs and tasks inside the selected team workspace", async () => {
@@ -509,6 +567,43 @@ describe("assistant chat and tools", () => {
     expect(assistant.content.trim().length).toBeGreaterThan(0);
   });
 
+  it("resolves a Persian AM/PM follow-up and prepares a next-week meeting for approval", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-16T05:12:00.000Z"), toFake: ["Date"] });
+    const { token, user } = await signUp();
+    const provider = new ScriptedProvider([], []);
+    setAiProviderForTests(provider);
+
+    const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      message: "من شنبه هفته دیگه ساعت 8 تا 10 جلسه دارم بزارش تو برنامم",
+    });
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body.data.reply).toMatch(/صبح|بعدازظهر|24ساعته/u);
+    expect(first.body.data.pendingActions).toEqual([]);
+
+    const clarified = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      conversationId: first.body.data.conversationId,
+      message: "برای صبح",
+    });
+    expect(clarified.status, JSON.stringify(clarified.body)).toBe(200);
+    expect(clarified.body.data.toolsUsed).toEqual(["get_my_work_calendar", "commit_schedule"]);
+    expect(clarified.body.data.pendingActions).toMatchObject([{
+      tool: "commit_schedule",
+      status: "pending",
+      args: {
+        blocks: [{ title: "جلسه", startsAt: "2026-12-26T04:30:00.000Z", endsAt: "2026-12-26T06:30:00.000Z" }],
+      },
+    }]);
+    expect(clarified.body.data.reply).toContain("آمادهٔ تأیید");
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
+    expect(provider.requests).toHaveLength(0);
+
+    const actionId = clarified.body.data.pendingActions[0].id as string;
+    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(approved.body.data.status).toBe("executed");
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(1);
+  });
+
   it("read tools run immediately; write tools wait for approval", async () => {
     const { token } = await signUp();
 
@@ -804,6 +899,25 @@ describe("assistant chat and tools", () => {
       where: { userId: user.id, idempotencyKey: `ai-action:${actionId}` },
     });
     expect(receipt).toMatchObject({ command: "update", taskId, status: "completed" });
+  });
+
+  it("retries generic offers and suppresses unbacked approval claims for explicit actions", async () => {
+    const { token } = await signUp();
+    const provider = new ScriptedProvider([], [
+      { text: "Would you like me to create it?", toolCalls: [] },
+      { text: "The change is ready for your approval in Action review.", toolCalls: [] },
+    ]);
+    setAiProviderForTests(provider);
+
+    const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      message: "Create a task called Prepare release checklist",
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(provider.requests).toHaveLength(2);
+    expect(response.body.data.reply).toContain("هیچ تغییری ثبت نشده");
+    expect(response.body.data.reply).not.toMatch(/cannot|ندارم|نمی‌توانم|approval|Action review/iu);
+    expect(response.body.data.pendingActions).toEqual([]);
+    expect(await prisma.task.count()).toBe(0);
   });
 
   it("asks for a task title instead of claiming task creation is unavailable", async () => {
@@ -1609,6 +1723,68 @@ describe("assistant chat and tools", () => {
     const block = await prisma.scheduleBlock.findFirstOrThrow({ where: { userId: user.id, title: "study" } });
     expect(block.startsAt.toISOString()).toBe(startsAt);
     expect(block.endsAt.toISOString()).toBe(endsAt);
+  });
+
+  it("preserves a Persian calendar request across title, time and date turns through approval", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-18T12:00:00.000Z"), toFake: ["Date"] });
+    const { token, user } = await signUp();
+    await prisma.user.update({ where: { id: user.id }, data: { timezone: "Europe/Berlin" } });
+    const workspace = await prisma.workspace.findFirstOrThrow({ where: { ownerId: user.id, type: "personal" } });
+    const conversation = await prisma.aiConversation.create({ data: { userId: user.id, workspaceId: workspace.id, title: "Deep Learning study" } });
+    const history = [
+      ["user", "هدفم اینه دیپ‌لرنینگ رو کامل یاد بگیرم تا آخر بهمن ماه"],
+      ["assistant", "عنوان پیشنهادی: مطالعه Deep Learning. خوبه؟"],
+      ["user", "خوبه"],
+      ["assistant", "منظورت همین موضوع قبلی است؟ چه زمانی؟"],
+      ["user", "همین موضوع قبلی"],
+      ["assistant", "عنوان را متوجه شدم؛ چه بازه‌ای؟"],
+      ["user", "دیپ لرنینگ رو بزار دیگه"],
+      ["assistant", "ساعت شروع و پایان را بگو."],
+      ["user", "9 تا 10.30 شب"],
+      ["assistant", "برای چه روزی؟"],
+      ["user", "برای فردا بزارش"],
+      ["assistant", "فردا شنبه ۱۹ دسامبر است؛ در تقویمت بگذارم؟"],
+    ] as const;
+    const messageBase = Date.now() - history.length * 1_000;
+    await prisma.aiConversationMessage.createMany({ data: history.map(([role, content], index) => ({
+      conversationId: conversation.id,
+      role,
+      content,
+      createdAt: new Date(messageBase + index * 1_000),
+    })) });
+    const provider = new ScriptedProvider([], []);
+    setAiProviderForTests(provider);
+
+    const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      conversationId: conversation.id,
+      message: "اولا فردا شنبه هست دوما بزارش توي برنامم",
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(response.body.data.toolsUsed).toContain("commit_schedule");
+    expect(response.body.data.pendingActions).toHaveLength(1);
+    expect(response.body.data.pendingActions[0]).toMatchObject({
+      tool: "commit_schedule",
+      status: "pending",
+      args: {
+        workspaceTarget: "personal",
+        blocks: [{
+          title: "دیپ لرنینگ",
+          startsAt: "2026-12-19T20:00:00.000Z",
+          endsAt: "2026-12-19T21:30:00.000Z",
+        }],
+      },
+    });
+    expect(response.body.data.reply).toContain("هنوز در تقویم ثبت نشده");
+    expect(provider.requests).toHaveLength(0);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
+
+    const approval = await request(app).post(`${API}/ai/actions/${response.body.data.pendingActions[0].id}/approve`).set(bearer(token));
+    expect(approval.status, JSON.stringify(approval.body)).toBe(200);
+    expect(approval.body.data.status).toBe("executed");
+    const savedBlock = await prisma.scheduleBlock.findFirstOrThrow({ where: { userId: user.id, title: "دیپ لرنینگ" } });
+    expect(savedBlock.startsAt.toISOString()).toBe("2026-12-19T20:00:00.000Z");
+    expect(savedBlock.endsAt.toISOString()).toBe("2026-12-19T21:30:00.000Z");
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(1);
   });
 
   it("moves a referenced calendar block through deterministic lookup and natural-language approval", async () => {

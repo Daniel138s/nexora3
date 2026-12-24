@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { plannerHorizonOffsetForCalendarDayCount } from "../../src/common/utils/time.js";
 import { planSchedule, type PlannerTask } from "../../src/modules/schedule/planner.js";
 
 const TZ = "Asia/Tehran";
@@ -18,6 +19,196 @@ const task = (id: string, over: Partial<PlannerTask> = {}): PlannerTask => ({
 const iso = (d: Date) => d.toISOString();
 
 describe("planSchedule", () => {
+  it("does not place work before an explicitly requested local start date", () => {
+    const result = planSchedule({
+      now: NOW,
+      timezone: TZ,
+      availability: [
+        { weekday: 1, start: "09:00", end: "12:00" },
+        { weekday: 2, start: "09:00", end: "12:00" },
+      ],
+      tasks: [task("tomorrow-task")],
+      busy: [],
+      horizonDays: 1,
+      earliestStartAt: new Date("2026-11-02T20:30:00.000Z"),
+      bufferMinutes: 0,
+    });
+
+    expect(result.blocks).toHaveLength(1);
+    expect(result.blocks[0]?.startsAt.toISOString()).toBe("2026-11-03T05:30:00.000Z");
+  });
+
+  it("treats adjacent busy and available intervals as half-open", () => {
+    const result = planSchedule({
+      now: NOW,
+      timezone: TZ,
+      availability: [{ weekday: 1, start: "10:00", end: "12:00" }],
+      tasks: [task("after-commitment", { estimatedMinutes: 60 })],
+      busy: [{ start: new Date("2026-11-02T05:30:00.000Z"), end: new Date("2026-11-02T06:30:00.000Z") }],
+      horizonDays: 0,
+      bufferMinutes: 0,
+    });
+
+    expect(result.blocks).toHaveLength(1);
+    expect(result.blocks[0]?.startsAt.toISOString()).toBe("2026-11-02T06:30:00.000Z");
+    expect(result.days[0]?.committedMinutes).toBe(60);
+  });
+
+  it("splits a cross-midnight commitment over local days and keeps the overlapping tail busy", () => {
+    const result = planSchedule({
+      now: NOW,
+      timezone: TZ,
+      availability: [{ weekday: 2, start: "00:00", end: "02:00" }],
+      tasks: [task("after-midnight", { estimatedMinutes: 60 })],
+      // Monday 23:30 through Tuesday 00:30 in Tehran.
+      busy: [{ start: new Date("2026-11-02T20:00:00.000Z"), end: new Date("2026-11-02T21:00:00.000Z") }],
+      horizonDays: 1,
+      bufferMinutes: 0,
+    });
+
+    expect(result.days.map((day) => [day.date, day.committedMinutes])).toEqual([
+      ["2026-11-02", 30],
+      ["2026-11-03", 30],
+    ]);
+    expect(result.blocks).toHaveLength(1);
+    expect(result.blocks[0]?.startsAt.toISOString()).toBe("2026-11-02T21:00:00.000Z");
+    expect(result.blocks[0]?.endsAt.toISOString()).toBe("2026-11-02T22:00:00.000Z");
+  });
+
+  it("keeps a one-calendar-day next-actions window today-only while allowing tomorrow-due work today", () => {
+    const result = planSchedule({
+      now: NOW,
+      timezone: TZ,
+      availability: [
+        { weekday: 1, start: "09:00", end: "12:00" },
+        { weekday: 2, start: "09:00", end: "12:00" },
+      ],
+      tasks: [task("due-tomorrow", { dueAt: new Date("2026-11-03T20:00:00.000Z") })],
+      busy: [],
+      horizonDays: plannerHorizonOffsetForCalendarDayCount(1),
+    });
+
+    expect(result.days.map((day) => day.date)).toEqual(["2026-11-02"]);
+    expect(result.blocks).toHaveLength(1);
+    expect(result.blocks[0]?.taskId).toBe("due-tomorrow");
+    expect(result.blocks[0]?.startsAt.toISOString().slice(0, 10)).toBe("2026-11-02");
+  });
+
+  it("preserves pinned and frozen existing blocks in re-planning mode", () => {
+    const pinned = {
+      id: "pinned-block",
+      taskId: "pinned-task",
+      title: "Pinned task",
+      startsAt: new Date("2026-11-02T05:30:00.000Z"),
+      endsAt: new Date("2026-11-02T06:30:00.000Z"),
+      lockedByUser: true,
+      createdByAI: true,
+    };
+    const frozen = {
+      ...pinned,
+      id: "frozen-block",
+      taskId: "frozen-task",
+      title: "Frozen task",
+      startsAt: new Date("2026-11-02T06:30:00.000Z"),
+      endsAt: new Date("2026-11-02T07:30:00.000Z"),
+      lockedByUser: false,
+      createdByAI: true,
+    };
+    const result = planSchedule({
+      now: NOW,
+      timezone: TZ,
+      availability: monMorning,
+      tasks: [task("pinned-task"), task("frozen-task")],
+      busy: [],
+      horizonDays: 0,
+      bufferMinutes: 0,
+      replanning: { existingBlocks: [pinned, frozen], frozenWindowMinutes: 180, useSlack: true },
+    });
+
+    expect(result.blocks.some((block) => block.taskId === pinned.taskId && block.startsAt.getTime() === pinned.startsAt.getTime() && block.endsAt.getTime() === pinned.endsAt.getTime())).toBe(true);
+    expect(result.blocks.some((block) => block.taskId === frozen.taskId && block.startsAt.getTime() === frozen.startsAt.getTime() && block.endsAt.getTime() === frozen.endsAt.getTime())).toBe(true);
+    expect(result.changeSet?.moved).toHaveLength(0);
+    expect(result.changeSet?.removed).toHaveLength(0);
+  });
+
+  it("prefers existing AI block times and reports a bilingual move when a real conflict forces movement", () => {
+    const existing = {
+      id: "ai-block",
+      taskId: "task-a",
+      title: "Task task-a",
+      startsAt: new Date("2026-11-02T05:30:00.000Z"),
+      endsAt: new Date("2026-11-02T06:30:00.000Z"),
+      lockedByUser: false,
+      createdByAI: true,
+    };
+    const result = planSchedule({
+      now: NOW,
+      timezone: TZ,
+      availability: monMorning,
+      tasks: [task("task-a")],
+      busy: [{ start: existing.startsAt, end: existing.endsAt }],
+      horizonDays: 0,
+      bufferMinutes: 0,
+      replanning: { existingBlocks: [existing], useSlack: true, reason: { fa: "جلسهٔ جدید", en: "New meeting" } },
+    });
+
+    expect(result.changeSet?.moved).toHaveLength(1);
+    expect(result.changeSet?.moved[0]).toMatchObject({ blockId: "ai-block", reason: { fa: "جلسهٔ جدید", en: "New meeting" } });
+    expect(result.changeSet?.moved[0]?.toStart.toISOString()).toBe("2026-11-02T06:30:00.000Z");
+  });
+
+  it("allows soft deadlines to overflow while hard deadlines stay strict", () => {
+    const dueAt = new Date("2026-11-02T06:00:00.000Z");
+    const result = planSchedule({
+      now: NOW,
+      timezone: TZ,
+      availability: monMorning,
+      tasks: [
+        task("soft", { dueAt, deadlineType: "soft", estimatedMinutes: 120 }),
+        task("hard", { dueAt, deadlineType: "hard", estimatedMinutes: 60, priority: "urgent" }),
+      ],
+      busy: [],
+      horizonDays: 0,
+      bufferMinutes: 0,
+      replanning: { existingBlocks: [], useSlack: true },
+    });
+
+    expect(result.blocks.some((block) => block.taskId === "soft" && block.endsAt > dueAt)).toBe(true);
+    expect(result.unscheduled.some((item) => item.taskId === "hard")).toBe(true);
+    expect(result.overflow[0]?.options.en).toContain("Move the deadline");
+  });
+
+  it("produces deterministic plans and never exceeds availability or the daily cap over generated scenarios", () => {
+    for (let index = 1; index <= 12; index += 1) {
+      const input = {
+        now: NOW,
+        timezone: TZ,
+        availability: monMorning,
+        tasks: Array.from({ length: index }, (_, taskIndex) => task(`p-${index}-${taskIndex}`, {
+          estimatedMinutes: 30 + (taskIndex % 4) * 20,
+          priority: taskIndex % 3 === 0 ? "urgent" as const : "medium" as const,
+          dueAt: new Date(NOW.getTime() + (3 + taskIndex) * 60 * 60_000),
+        })),
+        busy: [],
+        horizonDays: 0,
+        maxDailyMinutes: 180,
+        bufferMinutes: 0,
+        replanning: { existingBlocks: [], useSlack: true },
+      };
+      const first = planSchedule(input);
+      const second = planSchedule(input);
+      expect(first.blocks.map((block) => [block.taskId, block.startsAt.getTime(), block.endsAt.getTime()])).toEqual(
+        second.blocks.map((block) => [block.taskId, block.startsAt.getTime(), block.endsAt.getTime()]),
+      );
+      expect(first.blocks.every((block) => block.startsAt >= new Date("2026-11-02T05:30:00.000Z") && block.endsAt <= new Date("2026-11-02T08:30:00.000Z"))).toBe(true);
+      expect(first.summary.committedMinutes + first.summary.scheduledMinutes).toBeLessThanOrEqual(first.summary.maxCapacityMinutes);
+      expect(first.blocks.every((block) => {
+        const taskInput = input.tasks.find((item) => item.id === block.taskId)!;
+        return !taskInput.dueAt || taskInput.deadlineType === "soft" || block.endsAt <= taskInput.dueAt;
+      })).toBe(true);
+    }
+  });
+
   it("places work inside availability converted from the user's timezone", () => {
     const result = planSchedule({ now: NOW, timezone: TZ, availability: monMorning, tasks: [task("a")], busy: [] });
     expect(result.blocks).toHaveLength(1);
