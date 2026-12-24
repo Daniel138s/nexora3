@@ -80,13 +80,16 @@ export type TurnInterpretation = {
   requiresClarification: boolean;
 };
 
-const PLANNING_ROUTES = new Set(["planning"]);
 const MUTATION_ACTIONS = new Set(["create", "update", "delete", "complete", "assign"]);
+// actions that explain/advise without touching workspace data stay in general_assistance
+const ADVISORY_ACTIONS = new Set(["explain", "advise", "describe", "clarify", "suggest", "help"]);
+// approval signal tokens (bilingual)
+const COMMIT_SIGNALS = new Set(["تایید", "تأیید", "approve", "confirm", "commit", "apply", "بزن", "اعمال"]);
 
 function domainIntent(domain: string, operation: string): ChatContextIntent | null {
   if (operation === "planning") return "planning";
   if (operation === "write" || operation === "mixed") return "workspace_change";
-  if (operation === "read") return domain === "goal" ? "workspace_insight" : "workspace_insight";
+  if (operation === "read") return "workspace_insight";
   return null;
 }
 
@@ -133,7 +136,11 @@ export function interpretTurn(input: {
   }
 
   const mapped = domainIntent(semantic.domain, semantic.operation);
+  // Advisory/explanatory actions without an explicit workspace entity should be
+  // general_assistance regardless of domain — "explain deep work" is not a data lookup.
+  const isAdvisory = ADVISORY_ACTIONS.has(semantic.action ?? "");
   const readsUserData = semantic.domain !== "general"
+    && !isAdvisory
     && (semantic.instructional || semantic.explicitMutation || semantic.hasTemporalReference);
   if (mapped && readsUserData && semantic.operation !== "unknown") {
     const intents = semantic.domains.length > 1 ? [mapped] : [mapped];
@@ -211,19 +218,6 @@ export function validateUnderstanding(understanding: NonNullable<UnderstandingHi
     return { intent: "general_assistance", intents: ["general_assistance"], confidence: understanding.confidence, actionable: false, requiresClarification: false };
   }
   return { intent: primary, intents, confidence: understanding.confidence, actionable: true, requiresClarification: false };
-}
-
-const STOP_WORDS = new Set([
-  "the", "a", "an", "my", "me", "i", "to", "for", "of", "and", "or", "on", "in", "at", "is", "it", "that", "this",
-  "please", "can", "you", "could", "would", "رو", "را", "و", "به", "از", "برای", "من", "که", "یه", "یک", "این", "اون",
-]);
-
-function tokens(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
-    .split(/\s+/u)
-    .filter((token) => token.length > 1 && !STOP_WORDS.has(token));
 }
 
 export type ToolDiscoveryInput = {
@@ -326,14 +320,20 @@ export function discoverTools(input: ToolDiscoveryInput): ToolDiscoveryResult {
   const capabilities = new Set(requiredCapabilities(input.semantic, [...tasks]));
   const explicitlyAllowed = input.semantic.explicitMutation || input.semantic.instructional;
   const planningTurn = tasks.has("planning");
+  // A workspace_change intent from the deterministic router already carries authorization
+  // evidence (the regex matched an explicit mutation cue) even when semantic flags are absent.
+  const deterministicMutation = input.interpretation.source === "deterministic"
+    && (tasks.has("workspace_change") || input.interpretation.intent === "workspace_change");
   const mayMutate = input.interpretation.actionable
     && !input.interpretation.requiresClarification
     && input.interpretation.source !== "fallback"
-    && explicitlyAllowed;
+    && (explicitlyAllowed || deterministicMutation);
   const domains = new Set<string>([
     ...input.semantic.domains,
     ...(input.semantic.domain !== "general" ? [input.semantic.domain] : []),
   ]);
+  // commit_schedule is only relevant when the user explicitly confirms/approves.
+  const textHasCommitSignal = input.text.split(/\s+/u).some((w) => COMMIT_SIGNALS.has(w.replace(/[^\p{L}]/gu, "")));
 
   const scores: Record<string, number> = {};
   const withheld: string[] = [];
@@ -342,6 +342,8 @@ export function discoverTools(input: ToolDiscoveryInput): ToolDiscoveryResult {
   const eligible = (name: string): { ok: boolean; reason?: "unknown" | "write" } => {
     const tool = catalog.get(name);
     if (!tool) return { ok: false, reason: "unknown" };
+    // commit_schedule needs an explicit approval signal in the text — domain match alone is not enough.
+    if (name === "commit_schedule" && !textHasCommitSignal) return { ok: false, reason: "write" };
     if (tool.mode !== "write") return { ok: true };
     // A proposal never writes by itself; it may be discovered on a planning turn.
     const approvalGatedProposal = tool.requiresApproval && planningTurn;
