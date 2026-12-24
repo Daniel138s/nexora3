@@ -78,7 +78,8 @@ export function useSpeechRecognition(options: {
   const stopMeterRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    setSupported(recognitionCtor() !== null);
+    const secure = window.isSecureContext !== false;
+    setSupported(recognitionCtor() !== null && secure);
     return () => {
       recognitionRef.current?.onresult && (recognitionRef.current.onresult = null);
       try { recognitionRef.current?.abort(); } catch { /* already stopped */ }

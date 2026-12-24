@@ -11,6 +11,7 @@ type FakeRecognition = {
   continuous: boolean;
   interimResults: boolean;
   start: () => void;
+  started: boolean;
   stop: () => void;
   abort: () => void;
   onresult: ((event: unknown) => void) | null;
@@ -21,6 +22,7 @@ type FakeRecognition = {
 let last: FakeRecognition | null = null;
 
 function installFake(available: boolean) {
+  Object.defineProperty(window, "isSecureContext", { value: true, configurable: true });
   class Recognition implements FakeRecognition {
     lang = "";
     continuous = false;
