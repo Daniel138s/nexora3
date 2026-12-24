@@ -127,7 +127,10 @@ function listenersFor(run: Run): Set<Listener> {
     const hub = hubs.get(key);
     if (!hub) continue;
     for (const subscription of hub) {
-      if (subscription.runId === run.id || (subscription.runId === null && index.get(key) === run)) {
+      // A subscription follows the conversation address it was made on: the run that
+      // currently owns that address delivers to it, whichever run that is. An explicit
+      // binding keeps a pending subscriber attached across the pending → real transfer.
+      if (subscription.runId === run.id || index.get(key) === run) {
         listeners.add(subscription.listener);
       }
     }
@@ -266,6 +269,9 @@ export function isChatRunActive(key: string): boolean {
 export function startChatRun(input: ChatRunStart): boolean {
   const existing = resolve(input.key);
   if (existing?.state.active) return false;
+  // A finished run on this address is superseded: release it so the registry keeps one
+  // run per conversation instead of one per message.
+  if (existing) retireRun(existing);
 
   const controller = new AbortController();
   const run: Run = {
@@ -286,6 +292,10 @@ export function startChatRun(input: ChatRunStart): boolean {
   };
   registry.add(run);
   index.set(input.key, run);
+  // Subscriptions on this address belong to its current owner, so hand them to the new
+  // run now: the superseded run can no longer publish into them.
+  const hub = hubs.get(input.key);
+  if (hub) for (const subscription of hub) subscription.runId = run.id;
   emit(run);
 
   void (async () => {
@@ -395,6 +405,16 @@ export function resetChatRuns(predicate?: (key: string) => boolean): void {
     hubs.clear();
     currentScope = null;
   }
+}
+
+/**
+ * Forget a finished run completely: no address answers for it and it stops occupying
+ * the registry, so repeated turns in one conversation cannot accumulate history.
+ */
+function retireRun(run: Run) {
+  for (const alias of run.aliases) if (index.get(alias) === run) index.delete(alias);
+  if (index.get(run.originKey) === run) index.delete(run.originKey);
+  registry.delete(run);
 }
 
 /** Drop every subscription that belongs to this run; used on reset only. */
