@@ -617,7 +617,10 @@ export function AssistantProductPage() {
 
   // A running response must never lock navigation; only an in-flight conversation
   // creation disables the navigation controls, and each action has its own state.
-  const creatingConversation = createConversation.isPending;
+  // The page creates a conversation through api.post (not through the mutation hook), so
+  // the hook's isPending is not a truthful "a creation is in flight" signal. The run itself
+  // knows: it sits in `preparing` until the server returns the real id.
+  const creatingConversation = createConversation.isPending || runState.phase === "preparing";
   const busy = runState.active || creatingConversation;
   const canNavigate = !creatingConversation;
 
