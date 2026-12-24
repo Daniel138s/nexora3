@@ -200,6 +200,16 @@ function toolDisplayLabel(tool: string, t: (fa: string, en: string) => string): 
   return labels[tool] ?? tool.replace(/_/g, " ");
 }
 
+function dictationErrorMessage(code: string, t: (fa: string, en: string) => string): string {
+  if (code === "not-allowed" || code === "service-not-allowed") {
+    return t("دسترسی میکروفن رد شد. از تنظیمات مرورگر اجازهٔ میکروفن را بده.", "Microphone access was blocked. Allow the microphone in your browser settings.");
+  }
+  if (code === "no-speech") return t("صدایی شنیده نشد؛ دوباره تلاش کن.", "No speech was detected. Try again.");
+  if (code === "network") return t("اتصال سرویس تشخیص قطع شد.", "The speech service connection failed.");
+  if (code === "audio-capture") return t("میکروفنی پیدا نشد.", "No microphone was found.");
+  return t("دیکته در دسترس نیست؛ متن را تایپ کن.", "Dictation is unavailable; please type instead.");
+}
+
 /**
  * The send that owns the shared pending address. Module scope on purpose: the pending
  * address must keep its owner across an unmount/remount, while an explicit New Chat
@@ -781,6 +791,18 @@ export function AssistantProductPage() {
               <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={creatingConversation} />
               {runState.active ? <button type="button" className="assistant-stop-button" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")}><Square size={14} fill="currentColor" /></button> : <button type="submit" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")}>{createConversation.isPending ? <LoaderCircle size={17} className="assistant-spin" /> : <Send size={17} />}</button>}
             </form>
+            {(dictation.listening || dictation.interim || dictation.error) && (
+              <div className="assistant-dictation-status" role="status" aria-live="polite">
+                {dictation.error ? (
+                  <span className="assistant-dictation-error" role="alert">{dictationErrorMessage(dictation.error, t)}</span>
+                ) : (
+                  <>
+                    <span className="assistant-dictation-dot" aria-hidden="true" />
+                    <span>{dictation.interim || t("در حال شنیدن… صحبت کن", "Listening… speak now")}</span>
+                  </>
+                )}
+              </div>
+            )}
             <div className="assistant-composer-caption assistant-composer-caption-v14"><span>{t("Enter برای ارسال · Shift + Enter برای خط جدید", "Enter to send · Shift + Enter for a new line")}</span><span><Sparkles size={13} />{t("تغییرات فقط با تأیید تو اجرا می‌شوند", "Actions require your approval")}</span></div>
           </div>
         </section>

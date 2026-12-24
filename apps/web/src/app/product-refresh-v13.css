@@ -389,3 +389,59 @@
 }
 .assistant-dictation-auto[aria-pressed="true"] { background: rgb(239 68 68 / 0.12); border-color: rgb(239 68 68 / 0.5); color: #b91c1c; }
 .assistant-dictation-auto:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ---- v16: ChatGPT-grade chat surface ---- */
+.assistant-message-row { padding-block: 6px; }
+.assistant-message-bubble {
+  border-radius: 18px;
+  padding: 14px 18px;
+  background: #fff;
+  border: 1px solid rgb(15 23 42 / 0.07);
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+  max-width: min(760px, 100%);
+}
+.assistant-message-row.is-user .assistant-message-bubble {
+  background: linear-gradient(180deg, #eef2ff, #e8ecff);
+  border-color: rgb(79 70 229 / 0.16);
+}
+.assistant-message-avatar,
+.assistant-user-avatar { border-radius: 12px; }
+
+.assistant-product-composer {
+  border-radius: 20px;
+  background: #fff;
+  border: 1px solid rgb(15 23 42 / 0.09);
+  box-shadow: 0 6px 24px -18px rgb(15 23 42 / 0.45);
+  transition: box-shadow 160ms ease, border-color 160ms ease;
+}
+.assistant-product-composer:focus-within {
+  border-color: rgb(79 70 229 / 0.45);
+  box-shadow: 0 0 0 3px rgb(79 70 229 / 0.12), 0 10px 30px -20px rgb(15 23 42 / 0.5);
+}
+.assistant-product-composer textarea {
+  font-family: "Vazirmatn", "NEXORA Persian", Inter, Tahoma, sans-serif;
+  font-size: 15px;
+  line-height: 1.8;
+  resize: none;
+  max-height: 220px;
+}
+.assistant-product-composer button[type="submit"] {
+  border-radius: 14px;
+  background: linear-gradient(180deg, #6366f1, #4f46e5);
+  color: #fff;
+  box-shadow: 0 4px 12px -6px rgb(79 70 229 / 0.8);
+}
+.assistant-product-composer button[type="submit"]:disabled { opacity: 0.45; box-shadow: none; }
+.assistant-stop-button { border-radius: 14px; }
+
+.assistant-dictation-status {
+  display: flex; align-items: center; gap: 8px;
+  margin: 8px 4px 0; padding: 6px 10px;
+  border-radius: 12px; background: rgb(15 23 42 / 0.04);
+  font-size: 12.5px; color: #334155;
+}
+.assistant-dictation-dot {
+  width: 8px; height: 8px; border-radius: 999px; background: #ef4444;
+  animation: assistant-dictation-pulse 1.2s ease-in-out infinite;
+}
+.assistant-dictation-error { color: #b91c1c; font-weight: 500; }

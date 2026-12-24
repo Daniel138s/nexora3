@@ -4,7 +4,7 @@
  */
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useSpeechRecognition } from "@/features/assistant/use-speech-recognition";
+import { normalizeDictation, useSpeechRecognition } from "@/features/assistant/use-speech-recognition";
 
 type FakeRecognition = {
   lang: string;
@@ -60,7 +60,9 @@ describe("useSpeechRecognition", () => {
     act(() => result.current.toggle());
     expect(result.current.listening).toBe(true);
     expect(last?.lang).toBe("fa-IR");
-    expect(last?.interimResults).toBe(false);
+    // Round v16 contract: continuous dictation with interim feedback.
+    expect(last?.continuous).toBe(true);
+    expect(last?.interimResults).toBe(true);
 
     act(() => {
       last?.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "فردا جلسه دارم" }, length: 1 }] });
@@ -78,5 +80,23 @@ describe("useSpeechRecognition", () => {
     act(() => { last?.onerror?.({ error: "not-allowed" }); });
     expect(result.current.listening).toBe(false);
     expect(result.current.error).toBe("not-allowed");
+  });
+});
+
+describe("dictation transcript handling", () => {
+  it("shows an interim transcript without releasing the turn", () => {
+    installFake(true);
+    const onText = vi.fn();
+    const { result } = renderHook(() => useSpeechRecognition({ lang: "fa-IR", onText }));
+    act(() => result.current.toggle());
+    act(() => {
+      last?.onresult?.({ resultIndex: 0, results: [{ isFinal: false, 0: { transcript: "فردا جلسه" }, length: 1 }] });
+    });
+    expect(result.current.interim).toBe("فردا جلسه");
+    expect(onText).not.toHaveBeenCalled();
+  });
+
+  it("normalises Persian letters, digits and spacing", () => {
+    expect(normalizeDictation("  سلام\u064A  \u0643ار ١٢٣  ")).toBe("سلامی کار ۱۲۳");
   });
 });

@@ -15,6 +15,17 @@ type SpeechResultList = { length: number; [index: number]: SpeechResult };
 type SpeechEvent = { resultIndex: number; results: SpeechResultList };
 type SpeechErrorEvent = { error?: string };
 
+/** Normalises common Persian/Arabic artefacts the engines emit. */
+export function normalizeDictation(text: string): string {
+  return text
+    .replace(/\u064A/g, "\u06CC") // arabic yeh -> persian yeh
+    .replace(/\u0643/g, "\u06A9") // arabic kaf -> persian kaf
+    .replace(/[\u0660-\u0669]/g, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0x0660 + 0x06F0))
+    .replace(/\s*\u200C\s*/g, "\u200C")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 type SpeechRecognitionLike = {
   lang: string;
   continuous: boolean;
@@ -41,6 +52,8 @@ function recognitionCtor(): SpeechRecognitionCtor | null {
 export type Dictation = {
   supported: boolean;
   listening: boolean;
+  /** Live, not-yet-final transcript while the user is still speaking. */
+  interim: string;
   /** 0..1 microphone loudness while listening; 0 when unavailable. */
   level: number;
   error: string | null;
@@ -57,6 +70,7 @@ export function useSpeechRecognition(options: {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [level, setLevel] = useState(0);
+  const [interim, setInterim] = useState("");
   const meterRef = useRef<{ stream: MediaStream; context: AudioContext; frame: number } | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const onTextRef = useRef(onText);
@@ -69,6 +83,7 @@ export function useSpeechRecognition(options: {
       recognitionRef.current?.onresult && (recognitionRef.current.onresult = null);
       try { recognitionRef.current?.abort(); } catch { /* already stopped */ }
       stopMeterRef.current?.();
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
       recognitionRef.current = null;
     };
   }, []);
@@ -111,11 +126,19 @@ export function useSpeechRecognition(options: {
     }
   }, []);
 
+  const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSilenceTimer = useCallback(() => {
+    if (silenceTimer.current) clearTimeout(silenceTimer.current);
+    silenceTimer.current = null;
+  }, []);
+
   const stop = useCallback(() => {
+    clearSilenceTimer();
     try { recognitionRef.current?.stop(); } catch { /* not running */ }
     stopMeter();
+    setInterim("");
     setListening(false);
-  }, [stopMeter]);
+  }, [clearSilenceTimer, stopMeter]);
 
   const toggle = useCallback(() => {
     if (listening) {
@@ -126,22 +149,42 @@ export function useSpeechRecognition(options: {
     if (!Ctor) return;
     const recognition = new Ctor();
     recognition.lang = lang;
-    recognition.continuous = false;
-    recognition.interimResults = false;
+    // Continuous dictation with interim feedback: the user sees the words while speaking
+    // and the turn is released when the browser marks it final or after a short silence.
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    const armSilence = () => {
+      clearSilenceTimer();
+      silenceTimer.current = setTimeout(() => {
+        try { recognition.stop(); } catch { /* already stopped */ }
+        setListening(false);
+      }, 2500);
+    };
     recognition.onresult = (event) => {
-      let text = "";
+      let finalText = "";
+      let interimText = "";
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
         const result = event.results[index];
-        if (result?.isFinal) text += result[0]?.transcript ?? "";
+        const transcript = result?.[0]?.transcript ?? "";
+        if (result?.isFinal) finalText += transcript;
+        else interimText += transcript;
       }
-      const trimmed = text.trim();
-      if (trimmed) onTextRef.current(trimmed);
+      const finalTrimmed = normalizeDictation(finalText);
+      if (finalTrimmed) {
+        setInterim("");
+        onTextRef.current(finalTrimmed);
+      } else {
+        setInterim(normalizeDictation(interimText));
+      }
+      armSilence();
     };
     recognition.onerror = (event) => {
       setError(event.error ?? "speech_error");
+      clearSilenceTimer();
+      setInterim("");
       setListening(false);
     };
-    recognition.onend = () => { setListening(false); stopMeter(); };
+    recognition.onend = () => { clearSilenceTimer(); setInterim(""); setListening(false); stopMeter(); };
     recognitionRef.current = recognition;
     setError(null);
     try {
@@ -152,9 +195,9 @@ export function useSpeechRecognition(options: {
       setError("speech_start_failed");
       setListening(false);
     }
-  }, [lang, listening, startMeter, stop, stopMeter]);
+  }, [clearSilenceTimer, lang, listening, startMeter, stop, stopMeter]);
 
   stopMeterRef.current = stopMeter;
 
-  return { supported, listening, level, error, toggle, stop };
+  return { supported, listening, interim, level, error, toggle, stop };
 }
