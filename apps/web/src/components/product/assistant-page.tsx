@@ -475,8 +475,17 @@ export function AssistantProductPage() {
   const [autoSendDictation, setAutoSendDictation] = useState(false);
   const autoSendRef = useRef(false);
   autoSendRef.current = autoSendDictation;
+  // Dictation language is explicit and Persian-first: the UI locale defaults to "en", so
+  // deriving the recogniser language from it made Persian speech transcribe as gibberish.
+  const [dictationLang, setDictationLang] = useState<"fa-IR" | "en-US">(() => {
+    if (typeof window === "undefined") return "fa-IR";
+    return window.localStorage.getItem("nexora-dictation-lang") === "en-US" ? "en-US" : "fa-IR";
+  });
+  useEffect(() => {
+    window.localStorage.setItem("nexora-dictation-lang", dictationLang);
+  }, [dictationLang]);
   const dictation = useSpeechRecognition({
-    lang: locale === "fa" ? "fa-IR" : "en-US",
+    lang: dictationLang,
     onText: (text) => {
       const next = messageRef.current.trim() ? `${messageRef.current.trim()} ${text}` : text;
       setMessage(next);
@@ -762,6 +771,18 @@ export function AssistantProductPage() {
                     />
                   ))}
                 </span>
+              )}
+              {dictation.supported && (
+                <button
+                  type="button"
+                  className="assistant-dictation-auto"
+                  onClick={() => setDictationLang((current) => (current === "fa-IR" ? "en-US" : "fa-IR"))}
+                  disabled={creatingConversation || dictation.listening}
+                  aria-label={t("زبان دیکته", "Dictation language")}
+                  title={t("زبان دیکته", "Dictation language")}
+                >
+                  {dictationLang === "fa-IR" ? "فارسی" : "EN"}
+                </button>
               )}
               {dictation.supported && (
                 <button
