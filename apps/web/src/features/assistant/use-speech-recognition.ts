@@ -180,6 +180,8 @@ export function useSpeechRecognition(options: {
       armSilence();
     };
     recognition.onerror = (event) => {
+      // A normal stop reports "aborted"; it is not a failure and must not alarm the user.
+      if (event.error === "aborted") return;
       setError(event.error ?? "speech_error");
       clearSilenceTimer();
       setInterim("");

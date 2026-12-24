@@ -471,6 +471,7 @@ export function AssistantProductPage() {
   const creatingRef = useRef(false);
   const runStateRef = useRef(runState);
   runStateRef.current = runState;
+  const [embeddedPreview] = useState(() => typeof window !== "undefined" && window.self !== window.top);
   const [autoSendDictation, setAutoSendDictation] = useState(false);
   const autoSendRef = useRef(false);
   autoSendRef.current = autoSendDictation;
@@ -794,7 +795,10 @@ export function AssistantProductPage() {
             {(dictation.listening || dictation.interim || dictation.error) && (
               <div className="assistant-dictation-status" role="status" aria-live="polite">
                 {dictation.error ? (
-                  <span className="assistant-dictation-error" role="alert">{dictationErrorMessage(dictation.error, t)}</span>
+                  <span className="assistant-dictation-error" role="alert">
+                    {dictationErrorMessage(dictation.error, t)}
+                    {embeddedPreview ? t(" — این صفحه داخل قاب پیش‌نمایش است؛ میکروفن در تب جدید بهتر کار می‌کند.", " — this page is inside a preview frame; the microphone works better in a new tab.") : ""}
+                  </span>
                 ) : (
                   <>
                     <span className="assistant-dictation-dot" aria-hidden="true" />
