@@ -44,6 +44,7 @@ import {
 import {
   clearChatRun,
   conversationRunKey,
+  getPendingOriginState,
   getChatRunState,
   resetChatRuns,
   startChatRun,
@@ -252,8 +253,11 @@ export function AssistantProductPage() {
     const current = getChatRunState(runKey);
     const pendingKey = conversationRunKey(identity, null);
     const inPendingContext = runKey === pendingKey && (startFresh || conversationId === null);
-    if (current.conversationId && inPendingContext && current.conversationId !== conversationId) {
-      setConversationId(current.conversationId);
+    // The pending address is released as soon as the run receives its real id, so the
+    // id is adopted through the explicit adoption read (never through that address).
+    const adopted = inPendingContext ? getPendingOriginState(pendingKey) : null;
+    if (adopted?.conversationId && adopted.conversationId !== conversationId) {
+      setConversationId(adopted.conversationId);
       setStartFresh(false);
     }
     if (current.phase === "settled" || current.phase === "stopped" || current.phase === "failed") {

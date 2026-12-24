@@ -67,7 +67,18 @@ export type ChatRunStart = {
 
 type Listener = (state: ChatRunState) => void;
 
+/**
+ * A subscription records which run it belongs to. `runId === null` means "the run
+ * that currently owns this address", which is how a page can subscribe before the
+ * first send. An entry is never re-used by an unrelated run: the pending address is
+ * temporary, so once a run releases it, a newer subscriber on that address does not
+ * inherit the older run's stream.
+ */
+type Subscription = { listener: Listener; runId: string | null };
+
 type Run = {
+  /** Stable identity of the logical run, independent of any address it answers. */
+  id: string;
   state: ChatRunState;
   controller: AbortController;
   /** Key the run was started with; its hub always keeps receiving this run. */
@@ -92,7 +103,8 @@ const registry = new Set<Run>();
 /** key → run: the origin key until the pending slot is released, then the real id. */
 const index = new Map<string, Run>();
 /** Subscriptions live apart from runs so they survive before the first send. */
-const hubs = new Map<string, Set<Listener>>();
+const hubs = new Map<string, Set<Subscription>>();
+let nextRunId = 0;
 /** The identity that currently owns the registry, set by the authenticated shell. */
 let currentScope: string | null = null;
 
@@ -100,13 +112,25 @@ function snapshot(run: Run): ChatRunState {
   return { ...run.state };
 }
 
+/**
+ * The listeners a run may notify.
+ *
+ * - an entry explicitly bound to this run always counts (it followed the run across
+ *   its pending → real transition);
+ * - an unbound entry counts only while this run actually owns that address, which is
+ *   false for a pending address the run has already released.
+ */
 function listenersFor(run: Run): Set<Listener> {
   const listeners = new Set<Listener>();
-  // The origin hub is always included, so a subscription made on the pending key
-  // keeps receiving the run after its real conversation id takes over.
-  for (const listener of hubs.get(run.originKey) ?? []) listeners.add(listener);
-  for (const alias of run.aliases) {
-    for (const listener of hubs.get(alias) ?? []) listeners.add(listener);
+  const keys = [run.originKey, ...run.aliases];
+  for (const key of keys) {
+    const hub = hubs.get(key);
+    if (!hub) continue;
+    for (const subscription of hub) {
+      if (subscription.runId === run.id || (subscription.runId === null && index.get(key) === run)) {
+        listeners.add(subscription.listener);
+      }
+    }
   }
   return listeners;
 }
@@ -122,15 +146,14 @@ function resolve(key: string): Run | undefined {
 }
 
 /**
- * Lookup for read paths: the key may have been released when a pending run moved to
- * its real conversation id, but the run still owns that origin and its subscribers
- * must keep seeing it.
+ * Lookup for read paths.
+ *
+ * Only the current owner of an address answers it. A released pending address must
+ * never resolve back to the run that used to own it: that is what let a second,
+ * unrelated request inherit an older run's stream.
  */
 function resolveForRead(key: string): Run | undefined {
-  const direct = index.get(key);
-  if (direct) return direct;
-  for (const run of registry) if (run.originKey === key) return run;
-  return undefined;
+  return index.get(key);
 }
 
 /** `<scope>:<conversationId>` — the key a run is addressable by once its id is known. */
@@ -156,6 +179,35 @@ function bindConversation(run: Run, alias: string) {
   run.aliases.add(alias);
   index.set(alias, run);
   if (index.get(run.originKey) === run) index.delete(run.originKey);
+  transferSubscriptions(run, alias);
+}
+
+/**
+ * Move this run's subscriptions from the pending address to its real conversation
+ * address, so they keep receiving it, and leave the pending address free for the
+ * next brand-new conversation. Unbound entries are this run's: they were waiting for
+ * whatever owned the pending slot when the send began.
+ */
+function transferSubscriptions(run: Run, alias: string) {
+  const originHub = hubs.get(run.originKey);
+  if (!originHub || originHub.size === 0) return;
+  let target = hubs.get(alias);
+  if (target && target !== originHub) {
+    for (const subscription of [...originHub]) {
+      if (subscription.runId !== null && subscription.runId !== run.id) continue;
+      originHub.delete(subscription);
+      subscription.runId = run.id;
+      target.add(subscription);
+    }
+  } else {
+    for (const subscription of originHub) {
+      if (subscription.runId === null || subscription.runId === run.id) subscription.runId = run.id;
+    }
+    hubs.set(alias, originHub);
+    if (run.originKey !== alias) hubs.delete(run.originKey);
+    return;
+  }
+  if (originHub.size === 0) hubs.delete(run.originKey);
 }
 
 /**
@@ -164,19 +216,38 @@ function bindConversation(run: Run, alias: string) {
  * mounts before the first send still receives the first delta.
  */
 export function subscribeChatRun(key: string, listener: Listener): () => void {
-  const hub = hubs.get(key) ?? new Set<Listener>();
-  hub.add(listener);
+  const run = resolveForRead(key);
+  // Bind to the run that owns the address right now (if any). A subscription made
+  // after a run released the pending address is left unbound and will follow the
+  // next owner only.
+  const subscription: Subscription = { listener, runId: run ? run.id : null };
+  const hub = hubs.get(key) ?? new Set<Subscription>();
+  hub.add(subscription);
   hubs.set(key, hub);
 
-  const run = resolveForRead(key);
   listener(run ? snapshot(run) : { ...IDLE });
 
   return () => {
-    const current = hubs.get(key);
-    if (!current) return;
-    current.delete(listener);
-    if (current.size === 0) hubs.delete(key);
+    for (const [hubKey, candidate] of [...hubs]) {
+      if (!candidate.delete(subscription)) continue;
+      if (candidate.size === 0) hubs.delete(hubKey);
+    }
   };
+}
+
+/**
+ * The run that was started from `originKey`, if it has already received a real
+ * conversation id — used only by a page that is still sitting on the pending address
+ * and needs to adopt the id the server just assigned. It is deliberately *not* a
+ * state channel: it never delivers deltas and never answers for a released address
+ * through `getChatRunState`. Only the newest run started from that address is
+ * reported, so a newer pending request can never adopt an older run's conversation.
+ */
+export function getPendingOriginState(originKey: string): ChatRunState | null {
+  let newest: Run | undefined;
+  for (const run of registry) if (run.originKey === originKey) newest = run;
+  if (!newest || !newest.state.conversationId) return null;
+  return snapshot(newest);
 }
 
 export function getChatRunState(key: string): ChatRunState {
@@ -198,6 +269,7 @@ export function startChatRun(input: ChatRunStart): boolean {
 
   const controller = new AbortController();
   const run: Run = {
+    id: `run-${(nextRunId += 1)}`,
     controller,
     originKey: input.key,
     aliases: new Set([input.key]),
@@ -290,13 +362,14 @@ export function stopChatRun(key: string): boolean {
 export function clearChatRun(key: string): void {
   const run = resolveForRead(key);
   if (!run || run.state.active) return;
+  const listeners = [...listenersFor(run)];
   for (const alias of run.aliases) {
     if (index.get(alias) === run) index.delete(alias);
   }
   if (index.get(run.originKey) === run) index.delete(run.originKey);
   registry.delete(run);
   run.state = { ...IDLE };
-  for (const listener of listenersFor(run)) listener({ ...IDLE });
+  for (const listener of listeners) listener({ ...IDLE });
 }
 
 /**
@@ -310,6 +383,7 @@ export function resetChatRuns(predicate?: (key: string) => boolean): void {
     run.controller.abort("reset");
     run.state = { ...IDLE };
     const listeners = [...listenersFor(run)];
+    detachRunSubscriptions(run);
     for (const alias of run.aliases) {
       if (index.get(alias) === run) index.delete(alias);
     }
@@ -320,6 +394,14 @@ export function resetChatRuns(predicate?: (key: string) => boolean): void {
   if (!predicate) {
     hubs.clear();
     currentScope = null;
+  }
+}
+
+/** Drop every subscription that belongs to this run; used on reset only. */
+function detachRunSubscriptions(run: Run) {
+  for (const [key, hub] of [...hubs]) {
+    for (const subscription of [...hub]) if (subscription.runId === run.id) hub.delete(subscription);
+    if (hub.size === 0) hubs.delete(key);
   }
 }
 

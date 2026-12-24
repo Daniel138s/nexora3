@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   clearChatRun,
   getChatRunState,
+  getPendingOriginState,
   resetChatRuns,
   startChatRun,
   stopChatRun,
@@ -103,7 +104,12 @@ describe("chat run manager: lifetime is independent of the page", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(createConversation).toHaveBeenCalledTimes(1);
-    expect(getChatRunState("user-1:workspace-1:pending").conversationId).toBe("conversation-9");
+    // Round 6.1 contract: the pending address is released once the id is known, so it
+    // must not answer for this run any more. The real key does, and a page that is still
+    // on the pending address adopts the id through the explicit adoption read.
+    expect(getChatRunState("user-1:workspace-1:pending").phase).toBe("idle");
+    expect(getChatRunState("user-1:workspace-1:conversation-9").conversationId).toBe("conversation-9");
+    expect(getPendingOriginState("user-1:workspace-1:pending")?.conversationId).toBe("conversation-9");
     expect(request.send).toHaveBeenCalledTimes(1);
   });
 
