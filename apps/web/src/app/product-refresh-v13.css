@@ -376,3 +376,16 @@
   0%, 100% { box-shadow: 0 0 0 0 rgb(239 68 68 / 0.45); }
   50% { box-shadow: 0 0 0 6px rgb(239 68 68 / 0); }
 }
+
+.assistant-dictation-level { display: inline-flex; align-items: center; gap: 2px; height: 20px; }
+.assistant-dictation-level span {
+  display: block; width: 3px; height: 18px; border-radius: 99px; background: #ef4444;
+  transform-origin: center; transition: transform 90ms linear;
+}
+.assistant-dictation-auto {
+  border: 1px solid rgb(0 0 0 / 0.08); background: transparent; color: inherit;
+  font-size: 11px; line-height: 1; padding: 6px 8px; border-radius: 999px; cursor: pointer;
+  font-family: inherit;
+}
+.assistant-dictation-auto[aria-pressed="true"] { background: rgb(239 68 68 / 0.12); border-color: rgb(239 68 68 / 0.5); color: #b91c1c; }
+.assistant-dictation-auto:disabled { opacity: 0.45; cursor: not-allowed; }

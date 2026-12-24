@@ -456,14 +456,28 @@ export function AssistantProductPage() {
 
   // Browser-native dictation: the transcript is appended to the draft and never sent
   // automatically, so the existing send/approval path stays untouched.
+  const messageRef = useRef(message);
+  messageRef.current = message;
+  const creatingRef = useRef(false);
+  const runStateRef = useRef(runState);
+  runStateRef.current = runState;
+  const [autoSendDictation, setAutoSendDictation] = useState(false);
+  const autoSendRef = useRef(false);
+  autoSendRef.current = autoSendDictation;
   const dictation = useSpeechRecognition({
     lang: locale === "fa" ? "fa-IR" : "en-US",
-    onText: (text) => setMessage((current) => (current.trim() ? `${current.trim()} ${text}` : text)),
+    onText: (text) => {
+      const next = messageRef.current.trim() ? `${messageRef.current.trim()} ${text}` : text;
+      setMessage(next);
+      // Optional: send the dictated turn as soon as the browser finishes transcribing.
+      // It respects every existing guard, so a stopped or in-flight run is never disturbed.
+      if (autoSendRef.current && !runStateRef.current.active && !creatingRef.current) void submit(undefined, next);
+    },
   });
 
-  async function submit(event?: FormEvent) {
+  async function submit(event?: FormEvent, override?: string) {
     event?.preventDefault();
-    const value = message.trim();
+    const value = (override ?? message).trim();
     if (!value || runState.active || createConversation.isPending) return;
 
     setMessage("");
@@ -630,6 +644,7 @@ export function AssistantProductPage() {
   // the hook's isPending is not a truthful "a creation is in flight" signal. The run itself
   // knows: it sits in `preparing` until the server returns the real id.
   const creatingConversation = createConversation.isPending || runState.phase === "preparing";
+  creatingRef.current = creatingConversation;
   const busy = runState.active || creatingConversation;
   const canNavigate = !creatingConversation;
 
@@ -727,6 +742,29 @@ export function AssistantProductPage() {
           <div className="assistant-composer-area assistant-composer-area-v14">
             <div className="assistant-prompt-chips assistant-prompt-chips-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={!canNavigate} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span>{suggestion.label}</button>)}</div>
             <form className="assistant-product-composer assistant-product-composer-v13 assistant-product-composer-v14" onSubmit={(event) => void submit(event)}>
+              {dictation.supported && dictation.listening && (
+                <span className="assistant-dictation-level" aria-hidden="true">
+                  {[0.45, 1, 0.7].map((factor, index) => (
+                    <span
+                      key={index}
+                      style={{ transform: `scaleY(${Math.max(0.15, dictation.level * factor)})` }}
+                    />
+                  ))}
+                </span>
+              )}
+              {dictation.supported && (
+                <button
+                  type="button"
+                  className="assistant-dictation-auto"
+                  onClick={() => setAutoSendDictation((current) => !current)}
+                  disabled={creatingConversation}
+                  aria-pressed={autoSendDictation}
+                  aria-label={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")}
+                  title={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")}
+                >
+                  {autoSendDictation ? t("خودکار", "Auto") : t("دستی", "Manual")}
+                </button>
+              )}
               {dictation.supported && (
                 <button
                   type="button"

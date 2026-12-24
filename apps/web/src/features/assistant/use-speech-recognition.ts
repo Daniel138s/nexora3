@@ -41,6 +41,8 @@ function recognitionCtor(): SpeechRecognitionCtor | null {
 export type Dictation = {
   supported: boolean;
   listening: boolean;
+  /** 0..1 microphone loudness while listening; 0 when unavailable. */
+  level: number;
   error: string | null;
   toggle: () => void;
   stop: () => void;
@@ -54,23 +56,66 @@ export function useSpeechRecognition(options: {
   const [supported, setSupported] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [level, setLevel] = useState(0);
+  const meterRef = useRef<{ stream: MediaStream; context: AudioContext; frame: number } | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
+  const stopMeterRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     setSupported(recognitionCtor() !== null);
     return () => {
       recognitionRef.current?.onresult && (recognitionRef.current.onresult = null);
       try { recognitionRef.current?.abort(); } catch { /* already stopped */ }
+      stopMeterRef.current?.();
       recognitionRef.current = null;
     };
   }, []);
 
+  const stopMeter = useCallback(() => {
+    const meter = meterRef.current;
+    meterRef.current = null;
+    if (!meter) return;
+    cancelAnimationFrame(meter.frame);
+    for (const track of meter.stream.getTracks()) track.stop();
+    void meter.context.close().catch(() => undefined);
+    setLevel(0);
+  }, []);
+
+  /** Best-effort loudness meter; a denied or unsupported microphone never blocks dictation. */
+  const startMeter = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Context) { for (const track of stream.getTracks()) track.stop(); return; }
+      const context = new Context();
+      const source = context.createMediaStreamSource(stream);
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        if (!meterRef.current) return;
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (const value of data) sum += value * value;
+        setLevel(Math.min(1, Math.sqrt(sum / data.length) / 90));
+        meterRef.current.frame = requestAnimationFrame(tick);
+      };
+      meterRef.current = { stream, context, frame: 0 };
+      meterRef.current.frame = requestAnimationFrame(tick);
+    } catch {
+      setLevel(0);
+    }
+  }, []);
+
   const stop = useCallback(() => {
     try { recognitionRef.current?.stop(); } catch { /* not running */ }
+    stopMeter();
     setListening(false);
-  }, []);
+  }, [stopMeter]);
 
   const toggle = useCallback(() => {
     if (listening) {
@@ -96,17 +141,20 @@ export function useSpeechRecognition(options: {
       setError(event.error ?? "speech_error");
       setListening(false);
     };
-    recognition.onend = () => setListening(false);
+    recognition.onend = () => { setListening(false); stopMeter(); };
     recognitionRef.current = recognition;
     setError(null);
     try {
       recognition.start();
       setListening(true);
+      void startMeter();
     } catch {
       setError("speech_start_failed");
       setListening(false);
     }
-  }, [lang, listening, stop]);
+  }, [lang, listening, startMeter, stop, stopMeter]);
 
-  return { supported, listening, error, toggle, stop };
+  stopMeterRef.current = stopMeter;
+
+  return { supported, listening, level, error, toggle, stop };
 }
