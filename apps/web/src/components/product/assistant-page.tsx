@@ -476,7 +476,7 @@ export function AssistantProductPage() {
     return error instanceof Error ? error.message : t("پاسخ دستیار دریافت نشد.", "The assistant could not complete the reply.");
   }
 
-  async function submit(event?: FormEvent, override?: string) {
+  async function submit(event?: FormEvent, override?: string, isAutoRetry = false) {
     event?.preventDefault();
     const value = (override ?? message).trim();
     if (!value || chat.isPending || createConversation.isPending || submitInFlightRef.current) return;
@@ -516,6 +516,16 @@ export function AssistantProductPage() {
         setMessage(value);
         if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
           setChatFeedback({ kind: "info", retryable: true, message: t("پاسخ متوقف شد. برای ادامه، دوباره ارسال کن.", "Response stopped. Send again to continue this turn.") });
+        } else if (!isAutoRetry && error instanceof ApiError && error.status >= 500 && (error.code === "UNKNOWN" || error.code === "INTERNAL_ERROR")) {
+          // Transient proxy 500 (API process restarting/unreachable for a
+          // moment; the response never came from the API — no requestId).
+          // The user row is already persisted server-side and the backend
+          // dedupes pending-turn retries, so one delayed retry is safe.
+          setChatFeedback({ kind: "info", message: t("اتصال لحظه‌ای سرور قطع شد؛ در حال تلاش مجدد…", "The server connection hiccuped; retrying…") });
+          submitInFlightRef.current = false;
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          await submit(undefined, value, true);
+          return;
         } else {
           setChatFeedback({ kind: "error", retryable: true, message: chatFailureMessage(error) });
         }
