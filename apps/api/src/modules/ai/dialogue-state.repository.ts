@@ -10,7 +10,19 @@ import {
   type DialogueState,
 } from "./dialogue-state.js";
 
-export const DIALOGUE_LEASE_TTL_MS = 15 * 60 * 1000;
+// The lease normally lives only for one turn. A heartbeat extends it while
+// the owner is alive; if the owner dies (e.g. the API restarts mid-turn),
+// the row stops changing and another request may reclaim it once it has
+// been untouched for DIALOGUE_LEASE_STALE_MS — instead of blocking the
+// conversation for the whole TTL (v18.73).
+export const DIALOGUE_LEASE_TTL_MS = 4 * 60 * 1000;
+export const DIALOGUE_LEASE_HEARTBEAT_MS = 30 * 1000;
+export const DIALOGUE_LEASE_STALE_MS = 2 * 60 * 1000;
+
+/** A lease whose row has not changed for the stale window belongs to a dead owner. */
+export function isDialogueLeaseStale(updatedAt: Date, now = new Date()): boolean {
+  return updatedAt.getTime() < now.getTime() - DIALOGUE_LEASE_STALE_MS;
+}
 
 const EMPTY_STATE = { schemaVersion: 1, status: "idle" } as const;
 
@@ -20,6 +32,38 @@ const EMPTY_STATE = { schemaVersion: 1, status: "idle" } as const;
  * releases the lease automatically when its TTL elapses.
  */
 export async function acquireDialogueLease(conversationId: string, now = new Date()): Promise<string> {
+  // Reclaim check FIRST, before any write: an unexpired lease whose row has
+  // gone untouched past the stale window belongs to a crashed/interrupted
+  // turn (heartbeat, saves and release all stopped). The conditional update
+  // is the compare-and-swap — it only succeeds if nobody touched the row
+  // since we read it, and the winner's write refreshes updatedAt so racing
+  // reclaimers lose cleanly. Checking before the upsert below matters: a
+  // failed acquire attempt must not itself refresh updatedAt and keep an
+  // orphaned lease looking alive.
+  const existing = await prisma.aiDialogueState.findUnique({
+    where: { conversationId },
+    select: { leaseToken: true, leaseExpiresAt: true, updatedAt: true },
+  });
+  if (
+    existing?.leaseToken
+    && existing.leaseExpiresAt
+    && existing.leaseExpiresAt > now
+    && isDialogueLeaseStale(existing.updatedAt, now)
+  ) {
+    const takeoverToken = randomUUID();
+    const taken = await prisma.aiDialogueState.updateMany({
+      where: { conversationId, leaseToken: existing.leaseToken, updatedAt: existing.updatedAt },
+      data: {
+        leaseToken: takeoverToken,
+        leaseExpiresAt: new Date(now.getTime() + DIALOGUE_LEASE_TTL_MS),
+      },
+    });
+    if (taken.count === 1) {
+      logger.warn({ conversationId }, "Reclaimed stale AI dialogue lease from an interrupted turn");
+      return takeoverToken;
+    }
+  }
+
   await prisma.aiDialogueState.upsert({
     where: { conversationId },
     create: {
@@ -134,6 +178,27 @@ export async function persistDialogueAssistantTurn(input: {
     });
     await tx.aiConversation.update({ where: { id: input.conversationId }, data: { updatedAt: now } });
   });
+}
+
+/** Extend an owned lease; also refreshes updatedAt, which the stale check reads. */
+export async function refreshDialogueLease(conversationId: string, leaseToken: string): Promise<void> {
+  try {
+    await prisma.aiDialogueState.updateMany({
+      where: { conversationId, leaseToken },
+      data: { leaseExpiresAt: new Date(Date.now() + DIALOGUE_LEASE_TTL_MS) },
+    });
+  } catch (error) {
+    logger.error({ err: error, conversationId }, "Could not refresh AI dialogue lease heartbeat");
+  }
+}
+
+/** Keep a long-running turn's lease alive until released. Returns the stop function. */
+export function startDialogueLeaseHeartbeat(conversationId: string, leaseToken: string): () => void {
+  const timer = setInterval(() => {
+    void refreshDialogueLease(conversationId, leaseToken);
+  }, DIALOGUE_LEASE_HEARTBEAT_MS);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 export async function releaseDialogueLease(conversationId: string, leaseToken: string): Promise<void> {

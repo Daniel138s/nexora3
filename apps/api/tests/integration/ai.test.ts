@@ -9,7 +9,7 @@ import { addDays, localDate, toLocalIsoDateTime, zonedTimeToUtc } from "../../sr
 import type { AiProvider, ConverseRequest, ConverseResult } from "../../src/modules/ai/provider.js";
 import { setAiProviderForTests } from "../../src/modules/ai/providers/index.js";
 import type { GoalPlan } from "../../src/modules/ai/ai.schema.js";
-import { acquireDialogueLease, releaseDialogueLease } from "../../src/modules/ai/dialogue-state.repository.js";
+import { acquireDialogueLease, releaseDialogueLease, DIALOGUE_LEASE_STALE_MS } from "../../src/modules/ai/dialogue-state.repository.js";
 import { API, app, bearer, futureDate, signUp, useCleanDatabase } from "../helpers.js";
 
 useCleanDatabase();
@@ -2449,6 +2449,29 @@ describe("persistent AI conversations", () => {
     }
 
     const resumed = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ conversationId, message: "A later turn" });
+    expect(resumed.status).toBe(200);
+  });
+
+  it("reclaims a stale dialogue lease from an interrupted turn (v18.73)", async () => {
+    const { token } = await signUp();
+    setAiProviderForTests(new ScriptedProvider([], [{ text: "Saved", toolCalls: [] }]));
+    const created = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ message: "A conversation with an orphaned lease" });
+    expect(created.status).toBe(200);
+    const conversationId = created.body.data.conversationId as string;
+
+    // Simulate a turn whose owner died (e.g. API restarted mid-stream): the
+    // lease is still unexpired, but its row has not been touched (no
+    // heartbeat, no save, no release) past the stale window.
+    const t0 = new Date();
+    const orphan = await acquireDialogueLease(conversationId, t0);
+    const takeover = await acquireDialogueLease(
+      conversationId,
+      new Date(t0.getTime() + DIALOGUE_LEASE_STALE_MS + 60_000),
+    );
+    expect(takeover).not.toBe(orphan);
+    await releaseDialogueLease(conversationId, takeover);
+
+    const resumed = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ conversationId, message: "A turn after reclaim" });
     expect(resumed.status).toBe(200);
   });
 

@@ -1,4 +1,8 @@
-## Current frontend — v18.72.0 / Chat Spacing Fixes
+## Current backend fix — v18.73.0 / Orphaned Dialogue Lease Reclaim
+
+Fixed "This conversation is already processing another message" sticking after an interrupted turn (e.g. restarting the API mid-stream orphaned the conversation lease for its full 15‑minute TTL). The dialogue lease TTL is now 4 minutes with a 30‑second heartbeat (`startDialogueLeaseHeartbeat`) extending it during long turns, and `acquireDialogueLease` reclaims an unexpired-but-untouched lease (no row change for 2 minutes) via a compare-and-swap update — checked before any write so failed attempts cannot keep an orphan looking alive. Regression tests cover the stale check and the takeover against the integration lease test. See `NEXORA_V18_73_LEASE_FIX_FA.md`.
+
+## Previous frontend — v18.72.0 / Chat Spacing Fixes
 
 Spacing pass from the v18.71 screenshot review: the composer caption is now one centred line (hint with dictation tools adjacent) instead of hint pinned left / tools pinned right across the full 768px column; turn rhythm tightened (28px gaps, more air under the header); the conversation list ends cleanly with bottom padding, a soft fade at the viewport edge and a solid footer rows tuck under; the app rail gained scroll-end breathing room so expanded More items never kiss the account divider, with slightly tighter section spacing. See `NEXORA_V18_72_SPACING_FA.md`.
 

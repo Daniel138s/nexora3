@@ -44,6 +44,7 @@ import {
   persistDialogueAssistantTurn,
   releaseDialogueLease,
   saveDialogueState,
+  startDialogueLeaseHeartbeat,
 } from "../dialogue-state.repository.js";
 import { classifySemanticIntent, type SemanticIntentFrame } from "../semantic-intent.js";
 import { extractRequestedAssigneeName, isTaskAssigneeRequest, normalizeCreateTaskAssigneeInput } from "../task-assignee-resolution.js";
@@ -948,6 +949,7 @@ export async function chat(userId: string, request: ChatRequest, now = new Date(
   if ("regenerate" in request) {
     const conversation = await getOwnedConversation(userId, request.conversationId, workspace.id);
     const leaseToken = await acquireDialogueLease(conversation.id);
+    const stopHeartbeat = startDialogueLeaseHeartbeat(conversation.id, leaseToken);
     try {
       const latestRows = await prisma.aiConversationMessage.findMany({
         where: { conversationId: conversation.id },
@@ -985,6 +987,7 @@ export async function chat(userId: string, request: ChatRequest, now = new Date(
         ...(signal ? { signal } : {}),
       });
     } finally {
+      stopHeartbeat();
       await releaseDialogueLease(conversation.id, leaseToken);
     }
   }
@@ -994,6 +997,7 @@ export async function chat(userId: string, request: ChatRequest, now = new Date(
     ? await getOwnedConversation(userId, request.conversationId, workspace.id)
     : await prisma.aiConversation.create({ data: { userId, workspaceId: workspace.id, title } });
   const leaseToken = await acquireDialogueLease(conversation.id);
+  const stopHeartbeat = startDialogueLeaseHeartbeat(conversation.id, leaseToken);
   try {
     return await processConversationTurn({
       userId,
@@ -1006,6 +1010,7 @@ export async function chat(userId: string, request: ChatRequest, now = new Date(
       ...(signal ? { signal } : {}),
     });
   } finally {
+    stopHeartbeat();
     await releaseDialogueLease(conversation.id, leaseToken);
   }
 }
