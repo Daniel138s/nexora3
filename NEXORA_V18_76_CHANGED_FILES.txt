@@ -1,0 +1,10 @@
+apps/api/src/modules/ai/chat-context-router.ts
+apps/api/src/modules/ai/chat-prefetch.ts
+apps/api/src/modules/ai/prompts.ts
+apps/api/tests/unit/chat-context-router.test.ts
+apps/api/tests/unit/chat-prefetch.test.ts
+apps/api/src/config/version.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_76_TODAY_SUMMARY_FA.md
+NEXORA_V18_76_CHANGED_FILES.txt

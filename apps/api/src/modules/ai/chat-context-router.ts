@@ -95,6 +95,7 @@ export function hasConflictingNoonRange(text: string): boolean {
   return (startHour >= 6 && startHour <= 11) || (endHour >= 6 && endHour <= 11);
 }
 const CALENDAR_DATE_CUE = /(?:\b20\d{2}-\d{2}-\d{2}\b|\b(?:today|tomorrow)\b|امروز|فردا|پس\s*فردا|دوشنبه|سه.?شنبه|چهارشنبه|پنجشنبه|جمعه|شنبه|یکشنبه)/iu;
+const TODAY_CUE = /(?:\btoday(?:'s)?\b|امروز)/iu;
 const TASK_DELETE_CUE = /(?:\b(?:delete|remove)\s+(?:(?:the|my|this|that)\s+)?tasks?\b|\b(?:delete|remove)\s+(?:the\s+)?(?:first|second|third|last)\s+one\b|\b(?:delete|remove)\s+(?:it|that one|this one)\b|(?:تسک|وظیفه|کار)[^.!؟?]{0,35}(?:حذف\s*کن|پاک\s*کن|بردار)|(?:حذف\s*کن|پاک\s*کن|بردار)[^.!؟?]{0,35}(?:تسک|وظیفه|کار|اولی|دومی|سومی|همونو|اینو|اونو))/iu;
 const TASK_COMPLETE_CUE = /(?:\b(?:complete|finish)\s+(?:(?:the|my|this|that)\s+)?tasks?\b|\bmark\s+(?:(?:the|my|this|that)\s+)?tasks?\b.{0,80}\b(?:done|complete|completed)\b|\bmark\s+(?:the\s+)?(?:first|second|third|last)\s+one\s+(?:as\s+)?done\b|(?:تسک|وظیفه|کار)[^.!؟?]{0,35}(?:تکمیل\s*کن|کامل\s*کن|انجام\s*شده|تموم\s*شده)|(?:تکمیل\s*کن|کامل\s*کن|انجام\s*شده|تموم\s*شده)[^.!؟?]{0,35}(?:تسک|وظیفه|کار|اولی|دومی|سومی|همونو|اینو|اونو))/iu;
 const TASK_UPDATE_CUE = /(?:\b(?:move|reschedule|change|update|edit|rename|assign|set)\b.{0,55}\b(?:task|tasks|it|this|that|first|second|third|last|one|due date|deadline|owner|assignee)\b|\b(?:move|change|update|edit|reschedule)\s+(?:it|this|that|the\s+(?:first|second|third|last)\s+one)\b|(?:تسک|وظیفه|کار)[^.!؟?]{0,45}(?:منتقل کن|تغییر بده|ویرایش کن|جابه.?جا کن|واگذار کن|مسئول کن)|(?:منتقل کن|تغییر بده|ویرایش کن|جابه.?جا کن|واگذار کن|مسئول کن)[^.!؟?]{0,45}(?:تسک|وظیفه|کار|اولی|دومی|سومی|همونو|اینو|اونو))/iu;
@@ -474,7 +475,10 @@ export function selectChatToolNames(intent: ChatContextIntent, text: string): st
     if (SEARCH_CUE.test(text)) names.add("search_workspace");
     if (members) names.add("list_workspace_members");
     if (routines) names.add("list_routines");
-    if (schedule || (calendar && (MY_WORK_CUE.test(text) || PERSONAL_CLASS_QUERY_CUE.test(text)))) names.add("get_my_work_calendar");
+    // A "today" task summary is about the whole day, not only task due
+    // dates: today's classes/blocks/routine occurrences live on the calendar,
+    // so personal today+task requests also read My Work calendar (v18.76).
+    if (schedule || (calendar && (MY_WORK_CUE.test(text) || PERSONAL_CLASS_QUERY_CUE.test(text))) || (TODAY_CUE.test(text) && tasks && MY_WORK_CUE.test(text))) names.add("get_my_work_calendar");
     else if (calendar) names.add("get_calendar");
     if (focus) names.add("get_focus_insights");
     if (PROGRESS_CUE.test(text) || (PRIORITY_CUE.test(text) && !tasks) || (COUNT_CUE.test(text) && !tasks && !goals && !projects && !members)) names.add("get_progress");

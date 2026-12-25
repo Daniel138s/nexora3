@@ -80,6 +80,18 @@ describe("planPrefetch", () => {
     expect(planPrefetch(["list_my_work_tasks"], now, fa)[0]!.input).not.toHaveProperty("priority");
   });
 
+  it("widens the calendar window to cover earlier today for today summaries (v18.76)", () => {
+    const calls = planPrefetch(["get_my_work_calendar"], now, "Summarize my most important tasks for today based on due dates and priority.");
+    expect(calls[0]!.input).toMatchObject({
+      from: new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString(),
+      to: new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000).toISOString(),
+      limit: 12,
+    });
+    // Non-today calendar reads keep the generic next-7-days window.
+    const generic = planPrefetch(["get_my_work_calendar"], now, "Show my calendar");
+    expect(generic[0]!.input).toMatchObject({ from: now.toISOString(), to: "2026-11-14T10:00:00.000Z" });
+  });
+
   it("still filters only explicit high-priority wording", () => {
     expect(planPrefetch(["list_my_work_tasks"], now, "Show my high-priority tasks")[0]!.input).toEqual({ status: "open", limit: 14, priority: "high" });
   });

@@ -406,7 +406,11 @@ describe("chat context routing", () => {
     // stay a My Work read, with no priority-filtered empty slice.
     const summary = "Summarize my most important tasks for today based on due dates and priority.";
     expect(route([{ role: "user", content: summary }])).toBe("workspace_insight");
-    expect(selectChatToolNames("workspace_insight", summary)).toContain("list_my_work_tasks");
+    const summaryTools = selectChatToolNames("workspace_insight", summary);
+    expect(summaryTools).toContain("list_my_work_tasks");
+    // v18.76: a today summary covers the whole day — today's calendar blocks
+    // (classes, routine occurrences) come along with the task list.
+    expect(summaryTools).toContain("get_my_work_calendar");
 
     expect(route([{ role: "user", content: "How many projects do I have?" }])).toBe("workspace_insight");
     expect(selectChatToolNames("workspace_insight", "How many projects do I have?")).toContain("list_projects");

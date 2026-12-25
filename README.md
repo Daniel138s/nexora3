@@ -1,4 +1,8 @@
-## Current frontend fix — v18.75.0 / Double-Send Guard
+## Current backend fix — v18.76.0 / Whole-Day Today Summaries
+
+"Summarize my most important tasks for today…" now covers the whole day: personal today+task requests also read My Work calendar (today's classes, blocks and routine occurrences), the calendar prefetch window for today requests spans from yesterday (timezone-safe start-of-day stand-in) to +2 days instead of now→+7d, and the lite system prompt instructs the model to group overdue tasks separately and never label them "upcoming". The reported date follows the account timezone (e.g. Asia/Tehran), which remains a profile setting. See `NEXORA_V18_76_TODAY_SUMMARY_FA.md`.
+
+## Previous frontend fix — v18.75.0 / Double-Send Guard
 
 Fixed the composer sending a message twice (e.g. after picking the "Today's priorities" suggestion). The send guard relied on `chat.isPending` React state, which only flips on a later render, so two invocations in the same tick could both pass and create duplicate conversations/messages; additionally the welcome exit animation briefly mounted both composers. `submit` and `regenerateLastResponse` now share a synchronous `submitInFlightRef` lock, and the welcome screen unmounts instantly (no exit animation) so only one composer exists at a time. See `NEXORA_V18_75_DOUBLE_SEND_FIX_FA.md`.
 

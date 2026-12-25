@@ -94,12 +94,16 @@ export function planPrefetch(names: readonly string[], now: Date, queryText = ""
       case "get_my_work_calendar":
       case "get_calendar": {
         const past = PAST_CALENDAR_CUE.test(queryText);
-        const pastDays = PAST_DAY_CUE.test(queryText) ? 1 : past ? 7 : 0;
+        // "Today" summaries need earlier-today blocks too (from yesterday as
+        // a timezone-safe stand-in for start-of-day) and a tighter horizon
+        // than the generic next-7-days window (v18.76).
+        const todayOnly = !past && /\btoday(?:'s)?\b|امروز/iu.test(queryText);
+        const pastDays = PAST_DAY_CUE.test(queryText) ? 1 : past ? 7 : todayOnly ? 1 : 0;
         calls.push({
           tool: name,
           input: {
             from: new Date(now.getTime() - pastDays * DAY_MS).toISOString(),
-            to: past ? now.toISOString() : new Date(now.getTime() + 7 * DAY_MS).toISOString(),
+            to: past ? now.toISOString() : new Date(now.getTime() + (todayOnly ? 2 * DAY_MS : 7 * DAY_MS)).toISOString(),
             limit: 12,
           },
         });
