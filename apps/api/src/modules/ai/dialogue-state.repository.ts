@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { AppError } from "../../common/errors/app-error.js";
 import { logger } from "../../infrastructure/logger.js";
-import { prisma, type Prisma } from "../../infrastructure/prisma.js";
+import { prisma, Prisma } from "../../infrastructure/prisma.js";
 import {
   DIALOGUE_STATE_RETENTION_MS,
   DIALOGUE_STATE_SCHEMA_VERSION,
@@ -64,18 +64,29 @@ export async function acquireDialogueLease(conversationId: string, now = new Dat
     }
   }
 
-  await prisma.aiDialogueState.upsert({
-    where: { conversationId },
-    create: {
-      conversationId,
-      schemaVersion: 1,
-      revision: 0,
-      state: EMPTY_STATE as unknown as Prisma.InputJsonValue,
-      expiresAt: new Date(now.getTime() + DIALOGUE_STATE_TTL_MS),
-    },
-    update: {},
-    select: { conversationId: true },
-  });
+  // Create-if-missing ONLY (no upsert): a failed acquire attempt must not
+  // write to the existing row at all. An upsert's empty update can still
+  // refresh @updatedAt, which would keep resetting the stale clock on every
+  // retry and make an orphaned lease look alive forever (v18.74). updatedAt
+  // now changes only on a real claim, save, heartbeat or release — exactly
+  // the owner's activity signals.
+  if (!existing) {
+    try {
+      await prisma.aiDialogueState.create({
+        data: {
+          conversationId,
+          schemaVersion: 1,
+          revision: 0,
+          state: EMPTY_STATE as unknown as Prisma.InputJsonValue,
+          expiresAt: new Date(now.getTime() + DIALOGUE_STATE_TTL_MS),
+        },
+      });
+    } catch (error) {
+      // A concurrent first-turn created the row between our read and create;
+      // fall through to the claim below, which decides ownership atomically.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    }
+  }
 
   const leaseToken = randomUUID();
   const claimed = await prisma.aiDialogueState.updateMany({

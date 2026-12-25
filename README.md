@@ -1,4 +1,8 @@
-## Current backend fix — v18.73.0 / Orphaned Dialogue Lease Reclaim
+## Current backend fix — v18.74.0 / Lease Reclaim Not Reset by Retries
+
+Hardening of the v18.73 lease reclaim: `acquireDialogueLease` no longer upserts the dialogue-state row on an existing conversation (create-if-missing only, ignoring the create race via P2002). Previously a failed acquire attempt could still refresh `@updatedAt`, resetting the 2‑minute stale clock on every retry so an orphaned lease never became reclaimable while the user kept retrying. Now `updatedAt` changes only on real owner activity (claim, save, heartbeat, release), so an orphaned lease becomes reclaimable 2 minutes after the interrupted turn's last activity regardless of retry attempts. See `NEXORA_V18_74_LEASE_RETRY_FIX_FA.md`.
+
+## Previous backend fix — v18.73.0 / Orphaned Dialogue Lease Reclaim
 
 Fixed "This conversation is already processing another message" sticking after an interrupted turn (e.g. restarting the API mid-stream orphaned the conversation lease for its full 15‑minute TTL). The dialogue lease TTL is now 4 minutes with a 30‑second heartbeat (`startDialogueLeaseHeartbeat`) extending it during long turns, and `acquireDialogueLease` reclaims an unexpired-but-untouched lease (no row change for 2 minutes) via a compare-and-swap update — checked before any write so failed attempts cannot keep an orphan looking alive. Regression tests cover the stale check and the takeover against the integration lease test. See `NEXORA_V18_73_LEASE_FIX_FA.md`.
 
