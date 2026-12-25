@@ -1187,6 +1187,15 @@ async function completeChat(
   const allowedToolDefinitions = toolDefinitions(names);
   const progressiveLoading = shouldUseProgressiveLoading(allowedToolDefinitions.length);
   const loadedToolNames = new Set<string>();
+  if (progressiveLoading) {
+    // Schemas for tools whose results are already prefetched into context are
+    // loaded up front: the model commonly chains from those ids, and this
+    // keeps the common read/grounding flow at a single round-trip instead of
+    // spending one on load_tools first. All other tools still load on demand.
+    for (const item of prefetched) {
+      if (item.ok && allowedToolNames.has(String(item.tool))) loadedToolNames.add(String(item.tool));
+    }
+  }
   const today = toLocalIsoDate(now, user.timezone);
   const hasModelTools = names.length > 0;
   const formattedPrefetch = usePrefetch ? formatPrefetch(prefetched, prefetchBudget.prefetchMaxChars) : null;
@@ -1483,7 +1492,7 @@ async function completeChat(
   // Only a plain answer (no tools offered) is streamed token by token; tool rounds may end in
   // a tool call, so their text is delivered once at the end.
   let streamedChars = 0;
-  const streamDelta = onTextDelta && tools.length === 0
+  const streamDelta = onTextDelta && (tools.length === 0 || progressiveLoading)
     ? (delta: string) => { streamedChars += delta.length; onTextDelta(delta); }
     : undefined;
   const writableTools = tools.filter((definition) => getTool(definition.name)?.mode === "write");
@@ -1573,7 +1582,7 @@ async function completeChat(
       tools: roundTools,
       ...(requiredToolName ? { toolChoice: { name: requiredToolName } } : {}),
       maxOutputTokens: chatOutputBudgetForProfile(modelRouting.profile, intent, env.AI_CHAT_MAX_OUTPUT_TOKENS, routingContextText),
-      ...(streamDelta ? { onTextDelta: streamDelta } : {}),
+      ...(streamDelta && round === 0 ? { onTextDelta: streamDelta } : {}),
       ...(signal ? { signal } : {}),
     }, { conversationTurnId, routingProfile: modelRouting.profile });
 

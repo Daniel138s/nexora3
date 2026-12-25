@@ -1,6 +1,6 @@
 import type { PageMeta, Session } from "./types";
 
-const BASE = "/api/v1";
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
 
 export class ApiError extends Error {
   constructor(

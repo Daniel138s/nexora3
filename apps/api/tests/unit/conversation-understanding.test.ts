@@ -221,6 +221,14 @@ describe("model-assisted conversational understanding", () => {
     expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(false);
   });
 
+  it("skips understanding when the deterministic hint confidently resolves a standalone request", () => {
+    const messages = [{ role: "user" as const, content: "برای فردا یک تسک بساز" }];
+    const frame = buildDialogueFrame(messages);
+    const semanticHint = classifySemanticIntent(messages[0]!.content);
+    expect(semanticHint.confidence).toBeGreaterThanOrEqual(0.8);
+    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(false);
+  });
+
   it("escalates a verb-less, time-bearing phrase instead of silently treating it as casual chat", () => {
     const messages = [{ role: "user" as const, content: "فردا فیزیک ۴ ساعت ۶ تا ۸" }];
     const frame = buildDialogueFrame(messages);

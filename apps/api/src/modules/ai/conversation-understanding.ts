@@ -198,6 +198,18 @@ export function shouldUseConversationUnderstanding(input: {
     && !input.frame.referencesPreviousContext
     && !input.frame.assistantAskedQuestion;
   if (purelyConversational) return false;
+  // Confidently resolved standalone requests (deterministic hint at high
+  // confidence with a concrete route) gain little from interpretation:
+  // slots/gating fall back to the deterministic extractors, and the chat
+  // model still chooses tools itself. Continuation/correction chains are
+  // excluded above via state/reference guards.
+  const confidentlyResolved = hint.confidence >= 0.8
+    && hint.route !== "general_assistance"
+    && input.frame.turnKind === "standalone_request"
+    && !input.state
+    && !input.frame.referencesPreviousContext
+    && !input.frame.assistantAskedQuestion;
+  if (confidentlyResolved) return false;
   return true;
 }
 export function conversationUnderstandingRoute(
