@@ -1,4 +1,8 @@
-## Current backend fix — v18.74.0 / Lease Reclaim Not Reset by Retries
+## Current frontend fix — v18.75.0 / Double-Send Guard
+
+Fixed the composer sending a message twice (e.g. after picking the "Today's priorities" suggestion). The send guard relied on `chat.isPending` React state, which only flips on a later render, so two invocations in the same tick could both pass and create duplicate conversations/messages; additionally the welcome exit animation briefly mounted both composers. `submit` and `regenerateLastResponse` now share a synchronous `submitInFlightRef` lock, and the welcome screen unmounts instantly (no exit animation) so only one composer exists at a time. See `NEXORA_V18_75_DOUBLE_SEND_FIX_FA.md`.
+
+## Previous backend fix — v18.74.0 / Lease Reclaim Not Reset by Retries
 
 Hardening of the v18.73 lease reclaim: `acquireDialogueLease` no longer upserts the dialogue-state row on an existing conversation (create-if-missing only, ignoring the create race via P2002). Previously a failed acquire attempt could still refresh `@updatedAt`, resetting the 2‑minute stale clock on every retry so an orphaned lease never became reclaimable while the user kept retrying. Now `updatedAt` changes only on real owner activity (claim, save, heartbeat, release), so an orphaned lease becomes reclaimable 2 minutes after the interrupted turn's last activity regardless of retry attempts. See `NEXORA_V18_74_LEASE_RETRY_FIX_FA.md`.
 

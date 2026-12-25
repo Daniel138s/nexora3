@@ -260,6 +260,12 @@ export function AssistantProductPage() {
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const historyWrapRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  // Synchronous double-submit guard (v18.75): chat.isPending only flips on a
+  // later render, so two invocations in the same tick (Enter + click, the
+  // welcome/bottom composer swap, a double click) could both pass the state
+  // checks and send twice — creating duplicate conversations/messages. A ref
+  // locks immediately and independently of render timing.
+  const submitInFlightRef = useRef(false);
   const previousWorkspaceIdRef = useRef<string | null>(null);
   const messages = useConversationMessages(conversationId);
 
@@ -432,7 +438,8 @@ export function AssistantProductPage() {
   async function submit(event?: FormEvent, override?: string) {
     event?.preventDefault();
     const value = (override ?? message).trim();
-    if (!value || chat.isPending || createConversation.isPending) return;
+    if (!value || chat.isPending || createConversation.isPending || submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -473,6 +480,7 @@ export function AssistantProductPage() {
         }
       }
     } finally {
+      submitInFlightRef.current = false;
       if (abortControllerRef.current === controller) abortControllerRef.current = null;
     }
   }
@@ -482,7 +490,8 @@ export function AssistantProductPage() {
   }
 
   async function regenerateLastResponse() {
-    if (!conversationId || !canRegenerateLastReply || !latestStoredMessage || !previousStoredMessage || busy) return;
+    if (!conversationId || !canRegenerateLastReply || !latestStoredMessage || !previousStoredMessage || busy || submitInFlightRef.current) return;
+    submitInFlightRef.current = true;
     const controller = new AbortController();
     abortControllerRef.current = controller;
     setRegeneratingMessageId(latestStoredMessage.id);
@@ -515,6 +524,7 @@ export function AssistantProductPage() {
         }
       }
     } finally {
+      submitInFlightRef.current = false;
       if (abortControllerRef.current === controller) abortControllerRef.current = null;
     }
   }
@@ -788,7 +798,7 @@ export function AssistantProductPage() {
 
                 <AnimatePresence mode="wait">
                   {!conversationId && !pendingQuestion && (
-                    <motion.div key="nx-welcome" className="nx-welcome" initial="hidden" animate="show" exit={{ opacity: 0, y: -8, transition: { duration: 0.16 } }} variants={nxStagger}>
+                    <motion.div key="nx-welcome" className="nx-welcome" initial="hidden" animate="show" variants={nxStagger}>
                       <motion.h2 className="nx-welcome-title" variants={nxFadeUp}>{t("از کجا شروع کنیم؟", "What would you like to work on?")}</motion.h2>
                       {composerArea}
                       <motion.div className="nx-suggest-row" variants={nxStagger}>
