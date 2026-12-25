@@ -50,7 +50,7 @@ export const conversationUnderstandingSchema = z.object({
 export type ConversationUnderstanding = z.infer<typeof conversationUnderstandingSchema>;
 
 /** Hard latency cap for the interpretation call: on timeout the turn fails open to deterministic routing. */
-export const UNDERSTANDING_TIMEOUT_MS = 6_000;
+export const UNDERSTANDING_TIMEOUT_MS = 4_000;
 
 export type ConversationUnderstandingInput = {
   userId: string;
@@ -198,16 +198,14 @@ export function shouldUseConversationUnderstanding(input: {
     && !input.frame.referencesPreviousContext
     && !input.frame.assistantAskedQuestion;
   if (purelyConversational) return false;
-  // Confidently resolved standalone requests (deterministic hint at high
-  // confidence with a concrete route) gain little from interpretation:
-  // slots/gating fall back to the deterministic extractors, and the chat
-  // model still chooses tools itself. Continuation/correction chains are
-  // excluded above via state/reference guards.
+  // Confidently resolved requests (deterministic hint at high confidence
+  // with a concrete route) gain little from interpretation: slots/gating
+  // fall back to the deterministic extractors — the same proven path used
+  // when understanding times out — and the chat model still chooses tools
+  // itself. Clarification chains (the assistant just asked a question)
+  // still escalate, as do all low-confidence hints.
   const confidentlyResolved = hint.confidence >= 0.8
     && hint.route !== "general_assistance"
-    && input.frame.turnKind === "standalone_request"
-    && !input.state
-    && !input.frame.referencesPreviousContext
     && !input.frame.assistantAskedQuestion;
   if (confidentlyResolved) return false;
   return true;

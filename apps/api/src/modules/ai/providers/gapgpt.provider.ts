@@ -131,7 +131,7 @@ export class GapGptProvider implements AiProvider {
       ...(tools.length ? { tools, parallel_tool_calls: false, ...(request.toolChoice ? { tool_choice: { type: "function", function: { name: request.toolChoice.name } } } : {}) } : {}),
       ...this.reasoningParams(),
     };
-    if (request.onTextDelta && tools.length === 0) {
+    if (request.onTextDelta) {
       return this.streamText(body, request.onTextDelta, request.signal);
     }
     const response = await this.send(body, request.signal);
@@ -143,18 +143,7 @@ export class GapGptProvider implements AiProvider {
       });
     }
 
-    const toolCalls: ToolCall[] = (message.tool_calls ?? []).map((call, index) => {
-      if (!call.function?.name) {
-        throw new AppError("GapGPT returned a malformed tool call", 502, {
-          code: "AI_BAD_RESPONSE",
-        });
-      }
-      return {
-        id: call.id || `gapgpt-call-${index}`,
-        name: call.function.name,
-        input: parseToolArguments(call.function.arguments),
-      };
-    });
+    const toolCalls = readToolCalls(message);
 
     return {
       text: readMessageText(message.content),
@@ -172,7 +161,7 @@ export class GapGptProvider implements AiProvider {
     return effort && effort !== "off" ? { reasoning_effort: effort } : {};
   }
 
-  /** Stream plain assistant text over SSE; tool-enabled turns keep the non-streaming path. */
+  /** Stream assistant text over SSE and accumulate tool-call deltas, so tool-enabled turns render token by token instead of after the full round-trip. */
   private async streamText(
     body: Record<string, unknown>,
     onTextDelta: (delta: string) => void,
@@ -207,12 +196,14 @@ export class GapGptProvider implements AiProvider {
           : String(errorBody.message ?? (typeof errorBody.error === "string" ? errorBody.error : ""));
         if (response.status === 400 && /stream(?:ing)?[^.]{0,40}(?:not supported|unsupported)|(?:does not support|unsupported)[^.]{0,40}stream/i.test(providerMessage)) {
           const payload = await this.send(body, externalSignal);
-          const text = readMessageText(firstChoice(payload).message?.content);
-          if (!text) throw new AppError("GapGPT returned an empty completion", 502, { code: "AI_BAD_RESPONSE" });
-          onTextDelta(text);
+          const message = firstChoice(payload).message;
+          const text = readMessageText(message?.content);
+          const toolCalls = readToolCalls(message);
+          if (!text && toolCalls.length === 0) throw new AppError("GapGPT returned an empty completion", 502, { code: "AI_BAD_RESPONSE" });
+          if (text) onTextDelta(text);
           return {
             text,
-            toolCalls: [],
+            toolCalls,
             ...(payload.usage ? { usage: {
               inputTokens: payload.usage.prompt_tokens,
               outputTokens: payload.usage.completion_tokens,
@@ -233,12 +224,14 @@ export class GapGptProvider implements AiProvider {
       // behavior compatible while using true token streaming whenever SSE is supported.
       if (!response.headers.get("content-type")?.includes("text/event-stream") || !response.body) {
         const payload = await response.json() as ChatCompletionResponse;
-        const text = readMessageText(firstChoice(payload).message?.content);
-        if (!text) throw new AppError("GapGPT returned an empty completion", 502, { code: "AI_BAD_RESPONSE" });
-        onTextDelta(text);
+        const message = firstChoice(payload).message;
+        const text = readMessageText(message?.content);
+        const toolCalls = readToolCalls(message);
+        if (!text && toolCalls.length === 0) throw new AppError("GapGPT returned an empty completion", 502, { code: "AI_BAD_RESPONSE" });
+        if (text) onTextDelta(text);
         return {
           text,
-          toolCalls: [],
+          toolCalls,
           ...(payload.usage ? { usage: {
             inputTokens: payload.usage.prompt_tokens,
             outputTokens: payload.usage.completion_tokens,
@@ -254,13 +247,22 @@ export class GapGptProvider implements AiProvider {
       let usage: ChatCompletionResponse["usage"];
       let finished = false;
 
+      const streamedToolCalls = new Map<number, { id?: string; name: string; arguments: string }>();
+
       const consumeBlock = (block: string) => {
         const data = block.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n");
         if (!data) return;
         if (data === "[DONE]") { finished = true; return; }
         let chunk: {
           choices?: Array<{
-            delta?: { content?: string | Array<{ type?: string; text?: string }> | null };
+            delta?: {
+              content?: string | Array<{ type?: string; text?: string }> | null;
+              tool_calls?: Array<{
+                index?: number;
+                id?: string;
+                function?: { name?: string; arguments?: string };
+              }>;
+            };
           }>;
           usage?: ChatCompletionResponse["usage"];
         };
@@ -271,6 +273,14 @@ export class GapGptProvider implements AiProvider {
         if (delta) {
           text += delta;
           onTextDelta(delta);
+        }
+        for (const part of chunk.choices?.[0]?.delta?.tool_calls ?? []) {
+          const index = typeof part.index === "number" ? part.index : streamedToolCalls.size;
+          const existing = streamedToolCalls.get(index) ?? { name: "", arguments: "" };
+          if (part.id) existing.id = part.id;
+          if (part.function?.name) existing.name += part.function.name;
+          if (typeof part.function?.arguments === "string") existing.arguments += part.function.arguments;
+          streamedToolCalls.set(index, existing);
         }
       };
 
@@ -293,10 +303,22 @@ export class GapGptProvider implements AiProvider {
       }
 
       if (finished) await reader.cancel().catch(() => undefined);
-      if (!text.trim()) throw new AppError("GapGPT returned an empty completion", 502, { code: "AI_BAD_RESPONSE" });
+      const toolCalls: ToolCall[] = [...streamedToolCalls.entries()]
+        .sort(([left], [right]) => left - right)
+        .map(([index, call]) => {
+          if (!call.name) {
+            throw new AppError("GapGPT returned a malformed tool call", 502, { code: "AI_BAD_RESPONSE" });
+          }
+          return {
+            id: call.id || `gapgpt-stream-call-${index}`,
+            name: call.name,
+            input: parseToolArguments(call.arguments || "{}"),
+          };
+        });
+      if (!text.trim() && toolCalls.length === 0) throw new AppError("GapGPT returned an empty completion", 502, { code: "AI_BAD_RESPONSE" });
       return {
         text,
-        toolCalls: [],
+        toolCalls,
         ...(usage ? { usage: {
           inputTokens: usage.prompt_tokens,
           outputTokens: usage.completion_tokens,
@@ -418,6 +440,19 @@ function parseToolArguments(value: unknown): unknown {
   } catch {
     throw new AppError("GapGPT returned invalid JSON for a tool call", 502, { code: "AI_BAD_RESPONSE" });
   }
+}
+
+function readToolCalls(message: ChatMessage | undefined): ToolCall[] {
+  return (message?.tool_calls ?? []).map((call, index) => {
+    if (!call.function?.name) {
+      throw new AppError("GapGPT returned a malformed tool call", 502, { code: "AI_BAD_RESPONSE" });
+    }
+    return {
+      id: call.id || `gapgpt-call-${index}`,
+      name: call.function.name,
+      input: parseToolArguments(call.function.arguments),
+    };
+  });
 }
 
 function readMessageText(content: ChatMessage["content"]): string {

@@ -1108,9 +1108,16 @@ async function completeChat(
   // work, calendar horizon, active goals/projects — so proposals and
   // writes start from the user's overall situation. Prefetched tools stay
   // fully available to the model for exact follow-up queries.
-  const prefetchCalls = env.AI_CHAT_PREFETCH && dialogueFrame.turnKind !== "greeting"
+  const plannedPrefetchCalls = env.AI_CHAT_PREFETCH && dialogueFrame.turnKind !== "greeting"
     ? planPrefetch(selectedNames, now, routingContextText)
     : [];
+  const seenPrefetchKeys = new Set<string>();
+  const prefetchCalls = plannedPrefetchCalls.filter((call) => {
+    const key = `${call.tool}:${JSON.stringify(call.input)}`;
+    if (seenPrefetchKeys.has(key)) return false;
+    seenPrefetchKeys.add(key);
+    return true;
+  });
   const usePrefetch = prefetchCalls.length > 0;
   const prefetchBudget = buildChatContextBudget({
     intent,
@@ -1489,10 +1496,11 @@ async function completeChat(
       prefetchedChars,
     }, "AI chat workflow completed");
 
-  // Only a plain answer (no tools offered) is streamed token by token; tool rounds may end in
-  // a tool call, so their text is delivered once at the end.
+  // Text is streamed token by token on every round (the provider accumulates
+  // tool-call deltas separately), so answers appear as they are generated
+  // instead of after the full multi-second round-trip.
   let streamedChars = 0;
-  const streamDelta = onTextDelta && (tools.length === 0 || progressiveLoading)
+  const streamDelta = onTextDelta
     ? (delta: string) => { streamedChars += delta.length; onTextDelta(delta); }
     : undefined;
   const writableTools = tools.filter((definition) => getTool(definition.name)?.mode === "write");
@@ -1582,7 +1590,7 @@ async function completeChat(
       tools: roundTools,
       ...(requiredToolName ? { toolChoice: { name: requiredToolName } } : {}),
       maxOutputTokens: chatOutputBudgetForProfile(modelRouting.profile, intent, env.AI_CHAT_MAX_OUTPUT_TOKENS, routingContextText),
-      ...(streamDelta && round === 0 ? { onTextDelta: streamDelta } : {}),
+      ...(streamDelta ? { onTextDelta: streamDelta } : {}),
       ...(signal ? { signal } : {}),
     }, { conversationTurnId, routingProfile: modelRouting.profile });
 
