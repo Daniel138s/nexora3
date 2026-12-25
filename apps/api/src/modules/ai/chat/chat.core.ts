@@ -1136,41 +1136,46 @@ async function completeChat(
     || isGoalExecutionRequest(latestTurnText) || referencesActiveGoal(latestTurnText)
     || extractDailyCapacityMinutes(latestTurnText) !== null || extractGoalDuration(latestTurnText) !== null;
   if (workspaceId && goalRelatedTurn) {
-    const draftRows = await prisma.aiDraft.findMany({
-      where: { userId, kind: "goal_plan", status: { in: ["draft", "applied"] } },
-      orderBy: { createdAt: "desc" },
-      take: 30,
-      select: { id: true, status: true, goalId: true, input: true, plan: true, createdAt: true },
-    });
-    const persistedGoals = draftRows
-      .filter((row) => isRecord(row.input) && row.input.workspaceId === workspaceId)
-      .map((row) => goalContextFromPlanDraft(row))
-      .filter((goal): goal is PersistedGoalContext => Boolean(goal));
-    for (const stored of persistedGoals) {
-      const local = scopedGoals.find((goal) => normalizeDialogueText(goal.subject) === normalizeDialogueText(stored.subject));
-      if (!local) {
-        scopedGoals = [...scopedGoals, stored].slice(-5);
-        continue;
-      }
-      const constraintsChanged = Boolean((local.targetDurationDays && stored.targetDurationDays && local.targetDurationDays !== stored.targetDurationDays)
-        || (local.availableDailyMinutes && stored.availableDailyMinutes && local.availableDailyMinutes !== stored.availableDailyMinutes));
-      scopedGoals = scopedGoals.map((goal) => goal.id !== local.id ? goal : {
-        ...stored,
-        ...local,
-        id: stored.id,
-        targetDurationDays: local.targetDurationDays ?? stored.targetDurationDays,
-        planWeeks: local.planWeeks ?? stored.planWeeks,
-        targetDate: local.targetDate ?? stored.targetDate,
-        availableDailyMinutes: local.availableDailyMinutes ?? stored.availableDailyMinutes,
-        currentSkillLevel: local.currentSkillLevel ?? stored.currentSkillLevel,
-        constraints: local.constraints.length ? local.constraints : stored.constraints,
-        plan: stored.plan,
-        planDraftId: stored.planDraftId,
-        appliedGoalId: stored.appliedGoalId,
-        scheduleProposalId: stored.scheduleProposalId,
-        planStatus: constraintsChanged ? "stale" : stored.planStatus,
-        ...(constraintsChanged ? { updatedAt: now.toISOString() } : {}),
+    try {      const draftRows = await prisma.aiDraft.findMany({
+        where: { userId, kind: "goal_plan", status: { in: ["draft", "applied"] } },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+        select: { id: true, status: true, goalId: true, input: true, plan: true, createdAt: true },
       });
+      const persistedGoals = draftRows
+        .filter((row) => isRecord(row.input) && row.input.workspaceId === workspaceId)
+        .map((row) => goalContextFromPlanDraft(row))
+        .filter((goal): goal is PersistedGoalContext => Boolean(goal));
+      for (const stored of persistedGoals) {
+        const local = scopedGoals.find((goal) => normalizeDialogueText(goal.subject) === normalizeDialogueText(stored.subject));
+        if (!local) {
+          scopedGoals = [...scopedGoals, stored].slice(-5);
+          continue;
+        }
+        const constraintsChanged = Boolean((local.targetDurationDays && stored.targetDurationDays && local.targetDurationDays !== stored.targetDurationDays)
+          || (local.availableDailyMinutes && stored.availableDailyMinutes && local.availableDailyMinutes !== stored.availableDailyMinutes));
+        scopedGoals = scopedGoals.map((goal) => goal.id !== local.id ? goal : {
+          ...stored,
+          ...local,
+          id: stored.id,
+          targetDurationDays: local.targetDurationDays ?? stored.targetDurationDays,
+          planWeeks: local.planWeeks ?? stored.planWeeks,
+          targetDate: local.targetDate ?? stored.targetDate,
+          availableDailyMinutes: local.availableDailyMinutes ?? stored.availableDailyMinutes,
+          currentSkillLevel: local.currentSkillLevel ?? stored.currentSkillLevel,
+          constraints: local.constraints.length ? local.constraints : stored.constraints,
+          plan: stored.plan,
+          planDraftId: stored.planDraftId,
+          appliedGoalId: stored.appliedGoalId,
+          scheduleProposalId: stored.scheduleProposalId,
+          planStatus: constraintsChanged ? "stale" : stored.planStatus,
+          ...(constraintsChanged ? { updatedAt: now.toISOString() } : {}),
+        });
+      }
+    } catch (error) {
+      // Goal-draft context is auxiliary: a failed read must never fail
+      // the whole turn (v18.80). Persisted dialogue state still applies.
+      logger.warn({ err: error }, "Could not load goal draft context; continuing without it");
     }
   }
   const goalResolution = resolveActiveGoalReference(scopedGoals, latestTurnText);
@@ -2632,22 +2637,31 @@ async function completeChat(
 
   // General knowledge and ordinary conversation should not pay for workspace
   // queries, memory scans, behavioral aggregates, or tool schemas.
+  // Every context source below is auxiliary. One failing source (DB hiccup,
+  // slow query, missing row shape) must degrade to "no context" for this
+  // turn instead of rejecting the whole chat before the first token
+  // (v18.80 audit: otherwise any single source can 500 every message).
+  const degrade = <T>(source: string, promise: Promise<T>, fallback: T): Promise<T> =>
+    promise.catch((error) => {
+      logger.warn({ err: error, source }, "Chat context source unavailable; continuing without it");
+      return fallback;
+    });
   const [workspace, memories, situation, prefetched, thread, crossConversationMemories, project] = await Promise.all([
-    needsWorkspace
+    degrade("workspace_summary", needsWorkspace
       ? buildWorkspaceSummary(userId, user.timezone, { ...preferences, locale: chatLocale }, now, workspaceId)
-      : Promise.resolve(null),
-    needsMemories
+      : Promise.resolve(null), null),
+    degrade("memories", needsMemories
       ? retrieveRelevantMemories(userId, recall || personal ? latestTurnText : routingContextText, prefetchBudget.memoryMaxItems)
-      : Promise.resolve([]),
-    needsSituation
+      : Promise.resolve([]), []),
+    degrade("situation", needsSituation
       ? buildPersonalSituation(userId, user.timezone, preferences.maxDailyWorkMinutes, now)
-      : Promise.resolve(null),
-    usePrefetch ? runPrefetch(userId, prefetchCalls, prefetchBudget.prefetchResultMaxChars, workspaceId) : Promise.resolve([] as PrefetchResult[]),
-    threadQuery && workspaceId && turnAnalysis ? recallThread(userId, workspaceId, turnAnalysis.conversationId, latestTurnText, recall === "first") : null,
-    crossConversationQuery && workspaceId && turnAnalysis
+      : Promise.resolve(null), null),
+    degrade("prefetch", usePrefetch ? runPrefetch(userId, prefetchCalls, prefetchBudget.prefetchResultMaxChars, workspaceId) : Promise.resolve([] as PrefetchResult[]), [] as PrefetchResult[]),
+    degrade("thread_recall", threadQuery && workspaceId && turnAnalysis ? recallThread(userId, workspaceId, turnAnalysis.conversationId, latestTurnText, recall === "first") : Promise.resolve(null), null),
+    degrade("cross_conversation_memories", crossConversationQuery && workspaceId && turnAnalysis
       ? recallAcrossConversations(userId, workspaceId, turnAnalysis.conversationId, latestTurnText)
-      : Promise.resolve([]),
-    reference && workspaceId ? projectSnapshot(userId, workspaceId, reference) : null,
+      : Promise.resolve([]), []),
+    degrade("project_snapshot", reference && workspaceId ? projectSnapshot(userId, workspaceId, reference) : Promise.resolve(null), null),
   ]);
   const decisionBriefing = workspace && needsDecision ? buildDecisionBriefing(workspace, now) : null;
   const memoryContext = groupMemoryContext(buildMemoryContext({

@@ -454,10 +454,25 @@ export function AssistantProductPage() {
     }
   }
 
-  // Transport failures (API down/restarting, proxy unreachable) must say so
-  // actionably instead of showing a bare English "Failed to fetch" (v18.78).
-  function isServerUnreachable(error: unknown): boolean {
-    return error instanceof ApiError && (error.code === "NETWORK_ERROR" || error.status === 0);
+  // Every chat failure is mapped to a localized, actionable message by
+  // layer (v18.78/v18.80): transport down, AI provider unavailable, or an
+  // unexpected server response. Raw English fallbacks such as
+  // "Something went wrong (HTTP 500)" must never reach the user.
+  function chatFailureMessage(error: unknown): string {
+    if (error instanceof ApiError) {
+      if (error.code === "NETWORK_ERROR" || error.status === 0) {
+        return t("اتصال به سرور برقرار نشد؛ مطمئن شو سرور API روشن است و بعد دوباره تلاش کن.", "Could not reach the server. Make sure the API server is running, then try again.");
+      }
+      const providerCodes = ["AI_PROVIDER_ERROR", "AI_PROVIDER_UNAVAILABLE", "AI_PROVIDER_CIRCUIT_OPEN", "AI_UNAVAILABLE", "AI_UNEXPECTED_ERROR", "AI_TIMEOUT", "AI_BAD_RESPONSE", "AI_RATE_LIMITED", "GAPGPT_BILLING_REQUIRED", "GAPGPT_ACCESS_DENIED", "GAPGPT_MODEL_NOT_FOUND"];
+      if (providerCodes.includes(error.code) || error.status === 502 || error.status === 503 || error.status === 504) {
+        return t("پاسخ کامل نشد؛ اتصال به سرویس هوش مصنوعی برقرار نشد. چند لحظه دیگر دوباره تلاش کن.", "The reply couldn't be completed because the AI service didn't respond. Please try again in a moment.");
+      }
+      if (error.status >= 500 || error.code === "INTERNAL_ERROR" || error.code === "UNKNOWN") {
+        return t(`سرور پاسخ نامعتبر برگرداند (HTTP ${error.status})؛ مطمئن شو سرور API روشن و به‌روز است و بعد دوباره تلاش کن.`, `The server returned an unexpected response (HTTP ${error.status}). Make sure the API server is running and up to date, then try again.`);
+      }
+      return error.message;
+    }
+    return error instanceof Error ? error.message : t("پاسخ دستیار دریافت نشد.", "The assistant could not complete the reply.");
   }
 
   async function submit(event?: FormEvent, override?: string) {
@@ -500,10 +515,8 @@ export function AssistantProductPage() {
         setMessage(value);
         if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
           setChatFeedback({ kind: "info", retryable: true, message: t("پاسخ متوقف شد. برای ادامه، دوباره ارسال کن.", "Response stopped. Send again to continue this turn.") });
-        } else if (isServerUnreachable(error)) {
-          setChatFeedback({ kind: "error", retryable: true, message: t("اتصال به سرور برقرار نشد؛ مطمئن شو سرور API روشن است و بعد دوباره تلاش کن.", "Could not reach the server. Make sure the API server is running, then try again.") });
         } else {
-          setChatFeedback({ kind: "error", retryable: true, message: error instanceof Error ? error.message : t("پاسخ دستیار دریافت نشد.", "The assistant could not complete the reply.") });
+          setChatFeedback({ kind: "error", retryable: true, message: chatFailureMessage(error) });
         }
       }
     } finally {
@@ -547,7 +560,7 @@ export function AssistantProductPage() {
         if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
           setChatFeedback({ kind: "info", retryable: true, message: t("تولید دوباره متوقف شد. برای ادامه، دوباره ارسال کن.", "Regeneration stopped. Send again to continue this turn.") });
         } else {
-          setChatFeedback({ kind: "error", retryable: true, message: isServerUnreachable(error) ? t("اتصال به سرور برقرار نشد؛ مطمئن شو سرور API روشن است و بعد دوباره تلاش کن.", "Could not reach the server. Make sure the API server is running, then try again.") : error instanceof Error ? error.message : t("تولید دوباره پاسخ انجام نشد.", "Could not regenerate this response.") });
+          setChatFeedback({ kind: "error", retryable: true, message: chatFailureMessage(error) });
         }
       }
     } finally {

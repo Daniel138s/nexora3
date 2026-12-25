@@ -5,6 +5,7 @@ import { parse } from "../../common/http/parse.js";
 import { idParamSchema } from "../../common/http/schemas.js";
 import { requireUserId } from "../../common/http/auth-user.js";
 import { requireWorkspace } from "../workspaces/workspace-context.js";
+import { logger } from "../../infrastructure/logger.js";
 import * as drafts from "./draft.service.js";
 import * as chatService from "./chat.service.js";
 import * as agentRuns from "./agent-run.service.js";
@@ -29,6 +30,16 @@ import {
   createMemorySchema,
   updateMemorySchema,
 } from "./ai.schema.js";
+
+/** Chat-path failures must reach the client as structured, actionable
+ * errors — never a bare (possibly non-JSON) 500. Known AppErrors (validation,
+ * lease conflicts, rate limits, gateway/provider errors) pass through; any
+ * unexpected throw is logged with its stack and converted (v18.80). */
+function asChatError(error: unknown): AppError {
+  if (error instanceof AppError) return error;
+  logger.error({ err: error }, "AI chat failed with an unexpected error");
+  return new AppError("The assistant could not finish this reply. Please try again.", 503, { code: "AI_PROVIDER_ERROR" });
+}
 
 export const clarify: RequestHandler = async (req, res) => {
   ok(res, await drafts.clarifyGoal(requireUserId(req), parse(clarifyRequestSchema, req.body)));
@@ -71,6 +82,7 @@ export const rejectDraft: RequestHandler = async (req, res) => {
 };
 
 export const chat: RequestHandler = async (req, res) => {
+  try {
   const parsed = parse(chatSchema, req.body);
   const input: chatService.ChatRequest = "regenerate" in parsed
     ? { conversationId: parsed.conversationId, regenerate: true, ...(typeof parsed.message === "string" ? { message: parsed.message } : {}) }
@@ -78,6 +90,9 @@ export const chat: RequestHandler = async (req, res) => {
       ? { messages: parsed.messages }
       : { message: parsed.message, ...(parsed.conversationId ? { conversationId: parsed.conversationId } : {}) };
   ok(res, await chatService.chat(requireUserId(req), input, new Date(), undefined, requireWorkspace(req).id));
+  } catch (error) {
+    throw asChatError(error);
+  }
 };
 
 /** Server-sent events: `delta` text chunks, then one `done` event with the saved reply. */
@@ -121,7 +136,7 @@ export const chatStream: RequestHandler = async (req, res) => {
       return;
     }
     // Before the first byte the normal error handler can still answer with a proper status.
-    if (!started) throw error;
+    if (!started) throw asChatError(error);
     const appError = error instanceof AppError ? error : undefined;
     send("error", { message: appError?.message ?? "The assistant could not finish this reply.", code: appError?.code ?? "AI_PROVIDER_ERROR" });
     res.end();
