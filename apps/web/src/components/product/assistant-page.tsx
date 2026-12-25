@@ -698,7 +698,7 @@ export function AssistantProductPage() {
             <footer className="nx-side-foot"><Sparkles size={14} /><span>{t("دستیار هوشمند فضای کاری تو", "Your workspace copilot")}</span></footer>
           </aside>
 
-          <section className="nx-chat-main">
+          <section className={`nx-chat-main${!conversationId && !pendingQuestion ? " is-empty" : ""}`}>
             <div className="nx-chat-head">
               <div className="nx-head-id">
                 <div className="nx-head-copy"><h1>NEXORA AI Assistant</h1></div>
@@ -838,12 +838,6 @@ export function AssistantProductPage() {
                   </span>
                 )}
                 {dictation.supported && (
-                  <button type="button" className="nx-dictation-chip" onClick={() => setDictationLang((current) => (current === "fa-IR" ? "en-US" : "fa-IR"))} disabled={busy || dictation.listening} aria-label={t("زبان دیکته", "Dictation language")} title={t("زبان دیکته", "Dictation language")}>{dictationLang === "fa-IR" ? "فارسی" : "EN"}</button>
-                )}
-                {dictation.supported && (
-                  <button type="button" className={`nx-dictation-chip${autoSendDictation ? " is-on" : ""}`} onClick={() => setAutoSendDictation((current) => !current)} disabled={busy} aria-pressed={autoSendDictation} aria-label={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")} title={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")}>{autoSendDictation ? t("خودکار", "Auto") : t("دستی", "Manual")}</button>
-                )}
-                {dictation.supported && (
                   <motion.button type="button" className={`nx-mic-btn${dictation.listening ? " is-listening" : ""}`} onClick={dictation.toggle} disabled={busy && !dictation.listening} whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.9 }} transition={nxSpring} aria-label={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")} aria-pressed={dictation.listening} title={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")}>
                     <AnimatePresence mode="wait" initial={false}>
                       {dictation.listening ? <motion.span key="mic-off" className="nx-mic-icon" initial={{ opacity: 0, scale: 0.5, rotate: -25 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.5 }}><MicOff size={17} /></motion.span> : <motion.span key="mic" className="nx-mic-icon" initial={{ opacity: 0, scale: 0.5, rotate: 25 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.5 }}><Mic size={17} /></motion.span>}
@@ -875,7 +869,17 @@ export function AssistantProductPage() {
                 )}
               </AnimatePresence>
               <div className="nx-composer-caption">
-                <span>{t("با Enter ارسال می‌شود · تغییرات فقط با تأیید تو اجرا می‌شوند", "Enter to send · Actions are applied only with your approval")}</span>
+                <span className="nx-caption-hint">{t("با Enter ارسال می‌شود · تغییرات فقط با تأیید تو اجرا می‌شوند", "Enter to send · Actions are applied only with your approval")}</span>
+                {dictation.supported && (
+                  <span className="nx-caption-tools">
+                    {dictation.supported && (
+                  <button type="button" className="nx-dictation-chip" onClick={() => setDictationLang((current) => (current === "fa-IR" ? "en-US" : "fa-IR"))} disabled={busy || dictation.listening} aria-label={t("زبان دیکته", "Dictation language")} title={t("زبان دیکته", "Dictation language")}>{dictationLang === "fa-IR" ? "فارسی" : "EN"}</button>
+                )}
+                {dictation.supported && (
+                  <button type="button" className={`nx-dictation-chip${autoSendDictation ? " is-on" : ""}`} onClick={() => setAutoSendDictation((current) => !current)} disabled={busy} aria-pressed={autoSendDictation} aria-label={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")} title={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")}>{autoSendDictation ? t("خودکار", "Auto") : t("دستی", "Manual")}</button>
+                )}
+                  </span>
+                )}
               </div>
             </div>
           </section>

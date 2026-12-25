@@ -1040,3 +1040,54 @@
     transition-duration: .01ms !important;
   }
 }
+
+/* ---------- v18.67: professional polish ---------- */
+
+/* Kill the global textarea focus ring inside the pill composer */
+.nx-composer textarea,
+.nx-composer textarea:focus,
+.nx-composer textarea:focus-visible {
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+}
+
+.nx-chat-shell { box-shadow: 0 0 0 1px var(--nx-line), 0 10px 32px -20px rgba(0, 0, 0, .16); }
+
+.nx-chat-head { min-height: 60px; padding-inline: 20px; }
+.nx-icon-btn { width: 38px; height: 38px; border-radius: 999px; }
+
+.nx-conv-row.is-selected .nx-conv-select { background: var(--nx-bubble); }
+
+/* Caption row carries the dictation options (outside the pill) */
+.nx-composer-caption { justify-content: space-between; }
+.nx-caption-tools { display: inline-flex; align-items: center; gap: 6px; }
+.nx-dictation-chip { border: 1px solid var(--nx-line); background: var(--nx-surface); }
+.nx-dictation-chip.is-on { border-color: transparent; background: var(--nx-black); color: var(--nx-surface); }
+
+/* Empty chat: heading + pills + composer grouped in the centre (ChatGPT new-chat) */
+.nx-chat-main.is-empty .nx-welcome { justify-content: flex-start; padding-top: min(32vh, 250px); }
+.nx-chat-main.is-empty .nx-composer-area {
+  position: absolute;
+  z-index: 20;
+  inset-inline: 16px;
+  top: calc(min(32vh, 250px) + 126px);
+  padding: 0;
+  background: transparent;
+}
+.nx-chat-main.is-empty .nx-scroll-down { display: none; }
+
+.nx-chat-page { height: calc(100dvh - 108px); }
+
+@media (max-width: 980px) {
+  .nx-chat-page { height: calc(100dvh - 100px); }
+}
+
+@media (max-width: 640px) {
+  .nx-chat-page { height: calc(100dvh - 118px); }
+  .nx-chat-main.is-empty .nx-welcome { padding-top: 15vh; }
+  .nx-chat-main.is-empty .nx-composer-area { top: calc(15vh + 122px); }
+  .nx-composer-caption { justify-content: center; }
+}

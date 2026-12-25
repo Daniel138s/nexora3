@@ -1,4 +1,8 @@
-## Current frontend — v18.66.0 / ChatGPT-Style Chat
+## Current frontend — v18.67.0 / Chat Professional Polish
+
+Follow-up polish on the ChatGPT-style chat from real usage: the global textarea focus ring no longer draws a box inside the pill composer, dictation options (language + auto-send) moved out of the pill into the caption row so the composer is just `+`, text, mic and send, and the empty-chat screen now groups the heading, suggestion pills and composer together in the centre (ChatGPT new-chat layout) instead of pinning the composer to the bottom over a void. Header, sidebar selection and shell shadow were also cleaned up. See `NEXORA_V18_67_CHAT_POLISH_FA.md`.
+
+## Previous frontend — v18.66.0 / ChatGPT-Style Chat
 
 The assistant chat now follows the ChatGPT visual language exactly: assistant answers are plain flowing text in a narrow centred column (no bubbles, avatars or name/time labels), user messages sit in a soft grey pill bubble on the inline-end side, the composer is a single pill with a `+` new-chat button, ghost mic button and a black circular send button (grey when disabled), and a floating scroll-to-bottom button appears when you scroll up. The conversation sidebar is minimal (plain titles, hover highlight), the welcome screen is a large centred heading with suggestion pills, and Markdown renders ChatGPT-style — spacious headings, clean bordered tables, dark code blocks, and GitHub-style task lists with circular checkboxes. Subtle Motion springs remain for entrances and micro-interactions. See `NEXORA_V18_66_CHATGPT_STYLE_FA.md`.
 
