@@ -769,7 +769,10 @@ async function processConversationTurn(input: {
       take: 20,
       select: { role: true, content: true, metadata: true },
     }),
-    loadDialogueState(conversation.id, now),
+    loadDialogueState(conversation.id, now).catch((error) => {
+      logger.warn({ err: error, conversationId: conversation.id }, "Could not load previous dialogue state; continuing without it");
+      return null;
+    }),
     loadChatUserContext(userId),
   ]);
   const title = conversationTitle(request.message);
@@ -786,6 +789,9 @@ async function processConversationTurn(input: {
     ? await prisma.aiPendingAction.findMany({
         where: { id: { in: priorPendingIds }, userId },
         orderBy: { createdAt: "desc" },
+      }).catch((error) => {
+        logger.warn({ err: error, conversationId: conversation.id }, "Could not load pending actions; continuing without them");
+        return [];
       })
     : [];
   // Conversation actions may belong to the personal workspace even while the
@@ -844,18 +850,27 @@ async function processConversationTurn(input: {
     args: action.args,
     result: action.result,
   }));
-  const preState = deriveDialogueState({
-    previous: previousState,
-    messages: history,
-    pendingActions: previousActionSnapshots,
-    workspaceId: workspace.id,
-    workspaceScope: workspace.type,
-    timezone: userContext.user.timezone,
-    now,
-    phase: "processing",
-    conversationId: conversation.id,
-  });
-  await saveDialogueState(conversation.id, leaseToken, preState);
+  // Dialogue-state derivation/persistence is advisory context, never a
+  // turn-killer (v18.83 audit): it runs before the model on every turn and
+  // is exactly the kind of auxiliary failure that must degrade, not 500.
+  let preState: DialogueState | null = previousState;
+  try {
+    preState = deriveDialogueState({
+      previous: previousState,
+      messages: history,
+      pendingActions: previousActionSnapshots,
+      workspaceId: workspace.id,
+      workspaceScope: workspace.type,
+      timezone: userContext.user.timezone,
+      now,
+      phase: "processing",
+      conversationId: conversation.id,
+    });
+    await saveDialogueState(conversation.id, leaseToken, preState);
+  } catch (error) {
+    logger.warn({ err: error, conversationId: conversation.id }, "Could not derive/persist processing dialogue state; continuing turn");
+    preState = previousState;
+  }
 
   let assistantPersistenceAttempted = false;
   let turnAnalysisForFailure: ChatTurnAnalysis | undefined;
@@ -916,20 +931,20 @@ async function processConversationTurn(input: {
     return { ...result, conversationId: conversation.id };
   } catch (error) {
     if (!assistantPersistenceAttempted) {
-      const failedState = deriveDialogueState({
-        previous: preState,
-        messages: history,
-        pendingActions: previousActionSnapshots,
-        ...(turnAnalysisForFailure?.activeGoalPlan ? { activeGoalPlan: turnAnalysisForFailure.activeGoalPlan } : {}),
-        ...(turnAnalysisForFailure?.activeGoalExecution ? { activeGoalExecution: turnAnalysisForFailure.activeGoalExecution } : {}),
-        workspaceId: workspace.id,
-        workspaceScope: workspace.type,
-        timezone: userContext.user.timezone,
-        now: new Date(),
-        phase: "failed",
-        conversationId: conversation.id,
-      });
       try {
+        const failedState = deriveDialogueState({
+          previous: preState,
+          messages: history,
+          pendingActions: previousActionSnapshots,
+          ...(turnAnalysisForFailure?.activeGoalPlan ? { activeGoalPlan: turnAnalysisForFailure.activeGoalPlan } : {}),
+          ...(turnAnalysisForFailure?.activeGoalExecution ? { activeGoalExecution: turnAnalysisForFailure.activeGoalExecution } : {}),
+          workspaceId: workspace.id,
+          workspaceScope: workspace.type,
+          timezone: userContext.user.timezone,
+          now: new Date(),
+          phase: "failed",
+          conversationId: conversation.id,
+        });
         await saveDialogueState(conversation.id, leaseToken, failedState);
       } catch (stateError) {
         logger.warn({ err: stateError, conversationId: conversation.id }, "Could not persist failed AI dialogue state");

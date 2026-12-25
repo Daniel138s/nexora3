@@ -1,0 +1,21 @@
+NEXORA v18.83.0 — Turn-boundary degradation (changed files)
+============================================================
+
+Modified:
+- apps/api/src/modules/ai/chat/chat.core.ts
+  (processConversationTurn hardening: loadDialogueState degrades to null
+   with warning; pending-action findMany degrades to [] with warning;
+   processing dialogue-state derive+save wrapped in try/catch degrading
+   to the previous persisted state; failed-turn state derive moved
+   inside its guarded try/catch)
+- README.md (v18.83.0 current-fix entry)
+- NEXORA_AI_VERSION.txt (18.83.0)
+- apps/api/src/config/version.ts (18.83.0)
+
+Added:
+- NEXORA_V18_83_TURN_BOUNDARY_FA.md (release notes, Persian)
+- NEXORA_V18_83_CHANGED_FILES.txt (this file)
+
+Verified: 113 targeted API unit tests pass; API tsc shows only the 4
+pre-existing errors. Frontend unchanged since v18.82.0. NOTE for the
+operator: backend fixes require restarting the API process.
