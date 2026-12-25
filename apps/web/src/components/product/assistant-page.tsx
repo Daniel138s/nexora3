@@ -48,7 +48,7 @@ import {
   useRenameConversation,
 } from "@/features/ai/queries";
 import { useSpeechRecognition } from "@/features/assistant/use-speech-recognition";
-import { api } from "@/lib/api/client";
+import { ApiError, api } from "@/lib/api/client";
 import type { PendingAction, Project, StoredChatMessage } from "@/lib/api/types";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -435,6 +435,12 @@ export function AssistantProductPage() {
     }
   }
 
+  // Transport failures (API down/restarting, proxy unreachable) must say so
+  // actionably instead of showing a bare English "Failed to fetch" (v18.78).
+  function isServerUnreachable(error: unknown): boolean {
+    return error instanceof ApiError && (error.code === "NETWORK_ERROR" || error.status === 0);
+  }
+
   async function submit(event?: FormEvent, override?: string) {
     event?.preventDefault();
     const value = (override ?? message).trim();
@@ -475,6 +481,8 @@ export function AssistantProductPage() {
         setMessage(value);
         if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
           setChatFeedback({ kind: "info", retryable: true, message: t("پاسخ متوقف شد. برای ادامه، دوباره ارسال کن.", "Response stopped. Send again to continue this turn.") });
+        } else if (isServerUnreachable(error)) {
+          setChatFeedback({ kind: "error", retryable: true, message: t("اتصال به سرور برقرار نشد؛ مطمئن شو سرور API روشن است و بعد دوباره تلاش کن.", "Could not reach the server. Make sure the API server is running, then try again.") });
         } else {
           setChatFeedback({ kind: "error", retryable: true, message: error instanceof Error ? error.message : t("پاسخ دستیار دریافت نشد.", "The assistant could not complete the reply.") });
         }
@@ -520,7 +528,7 @@ export function AssistantProductPage() {
         if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
           setChatFeedback({ kind: "info", retryable: true, message: t("تولید دوباره متوقف شد. برای ادامه، دوباره ارسال کن.", "Regeneration stopped. Send again to continue this turn.") });
         } else {
-          setChatFeedback({ kind: "error", retryable: true, message: error instanceof Error ? error.message : t("تولید دوباره پاسخ انجام نشد.", "Could not regenerate this response.") });
+          setChatFeedback({ kind: "error", retryable: true, message: isServerUnreachable(error) ? t("اتصال به سرور برقرار نشد؛ مطمئن شو سرور API روشن است و بعد دوباره تلاش کن.", "Could not reach the server. Make sure the API server is running, then try again.") : error instanceof Error ? error.message : t("تولید دوباره پاسخ انجام نشد.", "Could not regenerate this response.") });
         }
       }
     } finally {

@@ -111,13 +111,21 @@ async function send(path: string, { method = "GET", body, auth = true, signal }:
   if (body !== undefined) headers["content-type"] = "application/json";
   if (auth && accessToken) headers.authorization = `Bearer ${accessToken}`;
 
-  return fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    credentials: "same-origin",
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    ...(signal ? { signal } : {}),
-  });
+  try {
+    return await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      credentials: "same-origin",
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    // Transport failure (API down/restarting, proxy 502 without a body,
+    // connection reset): surface a typed error callers can localize instead
+    // of a raw "Failed to fetch". User aborts keep their AbortError identity.
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
+  }
 }
 
 async function readBody<T>(res: Response): Promise<{ data: T; meta?: PageMeta }> {
@@ -127,7 +135,7 @@ async function readBody<T>(res: Response): Promise<{ data: T; meta?: PageMeta }>
   if (!res.ok || !json?.success) {
     const error = json?.error;
     throw new ApiError(
-      error?.message ?? "Something went wrong. Please try again.",
+      error?.message ?? `Something went wrong (HTTP ${res.status}). Please try again.`,
       res.status,
       error?.code ?? "UNKNOWN",
       error?.details,
@@ -251,6 +259,10 @@ async function stream<T>(path: string, body: unknown, onDelta?: (text: string) =
   if (signal?.aborted) throw new DOMException("The request was cancelled.", "AbortError");
   if (result === undefined) throw new ApiError("The reply was interrupted. Please try again.", 502, "STREAM_INTERRUPTED");
   return result;
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    if (error instanceof ApiError) throw error;
+    throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
   } finally {
     signal?.removeEventListener("abort", abortReader);
     if (signal?.aborted) await reader.cancel().catch(() => undefined);

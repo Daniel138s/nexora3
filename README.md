@@ -1,4 +1,8 @@
-## Current backend fix — v18.77.0 / Planning Asks Answered Conversationally
+## Current frontend fix — v18.78.0 / Actionable Server-Unreachable Errors
+
+Chat failures caused by an unreachable API (down/restarting, proxy errors) no longer surface as the opaque English "Something went wrong. Please try again." The API client now converts transport failures (initial fetch and mid-stream drops) into a typed `NETWORK_ERROR` ApiError (user aborts still pass through), keeps the HTTP status in body-less error fallbacks, and the assistant page maps unreachable-server errors to a localized, actionable message in both `submit` and `regenerateLastResponse`. See `NEXORA_V18_78_NETWORK_ERROR_FA.md`.
+
+## Previous backend fix — v18.77.0 / Planning Asks Answered Conversationally
 
 Fixed open-ended life-goal planning questions ("I want to set a goal for my life and plan — what should I do?") being replaced by the canned "the execution tool did not return a valid action" failure. Explicit-action handling (bounded retry + canned failure) now applies to planning turns only when a specific tool is required that round (`requiredToolName`); vague planning asks with no goal/deadline details yet keep the model's conversational guidance. `isClarifyingQuestion` also accepts a question anywhere in the reply, not only at the end. Regression integration test covers the exact Persian sentence. See `NEXORA_V18_77_PLANNING_REPLY_FIX_FA.md`.
 
