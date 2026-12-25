@@ -54,11 +54,11 @@ export function buildChatContextBudget(input: ChatContextBudgetInput): ChatConte
         : 4_500;
 
   const prefetchMaxChars = input.intent === "planning"
-    ? 7_200
+    ? 4_800
     : input.intent === "workspace_insight"
-      ? 4_800
+      ? 3_200
       : 0;
-  const prefetchResultMaxChars = input.intent === "planning" ? 2_000 : 1_400;
+  const prefetchResultMaxChars = input.intent === "planning" ? 1_400 : 1_000;
   const memoryMaxItems = input.intent === "planning" ? 4 : 3;
 
   return { historyMaxChars, prefetchMaxChars, prefetchResultMaxChars, memoryMaxItems };

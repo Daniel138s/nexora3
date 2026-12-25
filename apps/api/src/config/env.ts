@@ -94,7 +94,7 @@ const envSchema = z
     AI_PROVIDER_CIRCUIT_BREAKER_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(20).default(3),
     AI_PROVIDER_CIRCUIT_BREAKER_OPEN_MS: z.coerce.number().int().min(1000).max(300000).default(30000),
     /** Hard character cap over the serialized model input; avoids runaway context/cost. */
-    AI_MAX_INPUT_CHARS: z.coerce.number().int().min(8000).max(500000).default(240000),
+    AI_MAX_INPUT_CHARS: z.coerce.number().int().min(8000).max(500000).default(120000),
     AI_CHAT_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(128).max(8192).default(1200),
     AI_AGENT_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(128).max(8192).default(1024),
     AI_STRUCTURED_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(128).max(8192).default(3072),

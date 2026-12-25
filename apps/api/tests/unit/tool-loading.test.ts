@@ -39,7 +39,7 @@ describe("progressive tool loading", () => {
     }
     expect(catalog).toContain("load_tools");
     for (const line of catalog.split("\n").slice(1)) {
-      expect(line.length).toBeLessThanOrEqual(220);
+      expect(line.length).toBeLessThanOrEqual(170);
     }
   });
 

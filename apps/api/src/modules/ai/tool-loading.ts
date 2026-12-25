@@ -48,9 +48,9 @@ export function loadToolsDefinition(): ToolDefinition {
 
 function catalogSummary(description: string): string {
   const sentence = (description.match(/^[^.!?]*[.!?]/)?.[0] ?? description).trim();
-  if (sentence.length <= 170) return sentence;
-  const cut = sentence.lastIndexOf(" ", 170);
-  return `${sentence.slice(0, cut > 0 ? cut : 170).trim()}…`;
+  if (sentence.length <= 100) return sentence;
+  const cut = sentence.lastIndexOf(" ", 100);
+  return `${sentence.slice(0, cut > 0 ? cut : 100).trim()}…`;
 }
 
 /**
