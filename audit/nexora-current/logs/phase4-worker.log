@@ -1,0 +1,10 @@
+{"step":"register","status":201,"tokenPresent":true}
+{"step":"conversation.create","status":201,"idPresent":true}
+{"step":"chat.proposal-turn","status":200,"code":null}
+{"step":"actions.pending","status":200,"count":1,"tools":["create_routine"]}
+{"step":"actions.approve","status":200,"code":null,"actionStatus":"executed"}
+{"step":"routines.after-approve","status":200,"count":1,"titlesPresent":[true]}
+{"step":"actions.doubleApprove","status":409,"code":"ACTION_CLOSED"}
+{"step":"chat.replan-turn","status":200,"code":null}
+{"step":"messages.final","status":200,"roles":["user","assistant","user","assistant"]}
+{"step":"worker-flow","verdict":"COMPLETED"}

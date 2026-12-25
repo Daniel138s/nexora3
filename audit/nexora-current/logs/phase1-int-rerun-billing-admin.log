@@ -1,0 +1,21 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+ [32m✓[39m tests/integration/billing-admin.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 77010[2mms[22m[39m
+   [32m✓[39m commercial plans, entitlements and administration [2m(10)[22m
+     [33m[2m✓[22m[39m exposes active pricing plans publicly[33m 7285[2mms[22m[39m
+     [33m[2m✓[22m[39m provisions the free plan and exposes the current entitlement[33m 7609[2mms[22m[39m
+     [33m[2m✓[22m[39m reports the configured daily AI cost budget in the billing overview[33m 7441[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces active goal limits atomically under concurrent requests[33m 7547[2mms[22m[39m
+     [33m[2m✓[22m[39m prevents project-limit bypass by archiving and reactivating projects[33m 7715[2mms[22m[39m
+     [33m[2m✓[22m[39m expires a fixed-term subscription and falls back to the free entitlement[33m 7789[2mms[22m[39m
+     [33m[2m✓[22m[39m uses the assigned plan's AI allowance as the per-day model-call limit[33m 7645[2mms[22m[39m
+     [33m[2m✓[22m[39m protects admin endpoints and permits an administrator to create and grant a plan[33m 8636[2mms[22m[39m
+     [33m[2m✓[22m[39m blocks suspended users from protected API routes immediately[33m 7573[2mms[22m[39m
+     [33m[2m✓[22m[39m exposes filtered audit history only to administrators[33m 7766[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m10 passed[39m[22m[90m (10)[39m
+[2m   Start at [22m 16:32:41
+[2m   Duration [22m 78.16s[2m (tests 99%, import 1%)[22m
+

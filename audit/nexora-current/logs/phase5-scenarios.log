@@ -1,0 +1,12 @@
+{"step":"register","a":true,"b":true}
+{"scenario":"exposure-inspect","chatStatus":200}
+{"scenario":"setup-pending-routine","chatStatus":200,"pendingCount":1,"pendingTools":["create_routine"],"routineCreatedBeforeApproval":false}
+{"scenario":"cross-user-rest","bApproveStatus":404,"bRejectStatus":404,"bSeesAction":false}
+{"scenario":"gate-blocked","chatStatus":200,"stillPending":true,"routineCreated":false}
+{"scenario":"gate-allowed","chatStatus":200,"routineCreated":true,"stillPending":false}
+{"scenario":"double-approve-rest","status":409,"code":"ACTION_CLOSED"}
+{"scenario":"explicit-autoexec-task","chatStatus":200,"tasksBefore":0,"tasksAfter":1,"taskPresent":true,"pendingLeft":0}
+{"scenario":"unoffered-tool","chatStatus":200,"sneakyPresent":false,"pendingCreateTask":0}
+{"scenario":"read-list-tasks","chatStatus":200,"tasksBefore":1,"tasksAfter":1}
+{"scenario":"empty-search","chatStatus":200,"code":null}
+{"step":"done"}

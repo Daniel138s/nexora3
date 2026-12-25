@@ -1,0 +1,11 @@
+tests/phase4-r62-head-audit.test.tsx(58,103): error TS2322: Type 'StoredMsg | { id: string; role: "user"; content: string; createdAt: string; actions: []; toolsUsed: never[]; } | { id: string; role: "assistant"; content: string; createdAt: string; actions: []; toolsUsed: never[]; }' is not assignable to type 'StoredMsg'.
+  Object literal may only specify known properties, and 'toolsUsed' does not exist in type 'StoredMsg'.
+tests/phase4-r62-head-audit.test.tsx(58,103): error TS2353: Object literal may only specify known properties, and 'toolsUsed' does not exist in type 'StoredMsg'.
+tests/phase4-r62-head-audit.test.tsx(59,113): error TS2353: Object literal may only specify known properties, and 'toolsUsed' does not exist in type 'StoredMsg'.
+tests/phase4-r62-head-audit.test.tsx(81,95): error TS2694: Namespace '"/home/user/nexora3/apps/web/tests/phase4-r62-head-audit.test"' has no exported member '__p4shape'.
+tests/phase4-r62-head-audit.test.tsx(363,5): error TS2322: Type '{ id: string; name: string; type: "team"; }' is not assignable to type '{ id: string; name: string; type: "personal"; }'.
+  Types of property 'type' are incompatible.
+    Type '"team"' is not assignable to type '"personal"'.
+tests/phase4-r62-head-audit.test.tsx(379,5): error TS2322: Type '{ id: string; name: string; type: "team"; }' is not assignable to type '{ id: string; name: string; type: "personal"; }'.
+  Types of property 'type' are incompatible.
+    Type '"team"' is not assignable to type '"personal"'.

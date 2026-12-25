@@ -1,0 +1,18 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+ [32m✓[39m tests/integration/app.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 54977[2mms[22m[39m
+   [32m✓[39m platform basics [2m(7)[22m
+     [33m[2m✓[22m[39m GET /health is public[33m 7260[2mms[22m[39m
+     [33m[2m✓[22m[39m GET /health/ready checks the database[33m 7380[2mms[22m[39m
+     [33m[2m✓[22m[39m unknown routes return the standard error shape[33m 7667[2mms[22m[39m
+     [33m[2m✓[22m[39m malformed JSON is a 400, not a 500[33m 8093[2mms[22m[39m
+     [33m[2m✓[22m[39m oversized bodies are rejected[33m 8603[2mms[22m[39m
+     [33m[2m✓[22m[39m sets security headers and hides the framework[33m 8015[2mms[22m[39m
+     [33m[2m✓[22m[39m protected routes reject anonymous and forged requests[33m 7953[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m7 passed[39m[22m[90m (7)[39m
+[2m   Start at [22m 16:37:34
+[2m   Duration [22m 55.99s[2m (tests 98%, import 1%, transform 1%)[22m
+

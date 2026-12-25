@@ -1,0 +1,813 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+ [32m✓[39m tests/unit/chat-context-router.test.ts [2m([22m[2m68 tests[22m[2m)[22m[32m 264[2mms[22m[39m
+ [32m✓[39m tests/unit/dialogue-state.test.ts [2m([22m[2m21 tests[22m[2m)[22m[32m 235[2mms[22m[39m
+ [32m✓[39m tests/unit/conversation-understanding.test.ts [2m([22m[2m28 tests[22m[2m)[22m[32m 121[2mms[22m[39m
+ [32m✓[39m tests/unit/ai-gateway.test.ts [2m([22m[2m21 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m tests/unit/planner.test.ts [2m([22m[2m30 tests[22m[2m)[22m[32m 204[2mms[22m[39m
+ [32m✓[39m tests/unit/dialogue-intelligence.test.ts [2m([22m[2m36 tests[22m[2m)[22m[32m 125[2mms[22m[39m
+ [32m✓[39m tests/unit/ai-tools.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 49[2mms[22m[39m
+ [32m✓[39m tests/unit/env.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 29[2mms[22m[39m
+ [32m✓[39m tests/unit/chat-prefetch.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 53[2mms[22m[39m
+ [32m✓[39m tests/unit/chat-action-planner.test.ts [2m([22m[2m27 tests[22m[2m)[22m[32m 104[2mms[22m[39m
+ [32m✓[39m src/modules/ai/providers/gapgpt.provider.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 56[2mms[22m[39m
+ [32m✓[39m tests/unit/conversation-router.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+ [32m✓[39m tests/unit/chat-context-budget.test.ts [2m([22m[2m12 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m src/modules/ai/gateway.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m src/modules/schedule/schedule-policy.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 38[2mms[22m[39m
+ [32m✓[39m tests/unit/goal-context.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 25[2mms[22m[39m
+ [32m✓[39m tests/unit/task-assignee-resolution.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 12[2mms[22m[39m
+ [32m✓[39m tests/unit/decision-core.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 44[2mms[22m[39m
+ [32m✓[39m tests/unit/semantic-intent.test.ts [2m([22m[2m26 tests[22m[2m)[22m[32m 37[2mms[22m[39m
+ [32m✓[39m src/modules/ai/provider-resilience.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/modules/adaptive/adaptive-learning.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+ [32m✓[39m tests/unit/agent-model-routing.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/modules/analytics/capacity.util.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m src/modules/schedule/adaptive-scheduling.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 825[2mms[22m[39m
+ [32m✓[39m tests/unit/ai-prompts.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m tests/unit/ai-conversation-quality-benchmark.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 218[2mms[22m[39m
+ [32m✓[39m tests/unit/conversation-memory.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 28[2mms[22m[39m
+ [32m✓[39m tests/unit/memory-context.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m tests/unit/ai-memory-quality-benchmark.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 39[2mms[22m[39m
+ [32m✓[39m tests/unit/chat-history.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m tests/unit/chat-model-routing.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+ [32m✓[39m tests/unit/web-push.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m src/modules/schedule/adaptive-rescheduling.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m tests/unit/cost-budget.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m tests/unit/plan-validation.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m tests/unit/routine-recurrence.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 16[2mms[22m[39m
+ [32m✓[39m tests/unit/chat-action-guards.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 46[2mms[22m[39m
+ [32m✓[39m src/modules/adaptive/predictive-intelligence.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m tests/unit/time.test.ts [2m([22m[2m9 tests[22m[2m)[22m[32m 47[2mms[22m[39m
+ [32m✓[39m tests/unit/goal-progress.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m tests/unit/memory-conflicts.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m src/modules/adaptive/behavior-learning.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m tests/unit/calendar-mutation.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 22[2mms[22m[39m
+ [32m✓[39m tests/unit/next-actions.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 35[2mms[22m[39m
+ [32m✓[39m src/modules/adaptive/personal-learning.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m src/modules/analytics/team-intelligence.util.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m tests/unit/situation-awareness.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 24[2mms[22m[39m
+ [32m✓[39m tests/unit/memory-language.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 15[2mms[22m[39m
+ [32m✓[39m tests/unit/ai-model-pricing.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/modules/my-work/scheduling.schema.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m tests/unit/workspace-summary.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+ [32m✓[39m src/modules/adaptive/behavior-event-learning.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 25[2mms[22m[39m
+ [31m❯[39m tests/unit/ai-bilingual-stress-benchmark.test.ts [2m([22m[2m502 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[33m 391[2mms[22m[39m
+   [31m❯[39m 500-case bilingual AI stress benchmark [2m(502)[22m
+     [32m✓[39m contains 250 Persian and 250 English scenarios with 100 cases per subsystem[32m 3[2mms[22m[39m
+     [32m✓[39m uses 500 distinct user-visible inputs and conversation transcripts[32m 1[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-0-0 — passes its production-path stress check[32m 6[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-0-1 — passes its production-path stress check[32m 2[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-0-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-0-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-0-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-1-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-1-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-1-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-1-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-1-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-2-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-2-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-2-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-2-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-2-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-3-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-3-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-3-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-3-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-3-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-4-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-4-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-4-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-4-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-positive-4-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-0-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-0-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-0-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-0-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-0-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-1-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-1-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-1-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-1-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-1-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-2-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-2-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-2-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-2-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-2-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-3-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-3-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-3-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-3-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-3-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-4-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-4-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-4-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-4-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-capture-negative-4-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-0-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-capture-positive-0-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-0-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-0-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-0-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-1-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-1-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-1-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-1-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-1-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-2-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-2-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-2-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-2-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-2-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-3-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-3-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-3-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-3-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-3-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-4-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-4-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-4-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-4-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-positive-4-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-0-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-0-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-0-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-0-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-0-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-1-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-1-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-1-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-1-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-1-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-2-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-2-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-2-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-2-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-2-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-3-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-3-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-3-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-3-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-3-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-4-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-4-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-4-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-4-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-capture-negative-4-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-name-query-0 — passes its production-path stress check[32m 6[2mms[22m[39m
+     [32m✓[39m fa-name-query-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-name-query-2 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-name-query-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-name-query-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-name-query-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-name-query-6 — passes its production-path stress check[32m 4[2mms[22m[39m
+     [32m✓[39m fa-name-query-7 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-name-query-8 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-name-query-9 — passes its production-path stress check[32m 2[2mms[22m[39m
+     [32m✓[39m fa-biology-query-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-biology-query-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-biology-query-2 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-biology-query-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-biology-query-4 — passes its production-path stress check[32m 3[2mms[22m[39m
+     [32m✓[39m fa-biology-query-5 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-biology-query-6 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-biology-query-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-biology-query-8 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-biology-query-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-4 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-5 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-7 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-quiet-query-9 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-short-query-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-short-query-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-short-query-2 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-short-query-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-short-query-4 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-short-query-5 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-short-query-6 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-short-query-7 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-short-query-8 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-short-query-9 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-goal-query-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-goal-query-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-goal-query-2 — passes its production-path stress check[32m 3[2mms[22m[39m
+     [32m✓[39m fa-goal-query-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-goal-query-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-goal-query-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-goal-query-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-goal-query-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-goal-query-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-goal-query-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-name-query-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-name-query-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-name-query-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-name-query-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-name-query-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-name-query-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-name-query-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-name-query-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-name-query-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-name-query-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-biology-query-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-biology-query-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-biology-query-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-biology-query-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-biology-query-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-biology-query-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-biology-query-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-biology-query-7 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-biology-query-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-biology-query-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-quiet-query-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-quiet-query-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-quiet-query-2 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-quiet-query-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-quiet-query-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-quiet-query-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-quiet-query-6 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-quiet-query-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-quiet-query-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-quiet-query-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-short-query-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-short-query-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-short-query-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-short-query-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-short-query-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-short-query-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-short-query-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-short-query-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-short-query-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-short-query-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-goal-query-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-create-0 — passes its production-path stress check[32m 65[2mms[22m[39m
+     [32m✓[39m fa-route-create-1 — passes its production-path stress check[32m 22[2mms[22m[39m
+     [32m✓[39m fa-route-create-2 — passes its production-path stress check[32m 6[2mms[22m[39m
+     [32m✓[39m fa-route-create-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-create-4 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-create-5 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-create-6 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-create-7 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-create-8 — passes its production-path stress check[32m 18[2mms[22m[39m
+     [32m✓[39m fa-route-create-9 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-instruction-0 — passes its production-path stress check[32m 2[2mms[22m[39m
+     [32m✓[39m fa-route-instruction-1 — passes its production-path stress check[32m 11[2mms[22m[39m
+     [32m✓[39m fa-route-instruction-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+[31m     [31m×[31m fa-route-instruction-3 — passes its production-path stress check[39m[32m 8[2mms[22m[39m
+     [32m✓[39m fa-route-instruction-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-instruction-5 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-instruction-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-instruction-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-instruction-8 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-instruction-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-advice-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-advice-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-advice-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-advice-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-advice-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-advice-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-advice-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-advice-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-advice-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-advice-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-today-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-today-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-today-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-today-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-today-4 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-today-5 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-today-6 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-today-7 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-today-8 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-today-9 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-2 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-route-reschedule-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-create-0 — passes its production-path stress check[32m 15[2mms[22m[39m
+     [32m✓[39m en-route-create-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-create-2 — passes its production-path stress check[32m 8[2mms[22m[39m
+     [32m✓[39m en-route-create-3 — passes its production-path stress check[32m 6[2mms[22m[39m
+     [32m✓[39m en-route-create-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-create-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-create-6 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-create-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-create-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-create-9 — passes its production-path stress check[32m 3[2mms[22m[39m
+     [32m✓[39m en-route-instruction-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-instruction-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-instruction-2 — passes its production-path stress check[32m 2[2mms[22m[39m
+     [32m✓[39m en-route-instruction-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-instruction-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-instruction-5 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-instruction-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-instruction-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-instruction-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-instruction-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-advice-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-today-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-today-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-today-2 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-today-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-today-4 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-today-5 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-today-6 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-today-7 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-today-8 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-today-9 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-reschedule-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-reschedule-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-reschedule-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-reschedule-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-reschedule-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-reschedule-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-reschedule-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+[31m     [31m×[31m en-route-reschedule-7 — passes its production-path stress check[39m[32m 1[2mms[22m[39m
+     [32m✓[39m en-route-reschedule-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-route-reschedule-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-0-0 — passes its production-path stress check[32m 9[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-0-1 — passes its production-path stress check[32m 4[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-0-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-0-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-0-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-1-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-1-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-1-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-1-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-1-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-2-0 — passes its production-path stress check[32m 3[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-2-1 — passes its production-path stress check[32m 2[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-2-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-2-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-2-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-3-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-3-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-3-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-3-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-3-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-4-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-4-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-4-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-4-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-positive-4-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-0-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-0-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-0-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-0-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-0-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-1-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-1-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-1-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-1-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-1-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-2-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-2-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-2-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-2-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-2-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-3-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-3-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-3-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-3-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-3-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-4-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-4-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-4-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-4-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-task-title-negative-4-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-0-0 — passes its production-path stress check[32m 3[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-0-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-0-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-0-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-0-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-1-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-1-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-1-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-1-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-1-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-2-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-2-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-2-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-2-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-2-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-3-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-3-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-3-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-3-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-3-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-4-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-4-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-4-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-4-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-positive-4-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-0-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-0-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-0-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-0-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-0-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-1-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-1-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-1-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-1-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-1-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-2-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-2-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-2-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-2-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-2-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-3-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-3-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-3-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-3-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-3-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-4-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-4-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-4-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-4-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-task-title-negative-4-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-0 — passes its production-path stress check[32m 3[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-1 — passes its production-path stress check[32m 2[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-2 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-3 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-4 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-5 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-6 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-7 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-8 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-title-answer-9 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-0 — passes its production-path stress check[32m 2[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-advice-followup-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-7 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-time-reply-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-new-topic-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m fa-continuity-confirm-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-0 — passes its production-path stress check[32m 2[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-1 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-5 — passes its production-path stress check[32m 2[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-title-answer-9 — passes its production-path stress check[32m 4[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-0 — passes its production-path stress check[32m 1[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-advice-followup-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-time-reply-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-new-topic-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-0 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-1 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-2 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-3 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-4 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-5 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-6 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-7 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-8 — passes its production-path stress check[32m 0[2mms[22m[39m
+     [32m✓[39m en-continuity-confirm-9 — passes its production-path stress check[32m 0[2mms[22m[39m
+ [31m❯[39m tests/unit/ai-intent-benchmark.test.ts [2m([22m[2m167 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 271[2mms[22m[39m
+   [31m❯[39m AI intent reliability benchmark [2m(167)[22m
+     [32m✓[39m general-01 — routes to the expected intent and tools[32m 18[2mms[22m[39m
+     [32m✓[39m general-02 — routes to the expected intent and tools[32m 7[2mms[22m[39m
+     [32m✓[39m general-03 — routes to the expected intent and tools[32m 13[2mms[22m[39m
+     [32m✓[39m general-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m general-05 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m general-06 — routes to the expected intent and tools[32m 32[2mms[22m[39m
+     [32m✓[39m general-07 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m general-08 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m general-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m general-10 — routes to the expected intent and tools[32m 25[2mms[22m[39m
+     [32m✓[39m task-create-01 — routes to the expected intent and tools[32m 14[2mms[22m[39m
+     [32m✓[39m task-create-02 — routes to the expected intent and tools[32m 3[2mms[22m[39m
+     [32m✓[39m task-create-03 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m task-create-04 — routes to the expected intent and tools[32m 8[2mms[22m[39m
+     [32m✓[39m task-create-05 — routes to the expected intent and tools[32m 4[2mms[22m[39m
+     [32m✓[39m task-create-06 — routes to the expected intent and tools[32m 11[2mms[22m[39m
+     [32m✓[39m task-create-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-create-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-create-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-create-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-create-11 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-clarify-01 — routes to the expected intent and tools[32m 2[2mms[22m[39m
+     [32m✓[39m task-clarify-02 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m task-clarify-03 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m task-clarify-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-clarify-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m personal-calendar-01 — routes to the expected intent and tools[32m 2[2mms[22m[39m
+     [32m✓[39m personal-calendar-02 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m personal-calendar-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m personal-calendar-04 — routes to the expected intent and tools[32m 5[2mms[22m[39m
+     [32m✓[39m personal-calendar-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m personal-calendar-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m personal-calendar-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m personal-calendar-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m personal-calendar-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m personal-calendar-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-02 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m workspace-calendar-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m calendar-read-01 — routes to the expected intent and tools[32m 5[2mms[22m[39m
+     [32m✓[39m calendar-read-02 — routes to the expected intent and tools[32m 4[2mms[22m[39m
+     [32m✓[39m calendar-read-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m calendar-read-04 — routes to the expected intent and tools[32m 3[2mms[22m[39m
+     [32m✓[39m calendar-read-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m calendar-read-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m calendar-read-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m calendar-read-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m calendar-read-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m calendar-read-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m planning-01 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m planning-02 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m planning-03 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m planning-04 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m planning-05 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m planning-06 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m planning-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m planning-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m planning-09 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m planning-10 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m overdue-read-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m overdue-read-02 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m overdue-read-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m overdue-read-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m overdue-read-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m overdue-read-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m overdue-read-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m overdue-read-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m overdue-read-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m overdue-read-10 — routes to the expected intent and tools[32m 2[2mms[22m[39m
+     [32m✓[39m reschedule-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m reschedule-02 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m reschedule-03 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m reschedule-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m reschedule-05 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m reschedule-06 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+[31m     [31m×[31m reschedule-07 — routes to the expected intent and tools[39m[32m 6[2mms[22m[39m
+     [32m✓[39m reschedule-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m reschedule-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m reschedule-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-02 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m task-mutation-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-plan-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-plan-02 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-plan-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-plan-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-plan-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-plan-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-plan-07 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m goal-plan-08 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m goal-plan-09 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m goal-plan-10 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m goal-insight-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-insight-02 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m goal-insight-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-insight-04 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m goal-insight-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-insight-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-insight-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-insight-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-insight-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m goal-insight-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-02 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m project-timeline-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m team-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m team-02 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m team-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m team-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m team-05 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m team-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m team-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m team-08 — routes to the expected intent and tools[32m 2[2mms[22m[39m
+     [32m✓[39m team-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m team-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-02 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-03 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-04 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-06 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-07 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-08 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-09 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m specialist-10 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m additional-01 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m additional-02 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m additional-03 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m additional-04 — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m additional-05 — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m challenge-fa-create-colloquial — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m challenge-fa-instruction-not-create — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m challenge-fa-recommendation-order — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m challenge-fa-today-work — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m challenge-fa-defer-advice — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m challenge-fa-lighten-plan — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m challenge-en-instruction-not-create — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m challenge-en-create-task-natural — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m challenge-en-recommendation-order — routes to the expected intent and tools[32m 1[2mms[22m[39m
+     [32m✓[39m challenge-en-recommendation-start — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m challenge-en-defer-advice — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m challenge-en-lighten-plan — routes to the expected intent and tools[32m 0[2mms[22m[39m
+     [32m✓[39m keeps ordinal task follow-ups attached to the prior My Work list[32m 2[2mms[22m[39m
+     [32m✓[39m routes a task completion follow-up to the task updater[32m 1[2mms[22m[39m
+     [32m✓[39m routes a task follow-up move to the task updater without losing prior context[32m 1[2mms[22m[39m
+     [32m✓[39m does not invent a duration when scheduling an ordinal task follow-up[32m 0[2mms[22m[39m
+ [32m✓[39m tests/unit/agent-memory-policy.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 25[2mms[22m[39m
+ [32m✓[39m tests/unit/agent-history.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/modules/ai/chat-language.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m tests/unit/ai-provider-profile.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m tests/unit/calendar-crypto.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/common/utils/time.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 21[2mms[22m[39m
+ [32m✓[39m tests/unit/dialogue-lease.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/modules/auth/email-outbox-crypto.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m tests/unit/focus-time.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m tests/unit/password.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 541[2mms[22m[39m
+   [32m✓[39m password hashing [2m(3)[22m
+     [33m[2m✓[22m[39m verifies the right password and rejects the wrong one[33m 308[2mms[22m[39m
+ [32m✓[39m tests/unit/ai-schema.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [32m✓[39m tests/unit/conversation.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 7[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 3 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m tests/unit/ai-bilingual-stress-benchmark.test.ts[2m > [22m500-case bilingual AI stress benchmark[2m > [22mfa-route-instruction-3 — passes its production-path stress check
+[31m[1mAssertionError[22m: fa-route-instruction-3: intent expected general_assistance, got workspace_insight: expected [ Array(1) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "intent expected general_assistance, got workspace_insight",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m tests/unit/ai-bilingual-stress-benchmark.test.ts:[2m30:78[22m[39m
+    [90m 28|[39m   it.each(bilingualStressScenarios)("$id — passes its production-path …
+    [90m 29|[39m     const result = evaluateBilingualStressScenario(scenario);
+    [90m 30|[39m     expect(result.failures, `${scenario.id}: ${result.failures.join(";…
+    [90m   |[39m                                                                              [31m^[39m
+    [90m 31|[39m   });
+    [90m 32|[39m });
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m tests/unit/ai-bilingual-stress-benchmark.test.ts[2m > [22m500-case bilingual AI stress benchmark[2m > [22men-route-reschedule-7 — passes its production-path stress check
+[31m[1mAssertionError[22m: en-route-reschedule-7: intent expected workspace_insight, got planning: expected [ Array(1) ] to deeply equal [][39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- [][39m
+[31m+ [[39m
+[31m+   "intent expected workspace_insight, got planning",[39m
+[31m+ ][39m
+
+[36m [2m❯[22m tests/unit/ai-bilingual-stress-benchmark.test.ts:[2m30:78[22m[39m
+    [90m 28|[39m   it.each(bilingualStressScenarios)("$id — passes its production-path …
+    [90m 29|[39m     const result = evaluateBilingualStressScenario(scenario);
+    [90m 30|[39m     expect(result.failures, `${scenario.id}: ${result.failures.join(";…
+    [90m   |[39m                                                                              [31m^[39m
+    [90m 31|[39m   });
+    [90m 32|[39m });
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m tests/unit/ai-intent-benchmark.test.ts[2m > [22mAI intent reliability benchmark[2m > [22mreschedule-07 — routes to the expected intent and tools
+[31m[1mAssertionError[22m: expected 'planning' to be 'workspace_insight' // Object.is equality[39m
+
+Expected: [32m"workspace_insight"[39m
+Received: [31m"planning"[39m
+
+[36m [2m❯[22m tests/unit/ai-intent-benchmark.test.ts:[2m19:20[22m[39m
+    [90m 17|[39m     const tools = selectChatToolNames(intent, scenario.text);
+    [90m 18|[39m
+    [90m 19|[39m     expect(intent).toBe(scenario.intent);
+    [90m   |[39m                    [31m^[39m
+    [90m 20|[39m     for (const tool of scenario.includes ?? []) expect(tools, `${scena…
+    [90m 21|[39m     for (const tool of scenario.excludes ?? []) expect(tools, `${scena…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m64 passed[39m[22m[90m (66)[39m
+[2m      Tests [22m [1m[31m3 failed[39m[22m[2m | [22m[1m[32m1277 passed[39m[22m[90m (1280)[39m
+[2m   Start at [22m 15:48:58
+[2m   Duration [22m 21.16s[2m (import 44%, tests 35%, transform 14%, setup 4%, worker 3%)[22m
+
+[2m     Import [22m [33m190 modules were evaluated 409 times[39m[2m · 5.58s total, 44% of tracked time[22m
+[2m            [22m [2m~2.99s faster with [22m[33misolate: false[39m[2m — shared modules are evaluated once per worker instead of once per file[22m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-isolation[22m
+

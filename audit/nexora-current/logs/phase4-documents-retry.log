@@ -1,0 +1,4 @@
+{"capability":"documents","createStatus":201,"idPresent":true}
+{"capability":"documents.rereadOne","status":200,"matches":true}
+{"capability":"documents.rereadList","status":200,"contains":true}
+{"capability":"documents.deniedOtherUser","status":404}

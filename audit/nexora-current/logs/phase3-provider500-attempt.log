@@ -1,0 +1,6 @@
+{"setup":"provider500","label":"register","status":201,"ok":true}
+{"setup":"provider500","label":"non-stream greeting attempt","path":"/ai/chat","status":503,"ms":435,"contentType":"application/json; charset=utf-8","requestId":"87bd0e35-625b-42a1-bc05-7b3a7bbb612f","error":{"code":"AI_BUSY","message":"GapGPT is busy or rate-limited. Please try again shortly.","requestId":"87bd0e35-625b-42a1-bc05-7b3a7bbb612f"},"dataReplyChars":null}
+{"setup":"provider500","label":"non-stream messages after attempt","status":200,"count":1,"roles":["user"]}
+{"setup":"provider500","label":"stream greeting attempt","path":"/ai/chat/stream","status":503,"ms":166,"contentType":"application/json; charset=utf-8","requestId":"3f351d15-3bdb-463d-9f12-7ffc2a30e711","note":"non-SSE response (failure before headers)","error":{"code":"AI_BUSY","message":"GapGPT is busy or rate-limited. Please try again shortly.","requestId":"3f351d15-3bdb-463d-9f12-7ffc2a30e711"},"bodyHead":"{\"success\":false,\"error\":{\"code\":\"AI_BUSY\",\"message\":\"GapGPT is busy or rate-limited. Please try again shortly.\",\"requestId\":\"3f351d15-3bdb-463d-9f12-7ffc2a30e711\"}}"}
+{"setup":"provider500","label":"stream messages after attempt","status":200,"count":1,"roles":["user"]}
+ATTEMPT_DONE

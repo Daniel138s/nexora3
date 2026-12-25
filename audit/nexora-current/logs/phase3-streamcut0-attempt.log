@@ -1,0 +1,6 @@
+{"setup":"streamcut0","label":"register","status":201,"ok":true}
+{"setup":"streamcut0","label":"non-stream greeting attempt","path":"/ai/chat","status":200,"ms":467,"contentType":"application/json; charset=utf-8","requestId":"56e201ad-d624-41a9-9bf3-4a8a60f944c6","error":null,"dataReplyChars":19}
+{"setup":"streamcut0","label":"non-stream messages after attempt","status":200,"count":2,"roles":["user","assistant"]}
+{"setup":"streamcut0","label":"stream greeting attempt","path":"/ai/chat/stream","status":200,"ms":161,"contentType":"text/event-stream; charset=utf-8","requestId":"9bd82332-7481-4c82-9b60-2b14bb93f046","eventNames":["delta","done"],"socketEnded":true,"transportError":null,"errorEvent":null,"hasDone":true}
+{"setup":"streamcut0","label":"stream messages after attempt","status":200,"count":2,"roles":["user","assistant"]}
+ATTEMPT_DONE

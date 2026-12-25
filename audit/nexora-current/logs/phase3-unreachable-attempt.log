@@ -1,0 +1,6 @@
+{"setup":"unreachable","label":"register","status":201,"ok":true}
+{"setup":"unreachable","label":"non-stream greeting attempt","path":"/ai/chat","status":502,"ms":497,"contentType":"application/json; charset=utf-8","requestId":"90cb9ce8-2c82-4c86-8186-5cf7c58e8b51","error":{"code":"AI_UNAVAILABLE","message":"GapGPT is currently unreachable","requestId":"90cb9ce8-2c82-4c86-8186-5cf7c58e8b51"},"dataReplyChars":null}
+{"setup":"unreachable","label":"non-stream messages after attempt","status":200,"count":1,"roles":["user"]}
+{"setup":"unreachable","label":"stream greeting attempt","path":"/ai/chat/stream","status":503,"ms":177,"contentType":"application/json; charset=utf-8","requestId":"2cf5f17e-068a-4249-98ce-32d38e62b766","note":"non-SSE response (failure before headers)","error":{"code":"AI_PROVIDER_CIRCUIT_OPEN","message":"All configured AI providers are temporarily unavailable. Please try again shortly.","requestId":"2cf5f17e-068a-4249-98ce-32d38e62b766"},"bodyHead":"{\"success\":false,\"error\":{\"code\":\"AI_PROVIDER_CIRCUIT_OPEN\",\"message\":\"All configured AI providers are temporarily unavailable. Please try again shortly.\",\"requestId\":\"2cf5f17e-068a-4249-98ce-32d38e62b766\"}}"}
+{"setup":"unreachable","label":"stream messages after attempt","status":200,"count":1,"roles":["user"]}
+ATTEMPT_DONE

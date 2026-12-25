@@ -1,0 +1,6 @@
+{"setup":"providerdrop","label":"register","status":201,"ok":true}
+{"setup":"providerdrop","label":"non-stream greeting attempt","path":"/ai/chat","status":502,"ms":583,"contentType":"application/json; charset=utf-8","requestId":"8d65ab4f-1397-4ed4-93b3-0cb1c47f1847","error":{"code":"AI_UNAVAILABLE","message":"GapGPT is currently unreachable","requestId":"8d65ab4f-1397-4ed4-93b3-0cb1c47f1847"},"dataReplyChars":null}
+{"setup":"providerdrop","label":"non-stream messages after attempt","status":200,"count":1,"roles":["user"]}
+{"setup":"providerdrop","label":"stream greeting attempt","path":"/ai/chat/stream","status":502,"ms":168,"contentType":"application/json; charset=utf-8","requestId":"e309bed5-b875-4114-9e7f-a014034eacc5","note":"non-SSE response (failure before headers)","error":{"code":"AI_UNAVAILABLE","message":"GapGPT is currently unreachable","requestId":"e309bed5-b875-4114-9e7f-a014034eacc5"},"bodyHead":"{\"success\":false,\"error\":{\"code\":\"AI_UNAVAILABLE\",\"message\":\"GapGPT is currently unreachable\",\"requestId\":\"e309bed5-b875-4114-9e7f-a014034eacc5\"}}"}
+{"setup":"providerdrop","label":"stream messages after attempt","status":200,"count":1,"roles":["user"]}
+ATTEMPT_DONE

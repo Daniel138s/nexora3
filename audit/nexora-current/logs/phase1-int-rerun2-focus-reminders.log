@@ -1,0 +1,45 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+ [31m❯[39m tests/integration/focus-reminders.test.ts [2m([22m[2m10 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 67819[2mms[22m[39m
+   [32m✓[39m reminders [2m(4)[22m
+     [33m[2m✓[22m[39m creates a reminder, exposes it when due, snoozes it and dismisses it[33m 7926[2mms[22m[39m
+     [33m[2m✓[22m[39m serializes reminder state changes without invalid transitions[33m 7655[2mms[22m[39m
+     [33m[2m✓[22m[39m does not allow a future reminder to be claimed as delivered[33m 7395[2mms[22m[39m
+     [33m[2m✓[22m[39m isolates reminders and validates linked task ownership[33m 7525[2mms[22m[39m
+   [31m❯[39m focus sessions [2m(6)[22m
+     [33m[2m✓[22m[39m starts, pauses, resumes and completes a persisted focus session[33m 7596[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces one running session per user at the database boundary[33m 7417[2mms[22m[39m
+[31m     [31m×[31m serializes competing focus transitions without invalid states[39m[32m 22[2mms[22m[39m
+     [33m[2m✓[22m[39m allows the background timer monitor to complete a session only after its duration[33m 7330[2mms[22m[39m
+     [33m[2m✓[22m[39m saves a focus-quality rating for adaptive planning[33m 7538[2mms[22m[39m
+     [33m[2m✓[22m[39m does not allow another user to read or mutate a session[33m 7409[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m tests/integration/focus-reminders.test.ts[2m > [22mfocus sessions[2m > [22mserializes competing focus transitions without invalid states
+[31m[1mPrismaClientKnownRequestError[22m: 
+Invalid `prisma.$executeRawUnsafe()` invocation:
+
+
+Raw query failed. Code: `N/A`. Message: `Server has closed the connection.`[39m
+[90m [2m❯[22m vn.handleRequestError node_modules/@prisma/client/src/runtime/RequestHandler.ts:[2m238:13[22m[39m
+[90m [2m❯[22m vn.handleAndLogRequestError node_modules/@prisma/client/src/runtime/RequestHandler.ts:[2m184:12[22m[39m
+[90m [2m❯[22m vn.request node_modules/@prisma/client/src/runtime/RequestHandler.ts:[2m153:12[22m[39m
+[90m [2m❯[22m a node_modules/@prisma/client/src/runtime/getPrismaClient.ts:[2m1012:24[22m[39m
+[36m [2m❯[22m resetDb tests/helpers.ts:[2m13:3[22m[39m
+    [90m 11|[39m
+    [90m 12|[39m export async function resetDb() {
+    [90m 13|[39m   await prisma.$executeRawUnsafe('TRUNCATE "User", "AuditLog" RESTART …
+    [90m   |[39m   [31m^[39m
+    [90m 14|[39m }
+    [90m 15|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m9 passed[39m[22m[90m (10)[39m
+[2m   Start at [22m 16:34:04
+[2m   Duration [22m 68.79s[2m (tests 99%, import 1%)[22m
+

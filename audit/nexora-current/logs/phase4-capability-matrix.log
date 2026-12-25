@@ -1,0 +1,13 @@
+{"step":"register","aStatus":201,"bStatus":201,"aToken":true,"bToken":true}
+{"capability":"tasks","createStatus":201,"idPresent":true,"rereadOneStatus":200,"rereadOneMatches":true,"rereadListStatus":200,"rereadListContains":true,"deniedOtherUserStatus":404}
+{"capability":"projects","createStatus":201,"idPresent":true,"rereadOneStatus":200,"rereadOneMatches":true,"rereadListStatus":200,"rereadListContains":true,"deniedOtherUserStatus":404}
+{"capability":"documents","createStatus":400,"idPresent":false,"createError":"BAD_REQUEST"}
+{"capability":"goals","createStatus":201,"idPresent":true,"rereadOneStatus":200,"rereadOneMatches":true,"rereadListStatus":200,"rereadListContains":true,"deniedOtherUserStatus":404}
+{"capability":"conversations.create","status":201,"idPresent":true}
+{"capability":"ai.chat.greeting","status":200,"hasReply":false}
+{"capability":"conversations.messages.reread","status":200,"roles":["user","assistant"]}
+{"capability":"conversations.deniedOtherUser","status":404}
+{"capability":"workspaces.list","status":200,"count":1}
+{"capability":"tasks.noAuth","status":401}
+{"capability":"tasks.invalidBody","status":400,"code":"BAD_REQUEST"}
+{"step":"done","taskId":true,"projectId":true,"docId":false,"goalId":true}
