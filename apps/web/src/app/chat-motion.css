@@ -1091,3 +1091,59 @@
   .nx-chat-main.is-empty .nx-composer-area { top: calc(15vh + 122px); }
   .nx-composer-caption { justify-content: center; }
 }
+
+/* ---------- v18.68: full-bleed shell + subtle details ---------- */
+
+.app-main:has(.nx-chat-page) {
+  padding: 0;
+  height: calc(100dvh - 56px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.app-main:has(.nx-chat-page) > .app-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nx-chat-page { flex: 1; height: auto; min-height: 0; }
+.nx-chat-shell { border-radius: 0; box-shadow: none; }
+
+@media (max-width: 1023px) {
+  .app-main:has(.nx-chat-page) { height: calc(100dvh - 60px); }
+}
+@media (max-width: 767px) {
+  .app-main:has(.nx-chat-page) { height: calc(100dvh - 118px); }
+}
+
+.nx-head-copy h1 { display: flex; align-items: center; gap: 4px; }
+.nx-head-chevron { color: var(--nx-faint); flex: 0 0 auto; }
+
+.nx-conv-row.is-selected .nx-conv-select { background: #ececec; }
+:root[data-theme="dark"] .nx-conv-row.is-selected .nx-conv-select { background: #2f2f2f; }
+
+.nx-conv-list::-webkit-scrollbar,
+.nx-chat-scroll::-webkit-scrollbar,
+.nx-context::-webkit-scrollbar { width: 8px; }
+.nx-conv-list::-webkit-scrollbar-thumb,
+.nx-chat-scroll::-webkit-scrollbar-thumb,
+.nx-context::-webkit-scrollbar-thumb { background: transparent; border: none; }
+.nx-conv-list:hover::-webkit-scrollbar-thumb,
+.nx-chat-scroll:hover::-webkit-scrollbar-thumb,
+.nx-context:hover::-webkit-scrollbar-thumb {
+  background: var(--nx-line);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.nx-dictation-chip {
+  min-height: 28px;
+  padding-inline: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--nx-faint);
+  font-weight: 600;
+}
+.nx-dictation-chip:hover:not(:disabled) { background: var(--nx-hover); color: var(--nx-ink); }
+.nx-dictation-chip.is-on { background: var(--nx-bubble); color: var(--nx-ink); }

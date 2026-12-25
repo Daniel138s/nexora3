@@ -1,4 +1,8 @@
-## Current frontend — v18.67.0 / Chat Professional Polish
+## Current frontend — v18.68.0 / Chat Full-Bleed Polish
+
+The chat page no longer renders as a floating card inside the app padding: it now fills the main area edge-to-edge (height from the topbar to the viewport bottom, radius/shadow removed) exactly like ChatGPT. Dictation options in the caption row became subtle ghost text buttons instead of loose pills, scrollbars are invisible until hovered, the selected conversation is clearly differentiated, and the header title gained a selector-style chevron. See `NEXORA_V18_68_CHAT_FULLBLEED_FA.md`.
+
+## Previous frontend — v18.67.0 / Chat Professional Polish
 
 Follow-up polish on the ChatGPT-style chat from real usage: the global textarea focus ring no longer draws a box inside the pill composer, dictation options (language + auto-send) moved out of the pill into the caption row so the composer is just `+`, text, mic and send, and the empty-chat screen now groups the heading, suggestion pills and composer together in the centre (ChatGPT new-chat layout) instead of pinning the composer to the bottom over a void. Header, sidebar selection and shell shadow were also cleaned up. See `NEXORA_V18_67_CHAT_POLISH_FA.md`.
 

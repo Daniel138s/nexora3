@@ -7,6 +7,7 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowDown,
+  ChevronDown,
   ArrowRight,
   ArrowUp,
   CalendarClock,
@@ -701,7 +702,7 @@ export function AssistantProductPage() {
           <section className={`nx-chat-main${!conversationId && !pendingQuestion ? " is-empty" : ""}`}>
             <div className="nx-chat-head">
               <div className="nx-head-id">
-                <div className="nx-head-copy"><h1>NEXORA AI Assistant</h1></div>
+                <div className="nx-head-copy"><h1>NEXORA AI Assistant<ChevronDown size={15} className="nx-head-chevron" /></h1></div>
               </div>
             <div className="nx-head-tools">
                 <Link href="/agent" className="nx-icon-btn" aria-label={t("اجرای مأموریت", "Run a mission")} title={t("اجرای مأموریت", "Run a mission")}><WandSparkles size={16} /></Link>
