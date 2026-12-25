@@ -907,7 +907,7 @@ export function AssistantProductPage() {
                     <div className="nx-msg">
                       
                       <div className="nx-bubble-ai">
-                        {streamedAnswer ? <AssistantMessage content={streamedAnswer} /> : <div className="nx-thinking"><span className="nx-dots"><i /><i /><i /></span><span>{t("در حال بررسی زمینه و آماده‌سازی پاسخ…", "Thinking through your workspace context…")}</span></div>}
+                        {streamedAnswer ? <AssistantMessage content={streamedAnswer} /> : <div className="nx-thinking"><span className="nx-thinking-avatar" aria-hidden="true"><Sparkles size={13} /></span><span>{t("در حال بررسی زمینه و آماده‌سازی پاسخ…", "Thinking through your workspace context…")}</span><span className="nx-dots" aria-hidden="true"><i /><i /><i /></span></div>}
                         <span className="nx-stream-cursor" />
                       </div>
                     </div>

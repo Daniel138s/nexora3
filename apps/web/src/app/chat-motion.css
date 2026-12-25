@@ -1523,3 +1523,72 @@
 .nx-composer .nx-speak-btn,
 .nx-send-btn { flex: none; }
 .nx-composer-tools { flex-wrap: nowrap; }
+
+/* ============================================================
+   NEXORA v18.82 — PROFESSIONAL POLISH PASS.
+   Full-bleed canvas (no inset card frame), 896px conversation
+   column per the Pro handoff, restrained user bubbles, a
+   calm thinking indicator (soft pulse, no bounce), frosted
+   header, and a layered-shadow composer. Motion stays
+   functional only; reduced-motion rules above still apply.
+   ============================================================ */
+
+/* Full-bleed: remove the generic page frame around chat. */
+.app-main:has(.nx-chat-page) { padding: 0; }
+.app-main:has(.nx-chat-page) .app-content { padding: 0; max-width: none; margin: 0; }
+.nx-chat-page { background: var(--nx-pro-canvas); }
+.nx-chat-shell { background: transparent; border-radius: 0; box-shadow: none; }
+.nx-chat-main { background: transparent; }
+
+/* Conversation column: 896px per handoff, airy rhythm. */
+.nx-thread { width: min(100%, 896px); padding: 28px 24px 48px; gap: 30px; }
+.nx-composer { width: min(100%, 896px); border-radius: 24px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 12px 32px -16px rgba(16, 24, 40, .16); }
+.nx-composer:focus-within { border-color: #c3c8d2; box-shadow: 0 0 0 3px rgba(48, 53, 60, .08), 0 18px 44px -18px rgba(16, 24, 40, .2); }
+
+/* Frosted assistant header. */
+.nx-chat-head { background: rgba(255, 255, 255, .85); backdrop-filter: saturate(1.5) blur(14px); -webkit-backdrop-filter: saturate(1.5) blur(14px); }
+.nx-head-badge { box-shadow: 0 1px 3px rgba(16, 24, 40, .22), inset 0 1px 0 rgba(255, 255, 255, .16); }
+.nx-head-copy h1 { font-weight: 650; letter-spacing: -.01em; }
+.nx-status.is-busy span { background: #a6abb6; animation: nx-status-pulse 1.4s ease-in-out infinite; }
+@keyframes nx-status-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+/* User bubble: quiet soft rectangle, never a stretched capsule. */
+.nx-row.is-user .nx-msg { max-width: 72%; }
+.nx-bubble-user { border-radius: 20px; padding: 11px 18px; font-size: 15px; line-height: 1.8; background: var(--nx-bubble); }
+
+/* Assistant text in the thread: calm reading rhythm (FA + EN). */
+.nx-bubble-ai { font-size: 15.5px; line-height: 1.78; }
+.nx-chat-page .assistant-markdown { font-size: 15.5px; line-height: 1.78; }
+
+/* Thinking indicator: avatar chip + label + trailing soft dots. */
+.nx-thinking { gap: 10px; font-size: 13.5px; color: var(--nx-pro-muted); }
+.nx-thinking-avatar {
+  display: grid; place-items: center; flex: none;
+  width: 26px; height: 26px; border-radius: 999px;
+  background: var(--nx-pro-ink); color: #fff;
+  box-shadow: 0 1px 3px rgba(16, 24, 40, .22), inset 0 1px 0 rgba(255, 255, 255, .16);
+}
+.nx-dots i { width: 6px; height: 6px; background: var(--nx-pro-faint); animation: nx-dot-pulse 1.3s ease-in-out infinite; }
+@keyframes nx-dot-pulse { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+
+/* Composer toolbar + send states. */
+.nx-composer .nx-attach-btn,
+.nx-composer .nx-mic-btn,
+.nx-composer .nx-speak-btn { border-radius: 10px; }
+.nx-send-btn:disabled { background: #edeef2; color: #a6abb6; opacity: 1; }
+.nx-caption { padding-top: 10px; }
+
+/* Welcome cards: quiet lift on hover (transform comes from motion). */
+.nx-welcome .nx-suggest-pill { transition: border-color .15s ease, background .15s ease, box-shadow .15s ease; }
+.nx-welcome .nx-suggest-pill:hover { box-shadow: 0 10px 24px -14px rgba(16, 24, 40, .22); }
+
+/* Dark mirrors. */
+:root[data-theme="dark"] .nx-chat-page { background: #171717; }
+:root[data-theme="dark"] .nx-chat-head { background: rgba(23, 23, 23, .85); }
+:root[data-theme="dark"] .nx-composer:focus-within { border-color: rgba(255, 255, 255, .28); box-shadow: 0 0 0 3px rgba(255, 255, 255, .08), 0 18px 44px -18px rgba(0, 0, 0, .5); }
+:root[data-theme="dark"] .nx-send-btn:disabled { background: #2f2f2f; color: #6e6e6e; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-status.is-busy span,
+  .nx-dots i { animation: none; }
+}

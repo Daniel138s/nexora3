@@ -1,4 +1,8 @@
-## Current frontend fix — v18.81.0 / Chat Shell Grid Repair
+## Current frontend — v18.82.0 / Professional Polish Pass
+
+The repaired layout still felt amateur next to the supplied Figma, so the chat surface got a full polish pass: full-bleed canvas (the generic 30px/54px page frame and inset-card shell are removed under the chat page; header is frosted white with blur), the conversation column widened to the handoff's 896px (thread + composer), quieter user bubbles (20px radius soft rectangle, max 72% width, 15px/1.8), calmer assistant text rhythm (15.5px/1.78 for FA+EN), a premium thinking indicator (graphite sparkle avatar chip + label + trailing soft-pulse dots, replacing the bouncing dots), a layered-shadow composer with a neutral graphite focus ring, refined send/disabled states, a pulsing busy status dot, welcome-card hover lift, dark-mode mirrors, reduced-motion coverage, and removal of the rail's stray edge indicator dash. See `NEXORA_V18_82_POLISH_FA.md`.
+
+## Previous frontend fix — v18.81.0 / Chat Shell Grid Repair
 
 The v18.79 Pro redesign turned conversation history into a fixed slide-over drawer, but `.nx-chat-shell` still declared the legacy `264px minmax(0,1fr)` grid. With the sidebar out of grid flow, the main column auto-placed into the 264px track and the entire chat surface (header, thread, composer) collapsed into a narrow strip on desktop. The shell grid is repaired: the main column always owns the flexible track, the workspace-context panel keeps its 320px column on desktop (`has-context`, ≥981px) and stays a fixed overlay on small screens, mobile main spans both legacy rows, and composer toolbar controls no longer squeeze/wrap (`flex: none`, nowrap). The rail active indicator was nudged inside the rail edge. See `NEXORA_V18_81_LAYOUT_FIX_FA.md`.
 
