@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Check } from "lucide-react";
 
 /** A small, safe Markdown renderer for assistant replies (no HTML is ever injected). */
 function inlineMarkdown(value: string): ReactNode[] {
@@ -151,7 +152,14 @@ export function AssistantMessage({ content }: { content: string }) {
         }
         if (block.type === "list") {
           const List = block.ordered ? "ol" : "ul";
-          return <List key={index} className="assistant-markdown-list">{block.items.map((item, itemIndex) => <li key={itemIndex}>{inlineMarkdown(item)}</li>)}</List>;
+          return <List key={index} className="assistant-markdown-list">{block.items.map((item, itemIndex) => {
+          const task = item.match(/^\[([ xX])\]\s+(.*)$/);
+          if (task) {
+            const done = task[1]!.toLowerCase() === "x";
+            return <li key={itemIndex} className={done ? "nx-task-item is-done" : "nx-task-item"}><span className="nx-task-box" aria-hidden="true">{done && <Check size={12} strokeWidth={3} />}</span><span className="nx-task-text">{inlineMarkdown(task[2]!)}</span></li>;
+          }
+          return <li key={itemIndex}>{inlineMarkdown(item)}</li>;
+        })}</List>;
         }
         if (block.type === "table") {
           return (

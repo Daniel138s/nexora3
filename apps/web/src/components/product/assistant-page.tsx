@@ -6,6 +6,7 @@ import { AnimatePresence, MotionConfig, motion, type Variants } from "motion/rea
 import Link from "next/link";
 import {
   AlertCircle,
+  ArrowDown,
   ArrowRight,
   ArrowUp,
   CalendarClock,
@@ -253,6 +254,8 @@ export function AssistantProductPage() {
   const [regeneratingMessageId, setRegeneratingMessageId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{ kind: "success" | "error" | "info"; message: string } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [showScrollDown, setShowScrollDown] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const historyWrapRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -678,7 +681,6 @@ export function AssistantProductPage() {
                   {group.items.map((conversation) => (
                     <motion.div key={conversation.id} className={`nx-conv-row ${conversation.id === conversationId ? "is-selected" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={nxSpring}>
                       <button type="button" className="nx-conv-select" disabled={busy} onClick={() => chooseConversation(conversation.id)}>
-                        {conversation.id === conversationId && <motion.span className="nx-conv-active-bar" layoutId="nx-active-conv" transition={nxSpring} />}
                         <span className="nx-conv-icon"><Sparkles size={15} /></span>
                         <span className="nx-conv-copy"><strong>{conversation.title}</strong><small>{conversation.preview || t("گفتگوی جدید", "New conversation")}</small></span>
                         <time>{formatMessageTime(conversation.lastMessageAt, locale, timezone)}</time>
@@ -699,10 +701,9 @@ export function AssistantProductPage() {
           <section className="nx-chat-main">
             <div className="nx-chat-head">
               <div className="nx-head-id">
-                <motion.span className="nx-orb nx-orb-sm" whileHover={{ rotate: 10, scale: 1.08 }} whileTap={{ scale: 0.94 }} transition={nxSpring}><Sparkles size={17} /></motion.span>
-                <div className="nx-head-copy"><h1>NEXORA AI Assistant</h1><p>{t("دستیار شخصی تو برای برنامه‌ریزی و پیش‌بردن کارها.", "Your personal productivity partner.")}</p></div>
+                <div className="nx-head-copy"><h1>NEXORA AI Assistant</h1></div>
               </div>
-              <div className="nx-head-tools">
+            <div className="nx-head-tools">
                 <Link href="/agent" className="nx-icon-btn" aria-label={t("اجرای مأموریت", "Run a mission")} title={t("اجرای مأموریت", "Run a mission")}><WandSparkles size={16} /></Link>
                 <div className="nx-history-wrap" ref={historyWrapRef}>
                   <button type="button" className={`nx-icon-btn ${historyOpen ? "is-open" : ""}`} aria-label={t("تاریخچه", "History")} title={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={busy} onClick={() => { setHistoryOpen((open) => !open); setConversationMenuId(null); document.getElementById("assistant-conversation-sidebar")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }}><History size={16} /></button>
@@ -712,23 +713,18 @@ export function AssistantProductPage() {
               </div>
             </div>
 
-            <div className="nx-chat-scroll" role="log" aria-live="polite" aria-relevant="additions text">
+            <div ref={scrollRef} className="nx-chat-scroll" role="log" aria-live="polite" aria-relevant="additions text" onScroll={(event) => { const el = event.currentTarget; setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 260); }}>
               <div className="nx-thread">
                 {messages.isPending && conversationId && <div className="nx-chat-loading"><span className="nx-dots"><i /><i /><i /></span>{t("در حال دریافت گفتگو…", "Loading conversation…")}</div>}
                 {messages.isError && conversationId && <div className="nx-inline-error"><AlertCircle size={17} /><div><strong>{t("گفتگو بارگذاری نشد", "Conversation could not be loaded")}</strong><p>{messages.error.message}</p></div><button type="button" className="nx-btn-ghost" onClick={() => void messages.refetch()}>{t("تلاش دوباره", "Retry")}</button></div>}
 
                 <AnimatePresence mode="wait">
                   {!conversationId && !pendingQuestion && (
-                    <motion.div key="nx-welcome" className="nx-welcome" initial="hidden" animate="show" exit={{ opacity: 0, y: -10, transition: { duration: 0.18 } }} variants={nxStagger}>
-                      <motion.span variants={nxFadeUp}><motion.span className="nx-welcome-orb" animate={{ y: [0, -8, 0], rotate: [0, 3, 0] }} transition={{ duration: 4.5, repeat: Infinity, ease: "easeInOut" }}><Sparkles size={27} /></motion.span></motion.span>
-                      <motion.p className="nx-eyebrow" variants={nxFadeUp}>NEXORA INTELLIGENCE</motion.p>
+                    <motion.div key="nx-welcome" className="nx-welcome" initial="hidden" animate="show" exit={{ opacity: 0, y: -8, transition: { duration: 0.16 } }} variants={nxStagger}>
                       <motion.h2 className="nx-welcome-title" variants={nxFadeUp}>{t("از کجا شروع کنیم؟", "What would you like to work on?")}</motion.h2>
-                      <motion.p className="nx-welcome-copy" variants={nxFadeUp}>{t("درباره وظایف، پروژه‌ها یا برنامه‌ات بپرس. NEXORA فقط از اطلاعاتی استفاده می‌کند که در فضای کاری به آن دسترسی دارد.", "Ask about your tasks, projects or schedule. NEXORA uses only the workspace information it can access.")}</motion.p>
-                      <motion.div className="nx-prompt-grid" variants={nxStagger}>
+                      <motion.div className="nx-suggest-row" variants={nxStagger}>
                         {promptSuggestions.map((suggestion) => (
-                          <motion.button key={suggestion.label} type="button" className="nx-prompt-card" disabled={busy} variants={nxFadeUp} whileHover={{ y: -4, scale: 1.02 }} transition={nxSpringBouncy} whileTap={{ scale: 0.98 }} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}>
-                            <span className="nx-prompt-icon">{suggestion.icon}</span><strong>{suggestion.label}</strong><ArrowRight size={14} className="nx-prompt-arrow" />
-                          </motion.button>
+                          <motion.button key={suggestion.label} type="button" className="nx-suggest-pill" disabled={busy} variants={nxFadeUp} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={nxSpring} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}>{suggestion.label}</motion.button>
                         ))}
                       </motion.div>
                     </motion.div>
@@ -737,17 +733,16 @@ export function AssistantProductPage() {
 
                 {(messages.data ?? []).filter((item) => item.id !== regeneratingMessageId).map((item, index) => (
                   <motion.div key={item.id} className={`nx-row ${item.role === "user" ? "is-user" : "is-assistant"}`} initial={{ opacity: 0, y: 18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...nxSpringBouncy, delay: Math.min(index * 0.03, 0.3) }}>
-                    {item.role === "assistant" && <motion.span className="nx-orb" whileHover={{ scale: 1.12, rotate: -6 }} transition={nxSpringBouncy}><Sparkles size={16} /></motion.span>}
                     <div className="nx-msg">
-                      <div className="nx-meta">
-                        <strong>{item.role === "assistant" ? "NEXORA" : user?.name ?? t("شما", "You")}</strong>
-                        <time>{formatMessageTime(item.createdAt, locale, timezone)}</time>
-                        {item.role === "assistant" && <button type="button" className="nx-copy-btn" aria-label={t("کپی پاسخ", "Copy response")} onClick={() => void copyMessage(item.id, item.content)}>{copiedMessageId === item.id ? <Check size={13} /> : <Copy size={13} />}{copiedMessageId === item.id && <span>{t("کپی شد", "Copied")}</span>}</button>}
-                      </div>
                       <div className={item.role === "assistant" ? "nx-bubble-ai" : "nx-bubble-user"}>{item.role === "assistant" ? <AssistantMessage content={item.content} /> : <p dir="auto">{item.content}</p>}</div>
                       {item.role === "assistant" && item.semanticIntent && item.semanticIntent.route !== "general_assistance" && item.semanticIntent.confidence >= 0.66 && <div className="nx-intent-chip" title={t("این فقط برداشت اولیه از نوع درخواست است و مجوز اجرای عملیات محسوب نمی‌شود.", "This is an initial interpretation of the request, not authorization to execute an action.")}><Sparkles size={11} className="nx-intent-icon" /><span>{t("برداشت درخواست", "Detected request")}</span><strong>{semanticIntentDisplay(item.semanticIntent, t)}</strong>{item.semanticIntent.operation === "mixed" && <span className="nx-intent-multi">{t("چندمرحله‌ای", "Multi-step")}</span>}</div>}
                       {item.role === "assistant" && item.toolsUsed.length > 0 && <div className="nx-tools"><CheckCircle2 size={12} /><span className="nx-tools-label">{t("ابزارهای استفاده‌شده", "Tools used")}</span>{item.toolsUsed.slice(0, 3).map((tool, toolIndex) => <span className="nx-tool-chip" key={`${tool}-${toolIndex}`}>{toolDisplayLabel(tool, t)}</span>)}{item.toolsUsed.length > 3 && <span className="nx-tool-more">+{item.toolsUsed.length - 3}</span>}</div>}
-                      {item.role === "assistant" && item.id === latestStoredMessage?.id && canRegenerateLastReply && <div className="nx-msg-actions"><button type="button" disabled={busy} onClick={() => void regenerateLastResponse()}><RefreshCw size={12} />{t("تولید دوباره", "Regenerate")}</button></div>}
+                      {item.role === "assistant" && (
+                        <div className="nx-msg-actions">
+                          <button type="button" aria-label={t("کپی پاسخ", "Copy response")} onClick={() => void copyMessage(item.id, item.content)}>{copiedMessageId === item.id ? <Check size={14} /> : <Copy size={14} />}{copiedMessageId === item.id && <span>{t("کپی شد", "Copied")}</span>}</button>
+                          {item.id === latestStoredMessage?.id && canRegenerateLastReply && <button type="button" disabled={busy} onClick={() => void regenerateLastResponse()}><RefreshCw size={14} />{t("تولید دوباره", "Regenerate")}</button>}
+                        </div>
+                      )}
                     </div>
                   </motion.div>
                 ))}
@@ -755,7 +750,7 @@ export function AssistantProductPage() {
                 {pendingQuestion && (
                   <motion.div key="nx-pending-user" className="nx-row is-user" initial={{ opacity: 0, y: 18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
                     <div className="nx-msg">
-                      <div className="nx-meta"><strong>{user?.name ?? t("شما", "You")}</strong><time>{t("اکنون", "Just now")}</time></div>
+                      
                       <div className="nx-bubble-user"><p dir="auto">{pendingQuestion}</p></div>
                     </div>
                   </motion.div>
@@ -763,9 +758,8 @@ export function AssistantProductPage() {
 
                 {(streamedAnswer || chat.isPending) && (
                   <motion.div key="nx-streaming" className="nx-row is-assistant" initial={{ opacity: 0, y: 14, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
-                    <span className="nx-orb nx-orb-live"><Sparkles size={16} /></span>
                     <div className="nx-msg">
-                      <div className="nx-meta"><strong>NEXORA</strong><time>{t("اکنون", "Just now")}</time></div>
+                      
                       <div className="nx-bubble-ai">
                         {streamedAnswer ? <AssistantMessage content={streamedAnswer} /> : <div className="nx-thinking"><span className="nx-dots"><i /><i /><i /></span><span>{t("در حال بررسی زمینه و آماده‌سازی پاسخ…", "Thinking through your workspace context…")}</span></div>}
                         <span className="nx-stream-cursor" />
@@ -827,19 +821,14 @@ export function AssistantProductPage() {
               </div>
             </div>
 
+            <AnimatePresence>
+              {showScrollDown && (
+                <motion.button key="nx-scroll-down" type="button" className="nx-scroll-down" aria-label={t("اسکرول به پایین", "Scroll to bottom")} onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })} initial={{ opacity: 0, y: 8, scale: 0.9, x: "-50%" }} animate={{ opacity: 1, y: 0, scale: 1, x: "-50%" }} exit={{ opacity: 0, y: 8, scale: 0.9, x: "-50%" }} transition={nxSpring}><ArrowDown size={16} /></motion.button>
+              )}
+            </AnimatePresence>
             <div className="nx-composer-area">
-              <AnimatePresence initial={false}>
-                {!message.trim() && (
-                  <motion.div key="nx-chips" className="nx-chips" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}>
-                    {promptSuggestions.map((suggestion) => (
-                      <motion.button key={suggestion.label} type="button" className="nx-chip" disabled={busy} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }} transition={nxSpring} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}>
-                        <span>{suggestion.icon}</span>{suggestion.label}
-                      </motion.button>
-                    ))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-              <motion.form className="nx-composer" onSubmit={(event) => void submit(event)} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...nxSpringBouncy, delay: 0.08 }}>
+<motion.form className="nx-composer" onSubmit={(event) => void submit(event)} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...nxSpringBouncy, delay: 0.08 }}>
+                <motion.button type="button" className="nx-plus-btn" onClick={newChat} disabled={busy} whileTap={{ scale: 0.9 }} transition={nxSpring} aria-label={t("گفتگوی جدید", "New chat")} title={t("گفتگوی جدید", "New chat")}><Plus size={19} /></motion.button>
                 <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={busy} />
                 {dictation.supported && dictation.listening && (
                   <span className="nx-dictation-level" aria-hidden="true">
@@ -886,8 +875,7 @@ export function AssistantProductPage() {
                 )}
               </AnimatePresence>
               <div className="nx-composer-caption">
-                <span>{t("Enter برای ارسال · Shift + Enter برای خط جدید", "Enter to send · Shift + Enter for a new line")}</span>
-                <span><Sparkles size={13} />{t("تغییرات فقط با تأیید تو اجرا می‌شوند", "Actions require your approval")}</span>
+                <span>{t("با Enter ارسال می‌شود · تغییرات فقط با تأیید تو اجرا می‌شوند", "Enter to send · Actions are applied only with your approval")}</span>
               </div>
             </div>
           </section>

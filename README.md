@@ -1,4 +1,8 @@
-## Current frontend — v18.65.0 / Chat Voice Dictation + Amplified Motion
+## Current frontend — v18.66.0 / ChatGPT-Style Chat
+
+The assistant chat now follows the ChatGPT visual language exactly: assistant answers are plain flowing text in a narrow centred column (no bubbles, avatars or name/time labels), user messages sit in a soft grey pill bubble on the inline-end side, the composer is a single pill with a `+` new-chat button, ghost mic button and a black circular send button (grey when disabled), and a floating scroll-to-bottom button appears when you scroll up. The conversation sidebar is minimal (plain titles, hover highlight), the welcome screen is a large centred heading with suggestion pills, and Markdown renders ChatGPT-style — spacious headings, clean bordered tables, dark code blocks, and GitHub-style task lists with circular checkboxes. Subtle Motion springs remain for entrances and micro-interactions. See `NEXORA_V18_66_CHATGPT_STYLE_FA.md`.
+
+## Previous frontend — v18.65.0 / Chat Voice Dictation + Amplified Motion
 
 Voice dictation from the v18.62 assistant branch was ported into the redesigned chat: a mic button in the composer with a pulsing recording ring, live loudness bars, a Persian-first language switch (persisted), optional auto-send, an interim-transcript status line, and localized error messages (the button only appears in secure contexts with Web Speech support). Motion was also amplified: bouncy spring entrances with overshoot for messages and cards, a rotating conic ring and float loop on the welcome orb, animated ambient gradient blobs, staggered context cards, and prompt chips that collapse with an animated height transition once typing starts. See `NEXORA_V18_65_CHAT_VOICE_MOTION_FA.md`.
 
