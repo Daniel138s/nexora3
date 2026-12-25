@@ -157,4 +157,28 @@ describe("tool catalog understandability (v18.90)", () => {
     expect(byName.get("create_task")).toContain("calendarBlock");
     expect(byName.get("search_workspace")).toContain("instead of guessing");
   });
+
+  it("covers the whole project: goal structure, drafts, pending actions, reminders (v18.91)", () => {
+    expect(ALL_TOOL_NAMES.length).toBe(53);
+    expect(READ_TOOL_NAMES.length).toBe(24);
+    expect(WRITE_TOOL_NAMES.length).toBe(29);
+    for (const name of ["create_goal", "update_goal", "delete_goal", "create_key_result", "update_key_result_value",
+      "delete_key_result", "create_milestone", "update_milestone", "delete_milestone", "apply_goal_plan",
+      "list_pending_actions", "list_goal_plan_drafts", "list_reminders", "create_reminder",
+      "list_focus_sessions", "create_focus_session", "update_focus_session", "list_notifications",
+      "mark_notification_read", "mark_all_notifications_read"]) {
+      expect(ALL_TOOL_NAMES, name).toContain(name);
+      expect(getTool(name)?.description.length, name).toBeGreaterThanOrEqual(70);
+    }
+    const byName = new Map(toolDefinitions().map((tool) => [tool.name, tool.description]));
+    expect(byName.get("list_goals")).toContain("create_goal");
+    expect(byName.get("create_goal")).toContain("create_key_result");
+    expect(byName.get("create_key_result")).toContain("update_key_result_value");
+    expect(byName.get("apply_goal_plan")).toContain("list_goal_plan_drafts");
+    expect(byName.get("propose_goal_plan")).toContain("apply_goal_plan");
+    expect(byName.get("list_pending_actions")).toContain("approve");
+    expect(byName.get("create_focus_session")).toContain("update_focus_session");
+    expect(byName.get("list_notifications")).toContain("mark_notification_read");
+    expect(byName.get("mark_notification_read")).toContain("list_notifications");
+  });
 });

@@ -4,7 +4,7 @@ import {
   conversationUnderstandingTools,
   type ConversationUnderstanding,
 } from "./conversation-understanding.js";
-import { selectChatToolNames, withCoreReadTools, type ChatContextIntent } from "./chat-context-router.js";
+import { CORE_READ_TOOL_NAMES, selectChatToolNames, withFullToolCatalog, type ChatContextIntent } from "./chat-context-router.js";
 import type { SemanticIntentFrame } from "./semantic-intent.js";
 
 export type ConversationPlanInput = {
@@ -79,12 +79,16 @@ export function resolveConversationPlan(input: ConversationPlanInput): Conversat
         evidence: [...interpretedSemanticIntent.evidence, "unconfirmed-write-blocked"],
       }
     : interpretedSemanticIntent;
+  // Agent-first offering (v18.91): work turns expose the complete toolbox so
+  // the model chooses by intent rather than by keyword cues. An unconfirmed
+  // (inferred/hypothetical) write still cannot prepare actions — reads only,
+  // so the model can look things up and ask one clarifying question.
   const selectedToolNames = blocksUnconfirmedWrite
-    ? []
-    : withCoreReadTools(intent, [...new Set([
+    ? [...CORE_READ_TOOL_NAMES]
+    : withFullToolCatalog(intent, [...new Set([
         ...selectChatToolNames(intent, input.contextText),
         ...conversationUnderstandingTools(understanding),
-      ])]);
+      ])], interpretedSemanticIntent.domains.length > 0);
 
   return {
     intent,

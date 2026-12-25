@@ -78,6 +78,7 @@ import {
   selectModelHistory,
   shouldLoadDecisionBriefing,
   withCoreReadTools,
+  withFullToolCatalog,
   shouldLoadMemories,
   shouldLoadSituation,
 } from "../chat-context-router.js";
@@ -1452,31 +1453,18 @@ async function completeChat(
     ? conversationPlan.selectedToolNames.filter((name) => getTool(name)?.mode === "read")
     : conversationPlan.selectedToolNames;
   if (goalPlanRequest) selectedNames = ["propose_goal_plan"];
-  else if (goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0) {
-    selectedNames = ["propose_schedule", "commit_schedule"];
-  } else if (goalContextRelevant && activeGoalForTurn) {
-    // Goal-relevant turns keep the goal toolbox available instead of
-    // starving the model of tools (v18.90): inspect/intelligence reads,
-    // a fresh draft when a deadline is known and none exists yet, and
-    // scheduling once a plan is applied with real tasks.
-    selectedNames = [
-      "list_goals",
-      "goal_intelligence",
-      "get_my_work_calendar",
-      "list_my_work_tasks",
-      ...((activeGoalForTurn.planStatus === "not_generated" || activeGoalForTurn.planStatus === "stale")
-        && (activeGoalForTurn.targetDate || activeGoalForTurn.targetDurationDays || activeGoalForTurn.planWeeks)
-        ? ["propose_goal_plan"] : []),
-      ...(activeGoalForTurn.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0
-        ? ["propose_schedule", "commit_schedule"] : []),
-    ];
-  }
-  // Agent-first offering (v18.90): on workspace turns the model always sees
-  // the full read catalog so it can discover facts and resolve ids itself;
-  // narrow fully-specified write selections stay narrow, and the forced
-  // goal-plan round keeps its single-tool focus.
-  if (intent !== "general_assistance" && !goalPlanRequest) {
-    selectedNames = withCoreReadTools(intent, selectedNames);
+  // Agent-first offering (v18.91): every work turn exposes the complete
+  // toolbox (47 tools covering tasks, calendar, goals/KRs/milestones,
+  // projects, routines, documents, team, reminders, drafts and pending
+  // actions) so the model picks tools by intent — keyword phrasing is never
+  // required for a capability to exist. The forced goal-plan round keeps
+  // its single-tool focus (v18.89), and completed-task read follow-ups stay
+  // read-only. Required-tool forcing for fully-specified actions (exact
+  // calendar writes, resolved-id mutations) is unchanged.
+  if (!goalPlanRequest) {
+    selectedNames = isCompletedTaskReadFollowUp
+      ? withCoreReadTools("workspace_insight", selectedNames)
+      : withFullToolCatalog(intent, selectedNames, semanticIntent.domains.length > 0);
   }
   if (isCompletedTaskReadFollowUp) {
     logger.info({
@@ -2484,14 +2472,19 @@ async function completeChat(
   // Do not let a model guess whether "9–10" means morning or evening. This
   // guard runs before any model/tool call and keeps the clarification in the
   // same saved conversation so the answer can resume the original request.
-  if (hasConflictingNoonRange(resolvedCalendarText) && (selectedNames.includes("create_task") || selectedNames.includes("commit_schedule") || Boolean(pendingTaskAction))) {
+  // Agent-first (v18.91): "create_task is offered" no longer proves this is
+  // a task turn (the full catalog is offered on work turns). Task-specific
+  // deterministic detours gate on the understood domain instead.
+  const turnIsTaskDomain = semanticIntent.domains.includes("task")
+    || Boolean(trustedConversationUnderstanding?.domains.includes("task"));
+  if (hasConflictingNoonRange(resolvedCalendarText) && (turnIsTaskDomain || semanticIntent.domains.includes("calendar") || Boolean(pendingTaskAction))) {
     const clarification = chatLocale === "fa"
       ? "ساعت «ظهر» با بازهٔ ۶ تا ۷ سازگار نیست. منظورت ۶ تا ۷ عصر (۱۸:۰۰ تا ۱۹:۰۰) است یا ۱۲:۰۰ تا ۱۳:۰۰؟"
       : "That noon clarification conflicts with a 6–7 range. Do you mean 6–7 PM (18:00–19:00), or 12:00–13:00?";
     return { reply: clarification, toolsUsed: [], pendingActions: [], semanticIntent };
   }
 
-  if (hasAmbiguousClockRange(resolvedCalendarText) && (selectedNames.includes("create_task") || selectedNames.includes("commit_schedule"))) {
+  if (hasAmbiguousClockRange(resolvedCalendarText) && (turnIsTaskDomain || semanticIntent.domains.includes("calendar"))) {
     const clarification = chatLocale === "fa"
       ? "برای اینکه زمان را اشتباه ثبت نکنم، این بازه صبح است یا بعدازظهر/شب؟"
       : "Should I use AM or PM for that time range?";
@@ -2521,7 +2514,7 @@ async function completeChat(
   // title/date/time on the server and queue the registered tool directly so a
   // provider that declines function-calling cannot turn a valid command into a
   // conversational refusal. No write executes until the user approves it.
-  const taskAssignmentNeedsVerifiedMember = selectedNames.includes("create_task") && isTaskAssigneeRequest(routingContextText);
+  const taskAssignmentNeedsVerifiedMember = turnIsTaskDomain && isTaskAssigneeRequest(routingContextText);
   const taskAssignmentMissingTitle = taskAssignmentNeedsVerifiedMember && !extractTaskTitle(routingContextText);
   if (shouldPrepareTaskCreationDeterministically({
     blocksUnconfirmedWrite: modelBlocksUnconfirmedWrite,
@@ -2530,6 +2523,13 @@ async function completeChat(
     taskAssignmentMissingTitle,
     createTaskToolAvailable: selectedNames.includes("create_task"),
     isTaskTitleClarification,
+    // Agent-first (v18.91): with the full catalog offered, availability no
+    // longer implies a task request — only prepare deterministically when
+    // this turn's understood intent is actually in the task domain.
+    // Only genuine creation commands (workspace_change intent) take the
+    // deterministic fast path — planning turns about existing tasks
+    // («کارام رو بچین») must reach the model and its schedule tools.
+    isTaskCreationTurn: turnIsTaskDomain && intent === "workspace_change",
   })) {
     // A short answer to "what should I call the task?" supplies the missing
     // title; it is not a correction. Only an explicit correction turn should
@@ -2551,13 +2551,22 @@ async function completeChat(
           ?? extractTaskTitle(contextText)
           ?? trustedConversationUnderstanding?.slots.taskTitle?.value;
     if (!title) {
-      return {
-        reply: chatLocale === "fa" ? "حتماً. عنوان تسک چی باشه؟" : "Sure. What should I call the task?",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
+      // Agent-first (v18.91): when the deterministic extractor cannot ground
+      // a title (e.g. «برای فیزیک ۴ یک تسک بساز») but this is not a title
+      // clarification continuation, fall through to the model loop — the
+      // model sees the full conversation and the complete catalog and can
+      // ground the title itself, instead of asking again for a title the
+      // user already stated. The final-reply guard below still asks for the
+      // title if the model ends up creating nothing.
+      if (isTaskTitleClarification) {
+        return {
+          reply: chatLocale === "fa" ? "حتماً. عنوان تسک چی باشه؟" : "Sure. What should I call the task?",
+          toolsUsed: [],
+          pendingActions: [],
+          semanticIntent,
+        };
+      }
+    } else {
     // Parse the time window before deriving calendar intent. A timed task is
     // implicitly a calendar commitment in NEXORA, even when the user does not
     // repeat the word "calendar". Keeping this order also avoids reading the
@@ -2608,12 +2617,16 @@ async function completeChat(
         : `Task "${title}"${range ? ` for ${range}` : dateOnlyDueAt ? ` due ${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: user.timezone }).format(dateOnlyDueAt)}` : ""} is ready for final approval. It has not been saved yet; select Approve & apply.`;
     logger.info({ feature: "chat", event: "deterministic_task_action_prepared", hasCalendarBlock: Boolean(calendarRequested && window), deduplicated: queued.deduplicated }, "Prepared explicit task command without model tool-call dependency");
     return { reply, toolsUsed: ["create_task"], pendingActions, semanticIntent };
+    }
   }
 
   // Standalone calendar blocks (study, sleep, breaks, appointments) are also
   // prepared deterministically when the user explicitly says to put them on
   // the calendar. Task-linked requests above stay on the atomic create_task path.
-  if (!selectedNames.includes("create_task") && selectedNames.includes("commit_schedule") && isExplicitCalendarRequest(contextText)) {
+  // Agent-first (v18.91): with the full catalog, create_task is always
+  // "selected", so gate the deterministic calendar path on understood
+  // domains instead of selection narrowness.
+  if (!semanticIntent.domains.includes("task") && semanticIntent.domains.includes("calendar") && selectedNames.includes("commit_schedule") && isExplicitCalendarRequest(contextText)) {
     const latestUserCalendarTitle = extractCalendarBlockTitle(lastUserText);
     const isDistinctCalendarCreation = isExplicitCalendarRequest(lastUserText) && !isCalendarAttachmentRequest(lastUserText);
     const title = latestNluCalendarTitle
@@ -3012,7 +3025,17 @@ async function completeChat(
           ? "commit_schedule"
           : goalExecutionRequest && names.includes("get_my_work_calendar") && !turnHasCalendarRead
             ? "get_my_work_calendar"
-            : requiredToolForChatTurn(intent, routingContextText, names, conversation);
+            // Agent-first (v18.91): when the model understanding confidently
+            // places this turn outside the task domain (goal, reminder,
+            // draft, ...), regex cue forcing for task tools must not
+            // override the agent's tool choice — the full catalog is offered
+            // and the model picks by intent. Goal-execution forcing above
+            // keeps precedence.
+            : trustedConversationUnderstanding
+              && trustedConversationUnderstanding.domains.length > 0
+              && !trustedConversationUnderstanding.domains.includes("task")
+              ? undefined
+              : requiredToolForChatTurn(intent, routingContextText, names, conversation);
     // Explicit-action handling (bounded retry, then the canned failure) must
     // not swallow legitimate conversational replies. It applies to workspace
     // changes, and to planning turns where one specific tool is required this
@@ -3072,7 +3095,10 @@ async function completeChat(
     if (result.toolCalls.length === 0) {
       // A create command without a title is not an unavailable capability. Ask
       // for the one missing field deterministically instead of exposing a model refusal.
-      if (names.includes("create_task") && !hasExplicitTaskTitle(contextText) && !isClarifyingQuestion(result.text)) {
+      // Never override a reply when this turn already ran tools or queued an
+      // action (agent-first fall-through may ground the title from context
+      // the deterministic extractor cannot see) — v18.91.
+      if (turnIsTaskDomain && intent === "workspace_change" && names.includes("create_task") && toolsUsed.length === 0 && pendingActionIds.length === 0 && !hasExplicitTaskTitle(contextText) && !isClarifyingQuestion(result.text)) {
         const clarification = chatLocale === "fa" ? "حتماً. عنوان تسک چی باشه؟" : "Sure. What should I call the task?";
         logWorkflow(round + 1);
         const pending = await loadActions(userId, pendingActionIds, workspaceId);

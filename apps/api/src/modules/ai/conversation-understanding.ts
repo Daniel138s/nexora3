@@ -19,7 +19,7 @@ const groundedTextSchema = z.object({
   evidence: z.string().trim().min(1).max(240),
 }).strict();
 
-const domains = ["task", "calendar", "goal", "project", "team", "document", "routine", "focus"] as const;
+const domains = ["task", "calendar", "goal", "project", "team", "document", "routine", "focus", "reminder", "draft", "action", "notification"] as const;
 const actions = ["create", "update", "delete", "complete", "assign", "schedule", "reschedule", "plan", "analyze", "inspect", "explain", "unknown"] as const;
 
 export const conversationUnderstandingSchema = z.object({
@@ -371,6 +371,39 @@ export function conversationUnderstandingTools(understanding: ConversationUnders
       if (domainsSet.has("task")) names.add("list_my_work_tasks");
     }
   }
+  if (domainsSet.has("goal") && (action === "create" || action === "update" || action === "delete")) {
+    names.add("list_goals");
+    names.add("create_goal");
+    names.add("update_goal");
+    names.add("delete_goal");
+    names.add("create_key_result");
+    names.add("update_key_result_value");
+    names.add("delete_key_result");
+    names.add("create_milestone");
+    names.add("update_milestone");
+    names.add("delete_milestone");
+  }
+  if (domainsSet.has("reminder")) {
+    names.add("list_reminders");
+    names.add("create_reminder");
+  }
+  if (domainsSet.has("draft")) {
+    names.add("list_goal_plan_drafts");
+    names.add("apply_goal_plan");
+  }
+  if (domainsSet.has("notification")) {
+    names.add("list_notifications");
+    names.add("mark_notification_read");
+    names.add("mark_all_notifications_read");
+  }
+  if (domainsSet.has("focus")) {
+    names.add("list_focus_sessions");
+    names.add("create_focus_session");
+    names.add("update_focus_session");
+  }
+  if (domainsSet.has("action")) {
+    names.add("list_pending_actions");
+  }
   if (action === "plan" && domainsSet.has("goal")) {
     names.add("list_goals");
     names.add("propose_goal_plan");
@@ -480,7 +513,7 @@ export async function understandConversation(input: ConversationUnderstandingInp
     "If the time range and its day-part were supplied in different user messages, extract them as separate grounded slots. Do not fabricate a combined evidence span that does not exist in one user message.",
     "The latest explicit user correction supersedes earlier values. Do not ask again for information already present.",
     "Distinguish ordinary conversation, advice, questions, planning, hypothetical questions, negated commands, implied intent, and explicit requests to change NEXORA data. Asking «به نظرت بسازم؟» or saying «نمی‌خوام بسازی» is not an explicit write request.",
-    "Capability map (domains = what the request is about, actions = what to do): task -> create/list/update/complete/delete/assign tasks; calendar -> read schedule, propose a schedule for existing work (planning), or write exact-time blocks (explicit write); goal -> goals, goal intelligence, and goal-plan drafts; routine -> recurring personal activities and their occurrences; project -> projects and timelines; document -> documents; team -> members and analytics; focus -> focus history. A schedule proposal does not write anything; only an explicit exact-time request becomes a calendar write.",
+    "Capability map (domains = what the request is about, actions = what to do): task -> create/list/update/complete/delete/assign tasks; calendar -> read schedule, propose a schedule for existing work (planning), or write exact-time blocks (explicit write); goal -> goals, goal intelligence, goal-plan drafts, creating/editing/deleting goals, adding/editing/removing Key Results and milestones, and applying an approved draft; reminder -> reminders (create or list); draft -> prepared plan drafts awaiting review/apply; action -> prepared approval actions the user can review; routine -> recurring personal activities and their occurrences; project -> projects and timelines; document -> documents; team -> members and analytics; focus -> focus history and starting/controlling focus sessions; notification -> workspace notifications (list, mark read). A schedule proposal does not write anything; only an explicit exact-time request becomes a calendar write.",
     "Colloquial mappings to generalize from (meaning, not wording): «برنامم رو بچین و توی تقویم باشه» mentioning a goal = domains goal+calendar, action schedule or plan; «یه عادت ورزش شبانه می‌خوام» = routine+calendar, action create, operation write; «کارام رو بچین که فردا انجامشون بدم» = task+calendar, action schedule, operation planning; «امروز چی دارم؟» = task+calendar, action inspect. Short answers to the assistant's questions (level «مبتدی», capacity «۱ ساعت هر روز», duration «تا آخر تابستان») keep the domains/action of the request they answer, with referencesPreviousContext=true.",
     "A named piece of work the user asks to create as a task belongs to the task domain. If that new task has an exact time range, include both task and calendar domains so the server can create one linked Task + Calendar Block. A standalone study/focus/fitness time block without a task request is calendar-only.",
     "A write is explicit only when the user clearly asks NEXORA to perform it. If the intent is merely implied or ambiguous, do not classify it as explicit; ask one natural, focused question.",

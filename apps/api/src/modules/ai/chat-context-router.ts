@@ -149,6 +149,11 @@ export const CORE_READ_TOOL_NAMES: readonly string[] = [
   "get_focus_insights",
   "goal_intelligence",
   "get_progress",
+  "list_goal_plan_drafts",
+  "list_pending_actions",
+  "list_reminders",
+  "list_focus_sessions",
+  "list_notifications",
 ];
 
 /**
@@ -157,6 +162,82 @@ export const CORE_READ_TOOL_NAMES: readonly string[] = [
  * create_task path) stay untouched so their precision/cost is preserved;
  * blocked writes never reach this helper.
  */
+/** The complete chat tool catalog (v18.91): every registered tool, so the
+ * agent always knows its full toolbox and picks by intent — the user never
+ * needs keyword phrasing for a capability to exist. Kept in sync with the
+ * registry by tests (ai.tools ALL_TOOL_NAMES). */
+export const CHAT_TOOL_CATALOG: readonly string[] = [
+  "search_workspace",
+  "get_team_analytics",
+  "search_documents",
+  "create_document",
+  "update_document",
+  "list_workspace_members",
+  "get_my_work_next_actions",
+  "list_my_work_tasks",
+  "list_tasks",
+  "list_goals",
+  "list_projects",
+  "get_project_timeline",
+  "list_routines",
+  "create_routine",
+  "update_routine",
+  "delete_routine",
+  "get_calendar",
+  "get_my_work_calendar",
+  "get_focus_insights",
+  "propose_goal_plan",
+  "goal_intelligence",
+  "get_progress",
+  "propose_schedule",
+  "propose_reschedule",
+  "commit_schedule",
+  "create_task",
+  "update_calendar_block",
+  "delete_calendar_block",
+  "create_task_recurrence",
+  "delete_task",
+  "update_task",
+  "update_project",
+  "create_project",
+  "list_goal_plan_drafts",
+  "apply_goal_plan",
+  "list_pending_actions",
+  "create_goal",
+  "update_goal",
+  "delete_goal",
+  "create_key_result",
+  "update_key_result_value",
+  "delete_key_result",
+  "create_milestone",
+  "update_milestone",
+  "delete_milestone",
+  "list_reminders",
+  "create_reminder",
+  "list_focus_sessions",
+  "create_focus_session",
+  "update_focus_session",
+  "list_notifications",
+  "mark_notification_read",
+  "mark_all_notifications_read"
+];
+
+/**
+ * Full-catalog offering: work turns always expose every tool; general turns
+ * expose at least the read catalog when domains were detected, so a
+ * colloquial work question misrouted to general can still be answered from
+ * data. Casual turns with no domains stay tool-free.
+ */
+export function withFullToolCatalog(intent: ChatContextIntent, names: readonly string[], hasDomains: boolean): string[] {
+  const merged = new Set(names);
+  if (intent !== "general_assistance") {
+    for (const name of CHAT_TOOL_CATALOG) merged.add(name);
+  } else if (hasDomains) {
+    for (const name of CORE_READ_TOOL_NAMES) merged.add(name);
+  }
+  return [...merged];
+}
+
 export function withCoreReadTools(intent: ChatContextIntent, names: readonly string[]): string[] {
   if (intent === "general_assistance") return [...names];
   const merged = new Set(names);

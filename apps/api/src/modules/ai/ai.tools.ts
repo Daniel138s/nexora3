@@ -11,11 +11,17 @@ import { listMyWorkCalendar, listMyWorkItems } from "../my-work/my-work.service.
 import { blockInputSchema } from "../schedule/schedule.schema.js";
 import { createTask, createTaskWithSchedule, deleteTask, listTasks, updateTask } from "../tasks/task.service.js";
 import { taskPrioritySchema, taskStatusSchema } from "../tasks/task.schema.js";
-import { getGoal } from "../goals/goal.service.js";
+import { createGoal, createKeyResult, createMilestone, deleteGoal, deleteKeyResult, deleteMilestone, getGoal, updateGoal, updateKeyResultValue, updateMilestone } from "../goals/goal.service.js";
+import { createGoalSchema, createKeyResultSchema, createMilestoneSchema, updateGoalSchema, updateMilestoneSchema } from "../goals/goal.schema.js";
+import { createReminder, listReminders } from "../reminders/reminder.service.js";
+import { createFocusSession, listFocusSessions, updateFocusSession } from "../focus/focus.service.js";
+import { createFocusSessionSchema, updateFocusSessionSchema } from "../focus/focus.schema.js";
+import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../notifications/notification.service.js";
+import { createReminderSchema } from "../reminders/reminder.schema.js";
 import { getDashboard } from "../dashboard/dashboard.service.js";
 import { listMembers } from "../workspaces/workspace.service.js";
 import { getPersonalWorkspaceId, getWorkspaceAccess } from "../workspaces/workspace-access.js";
-import { createGoalPlanDraft } from "./draft.service.js";
+import { applyDraft, createGoalPlanDraft, listDrafts } from "./draft.service.js";
 import { createDocument, getDocument, listDocuments, updateDocument } from "../documents/document.service.js";
 import { getTeamCapacity, getTeamIntelligence, getWorkspaceOverview } from "../analytics/analytics.service.js";
 import { getProjectTimeline } from "../projects/project-planning.service.js";
@@ -316,6 +322,16 @@ function extractDocumentText(value: unknown): string {
   return "";
 }
 
+async function goalContextFor(userId: string, workspaceId?: string) {
+  const selectedWorkspaceId = workspaceId ?? await getPersonalWorkspaceId(userId);
+  return getWorkspaceAccess(userId, selectedWorkspaceId);
+}
+
+/** Resolve the server-verified workspace id for services that require one. */
+async function workspaceIdFor(userId: string, workspaceId?: string): Promise<string> {
+  return (await getWorkspaceAccess(userId, workspaceId)).id;
+}
+
 const TOOLS: Tool[] = [
   defineTool({
     name: "search_workspace",
@@ -489,7 +505,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "list_goals",
-    description: "Read goals in the selected workspace, including level, period, owner, deadlines, weighted Key Results, success criteria and linked task/milestone counts. Use this before advising on goal progress or choosing which goal to prioritize. Returns goal ids — pass a goal id to goal_intelligence or get_progress for deeper analysis.",
+    description: "Read goals in the selected workspace, including level, period, owner, deadlines, weighted Key Results, success criteria and linked task/milestone counts. Use this before advising on goal progress or choosing which goal to prioritize. Returns goal ids — pass a goal id to goal_intelligence or get_progress for deeper analysis. To change goal structure use create_goal/update_goal/delete_goal, add measurable sub-targets with create_key_result, and dated checkpoints with create_milestone.",
     mode: "read",
     schema: listGoalsArgs,
     summarize: () => "List goals",
@@ -765,7 +781,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "propose_goal_plan",
-    description: "Prepare a reviewable goal plan draft in the selected workspace. Requires a user-stated future deadline or duration; never invent a deadline. It creates only a draft of measurable Key Results, milestones and suggested tasks. The actual goal/tasks are created only after the user reviews and applies the draft in Planner. After the user applies the draft in Planner, its tasks become schedulable with propose_schedule/commit_schedule. Do not call again once a usable draft exists unless the user asks to regenerate or the constraints changed." ,
+    description: "Prepare a reviewable goal plan draft in the selected workspace. Requires a user-stated future deadline or duration; never invent a deadline. It creates only a draft of measurable Key Results, milestones and suggested tasks. The actual goal/tasks are created only when the user approves apply_goal_plan with the returned draftId (or approves the draft in Planner). After the user applies the draft in Planner, its tasks become schedulable with propose_schedule/commit_schedule. Do not call again once a usable draft exists unless the user asks to regenerate or the constraints changed." ,
     mode: "read",
     schema: proposeGoalPlanArgs,
     summarize: (args) => `Prepare a reviewable plan for: ${args.goal.slice(0, 80)}`,
@@ -1186,6 +1202,293 @@ const TOOLS: Tool[] = [
     execute: async (userId, args, workspaceId) => {
       const project = await createProject(userId, args as z.output<typeof createProjectSchema>, workspaceId);
       return { projectId: project.id };
+    },
+  }),
+  defineTool({
+    name: "list_goal_plan_drafts",
+    description: "List goal-plan and replan drafts (proposed plans not yet applied) with ids, kind, status and titles. Use when the user asks about a prepared plan draft or to find which draft to apply next; pass a returned draft id to apply_goal_plan. Drafts are created by propose_goal_plan and applied here or in Planner.",
+    mode: "read",
+    schema: z.object({ status: z.enum(["draft", "applied", "rejected"]).optional(), limit: z.number().int().min(1).max(20).optional() }).strict(),
+    execute: async (userId, args) => {
+      const { items, meta } = await listDrafts(userId, { status: args.status, page: 1, pageSize: args.limit ?? 10 });
+      return {
+        items: items.map((draft) => ({
+          id: draft.id,
+          kind: draft.kind,
+          status: draft.status,
+          goalId: draft.goalId,
+          title: (draft.plan as { title?: string } | null)?.title ?? null,
+          createdAt: draft.createdAt,
+        })),
+        total: meta.total,
+      };
+    },
+    summarize: () => "List goal-plan drafts",
+  }),
+  defineTool({
+    name: "apply_goal_plan",
+    description: "Apply a goal-plan draft (approval required): creates the goal, its Key Results, milestones and tasks from the draft in the selected workspace. Omit draftId to apply the user's latest open goal-plan draft. Use after propose_goal_plan when the user wants the plan turned into a real goal and tasks; call list_goal_plan_drafts first to see the open drafts and their ids; scheduling those tasks into the calendar is a separate next step (propose_schedule/commit_schedule). Returns the created goalId and counts.",
+    mode: "write",
+    schema: z.object({ draftId: z.uuid().optional() }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      const selectedWorkspaceId = workspaceId ?? await getPersonalWorkspaceId(userId);
+      let draftId = args.draftId;
+      if (!draftId) {
+        const candidates = await prisma.aiDraft.findMany({
+          where: { userId, kind: { in: ["goal_plan", "replan"] }, status: "draft" },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+          select: { id: true, input: true },
+        });
+        const match = candidates.find((draft) => {
+          const input = draft.input as { workspaceId?: string } | null;
+          return !input?.workspaceId || input.workspaceId === selectedWorkspaceId;
+        });
+        if (!match) throw AppError.badRequest("No open goal-plan draft to apply. Prepare one with propose_goal_plan first.");
+        draftId = match.id;
+      }
+      const result = await applyDraft(userId, draftId);
+      return { draftId, ...(result as Record<string, unknown>) };
+    },
+    summarize: () => "Apply the goal-plan draft (create goal, milestones and tasks)",
+  }),
+  defineTool({
+    name: "list_pending_actions",
+    description: "List approval-pending actions in the selected workspace (changes the assistant prepared that wait for the user's Approve & apply). Use when the user asks what is waiting for approval or what you prepared earlier. Returns action ids, tool names and human summaries; executing or rejecting happens in Action review, not by calling tools. The user approves each prepared action there — tell them what is waiting and ask them to review it.",
+    mode: "read",
+    schema: z.object({ status: z.enum(["pending", "executing", "executed", "rejected", "failed"]).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      const selectedWorkspaceId = workspaceId ?? await getPersonalWorkspaceId(userId);
+      const rows = await prisma.aiPendingAction.findMany({
+        where: { userId, workspaceId: selectedWorkspaceId, status: args.status ?? "pending" },
+        orderBy: { createdAt: "desc" },
+        take: args.limit ?? 20,
+        select: { id: true, tool: true, status: true, args: true, createdAt: true },
+      });
+      return {
+        items: rows.map((row) => {
+          let summary = row.tool;
+          try { summary = getTool(row.tool)?.summarize(row.args as never) ?? row.tool; } catch { summary = row.tool; }
+          return { id: row.id, tool: row.tool, status: row.status, summary, createdAt: row.createdAt };
+        }),
+      };
+    },
+    summarize: () => "List actions waiting for approval",
+  }),
+  defineTool({
+    name: "create_goal",
+    description: "Propose creating a goal in the selected workspace (approval required). Use when the user asks to define/set a goal without necessarily wanting a full plan; for a milestone/task breakdown use propose_goal_plan instead. Copy deadline/startDate only from what the user stated — never invent dates. Returns the new goal id; pass it to create_key_result/create_milestone or goal_intelligence.",
+    mode: "write",
+    schema: createGoalSchema,
+    execute: async (userId, args, workspaceId) => {
+      const goal = await createGoal(userId, args, await goalContextFor(userId, workspaceId));
+      return { goalId: goal.id, title: goal.title, status: goal.status };
+    },
+    summarize: (args) => `Create goal "${args.title}"`,
+  }),
+  defineTool({
+    name: "update_goal",
+    description: "Propose updating a goal's title, description, deadline, level, period, status or linked projects (approval required). Resolve goalId with list_goals/search_workspace first — never guess ids. Only send fields the user actually asked to change; pass deadline as YYYY-MM-DD only when the user stated it.",
+    mode: "write",
+    schema: z.object({ goalId: z.uuid(), updates: updateGoalSchema }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      const goal = await updateGoal(userId, args.goalId, args.updates, await goalContextFor(userId, workspaceId));
+      return { goalId: goal.id, title: goal.title, status: goal.status, deadline: goal.deadline };
+    },
+    summarize: (args) => `Update goal ${args.goalId}`,
+  }),
+  defineTool({
+    name: "delete_goal",
+    description: "Propose deleting a goal and its Key Results/milestones (approval required; this is destructive). Resolve goalId with list_goals first and confirm ambiguity with the user; never guess ids. Archiving/pausing is usually update_goal with status instead — ask or prefer that when the user only wants to pause.",
+    mode: "write",
+    schema: z.object({ goalId: z.uuid() }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      await deleteGoal(userId, args.goalId, await goalContextFor(userId, workspaceId));
+      return { goalId: args.goalId, deleted: true };
+    },
+    summarize: (args) => `Delete goal ${args.goalId}`,
+  }),
+  defineTool({
+    name: "create_key_result",
+    description: "Propose adding a measurable Key Result to a goal (approval required). Resolve goalId with list_goals first. A Key Result needs a unit, direction (increase/decrease/maintain), startValue and targetValue from the user's stated measure — do not invent metrics the user did not describe. Returns the new key result id; record progress with update_key_result_value and remove it with delete_key_result.",
+    mode: "write",
+    schema: z.object({ goalId: z.uuid(), keyResult: createKeyResultSchema }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      const created = await createKeyResult(userId, args.goalId, args.keyResult, await goalContextFor(userId, workspaceId));
+      return { keyResultId: created.id, goalId: args.goalId, title: created.title, currentValue: created.currentValue, targetValue: created.targetValue };
+    },
+    summarize: (args) => `Add Key Result "${args.keyResult.title}"`,
+  }),
+  defineTool({
+    name: "update_key_result_value",
+    description: "Propose recording new progress on a Key Result: sets its currentValue (with an optional note) and recomputes goal progress (approval required). Use when the user reports progress like 'this Key Result reached 40%'. Resolve goalId/keyResultId from list_goals first; never invent the current value.",
+    mode: "write",
+    schema: z.object({ goalId: z.uuid(), keyResultId: z.uuid(), currentValue: z.number().finite(), note: z.string().trim().max(1000).optional() }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      const updated = await updateKeyResultValue(userId, args.goalId, args.keyResultId, { currentValue: args.currentValue, note: args.note }, await goalContextFor(userId, workspaceId));
+      return { keyResultId: args.keyResultId, goalId: args.goalId, currentValue: updated.currentValue, progressPercent: (updated as { progressPercent?: number }).progressPercent ?? null };
+    },
+    summarize: (args) => `Update Key Result progress to ${args.currentValue}`,
+  }),
+  defineTool({
+    name: "delete_key_result",
+    description: "Propose removing a Key Result from a goal (approval required). Resolve goalId/keyResultId with list_goals first; ask when ambiguous and never guess ids.",
+    mode: "write",
+    schema: z.object({ goalId: z.uuid(), keyResultId: z.uuid() }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      await deleteKeyResult(userId, args.goalId, args.keyResultId, await goalContextFor(userId, workspaceId));
+      return { goalId: args.goalId, keyResultId: args.keyResultId, deleted: true };
+    },
+    summarize: (args) => `Delete Key Result ${args.keyResultId}`,
+  }),
+  defineTool({
+    name: "create_milestone",
+    description: "Propose adding a milestone to a goal (approval required). Resolve goalId with list_goals first. Use dueDate only when the user stated a date; milestones carry the goal's intermediate checkpoints, while tasks carry the actual work items.",
+    mode: "write",
+    schema: z.object({ goalId: z.uuid(), milestone: createMilestoneSchema }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      const created = await createMilestone(userId, args.goalId, args.milestone, await goalContextFor(userId, workspaceId));
+      return { milestoneId: created.id, goalId: args.goalId, title: created.title, dueDate: created.dueDate };
+    },
+    summarize: (args) => `Add milestone "${args.milestone.title}"`,
+  }),
+  defineTool({
+    name: "update_milestone",
+    description: "Propose updating a milestone's title, due date or status (approval required). Resolve goalId/milestoneId with list_goals first — list_goals returns milestone ids per goal. Only send fields the user asked to change.",
+    mode: "write",
+    schema: z.object({ goalId: z.uuid(), milestoneId: z.uuid(), updates: updateMilestoneSchema }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      const updated = await updateMilestone(userId, args.goalId, args.milestoneId, args.updates, await goalContextFor(userId, workspaceId));
+      return { milestoneId: args.milestoneId, goalId: args.goalId, title: updated.title, status: updated.status };
+    },
+    summarize: (args) => `Update milestone ${args.milestoneId}`,
+  }),
+  defineTool({
+    name: "delete_milestone",
+    description: "Propose removing a milestone from a goal (approval required). Resolve goalId/milestoneId with list_goals first; ask when ambiguous and never guess ids.",
+    mode: "write",
+    schema: z.object({ goalId: z.uuid(), milestoneId: z.uuid() }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      await deleteMilestone(userId, args.goalId, args.milestoneId, await goalContextFor(userId, workspaceId));
+      return { goalId: args.goalId, milestoneId: args.milestoneId, deleted: true };
+    },
+    summarize: (args) => `Delete milestone ${args.milestoneId}`,
+  }),
+  defineTool({
+    name: "list_reminders",
+    description: "List scheduled reminders in the selected workspace with due times and linked tasks. Use when the user asks what reminders exist or what is due soon; pass a task id to create_reminder to attach a new reminder to that task.",
+    mode: "read",
+    schema: z.object({ status: z.enum(["scheduled", "sent", "dismissed", "cancelled"]).optional(), limit: z.number().int().min(1).max(100).optional() }).strict(),
+    execute: async (userId, args, workspaceId) => {
+      const selectedWorkspaceId = workspaceId ?? await getPersonalWorkspaceId(userId);
+      const items = await listReminders(userId, { status: args.status, limit: args.limit ?? 20 }, selectedWorkspaceId);
+      return { items };
+    },
+    summarize: () => "List reminders",
+  }),
+  defineTool({
+    name: "create_reminder",
+    description: "Propose creating a reminder at an exact instant (approval required). Use when the user asks to be reminded ('یادم بنداز...') rather than to block calendar time; for a time block/activity use commit_schedule or create_routine. dueAt must be a full ISO instant derived from the user's stated date/time — ask one question when the time is missing instead of guessing. Optionally link a taskId resolved via list_tasks.",
+    mode: "write",
+    schema: createReminderSchema,
+    execute: async (userId, args, workspaceId) => {
+      const selectedWorkspaceId = workspaceId ?? await getPersonalWorkspaceId(userId);
+      const reminder = await createReminder(userId, args, selectedWorkspaceId);
+      return { reminderId: reminder.id, title: reminder.title, dueAt: reminder.dueAt, status: reminder.status };
+    },
+    summarize: (args) => `Create reminder "${args.title}"`,
+  }),
+
+  defineTool({
+    name: "list_focus_sessions",
+    description: "List the user's focus sessions in the selected workspace, newest first, with mode, planned minutes, elapsed time, status and any linked task. Use when the user asks about their focus/deep-work history or how much focused work they did. Returns session ids — pass one to update_focus_session to pause, resume, complete or rate it. For aggregate trends use get_focus_insights instead.",
+    mode: "read",
+    schema: z.object({ limit: z.number().int().min(1).max(100).optional() }).strict(),
+    summarize: () => "List focus sessions",
+    execute: async (userId, args, workspaceId) => {
+      const selectedWorkspaceId = await workspaceIdFor(userId, workspaceId);
+      const sessions = await listFocusSessions(userId, { limit: args.limit ?? 30 }, selectedWorkspaceId);
+      return sessions.map((session) => ({
+        id: session.id, title: session.title, mode: session.mode, status: session.status,
+        plannedMinutes: session.plannedMinutes, startedAt: session.startedAt, endedAt: session.endedAt,
+        task: session.task ? { id: session.task.id, title: session.task.title } : null,
+      }));
+    },
+  }),
+
+  defineTool({
+    name: "create_focus_session",
+    description: "Propose starting a timed focus session in the selected workspace (approval required). Use when the user asks to start a focus/deep-work session, possibly linked to a task. plannedMinutes comes from the user (never invent it); resolve taskId via list_my_work_tasks/list_tasks when a task is named. Returns the new session id — manage it afterwards with update_focus_session.",
+    mode: "write",
+    schema: createFocusSessionSchema,
+    summarize: (args) => `Start focus session "${(args as { title: string }).title}"`,
+    execute: async (userId, args, workspaceId) => {
+      const session = await createFocusSession(userId, args as z.output<typeof createFocusSessionSchema>, workspaceId);
+      return { focusSessionId: session.id, status: session.status };
+    },
+  }),
+
+  defineTool({
+    name: "update_focus_session",
+    description: "Propose a focus-session action (approval required): pause, resume, complete, timer_elapsed, abandon, or rate (rating 1-5 with optional distractionCount). Use when the user asks to pause/finish/rate a focus session. Resolve the session id with list_focus_sessions first — never invent ids. Returns the updated session id and status.",
+    mode: "write",
+    schema: z.discriminatedUnion("action", [
+      z.object({ sessionId: z.uuid(), action: z.literal("pause") }).strict(),
+      z.object({ sessionId: z.uuid(), action: z.literal("resume") }).strict(),
+      z.object({ sessionId: z.uuid(), action: z.literal("complete") }).strict(),
+      z.object({ sessionId: z.uuid(), action: z.literal("timer_elapsed") }).strict(),
+      z.object({ sessionId: z.uuid(), action: z.literal("abandon") }).strict(),
+      z.object({ sessionId: z.uuid(), action: z.literal("rate"), rating: z.number().int().min(1).max(5), distractionCount: z.number().int().min(0).max(100).optional() }).strict(),
+    ]),
+    summarize: (args) => `Update focus session (${(args as { action: string }).action})`,
+    execute: async (userId, args, workspaceId) => {
+      const { sessionId, ...input } = args as { sessionId: string } & z.output<typeof updateFocusSessionSchema>;
+      const selectedWorkspaceId = await workspaceIdFor(userId, workspaceId);
+      const session = await updateFocusSession(userId, sessionId, input, selectedWorkspaceId);
+      return { focusSessionId: session.id, status: session.status };
+    },
+  }),
+
+  defineTool({
+    name: "list_notifications",
+    description: "List workspace notifications addressed to the user (newest first), optionally only unread ones, with the unread count. Use when the user asks what notifications/alerts they have or whether anything needs attention. Returns notification ids — pass one to mark_notification_read. This reads only; nothing is marked read by listing.",
+    mode: "read",
+    schema: z.object({ unreadOnly: z.boolean().optional(), page: z.number().int().min(1).optional(), pageSize: z.number().int().min(1).max(100).optional() }).strict(),
+    summarize: () => "List notifications",
+    execute: async (userId, args, workspaceId) => {
+      const selectedWorkspaceId = await workspaceIdFor(userId, workspaceId);
+      const result = await listNotifications(userId, selectedWorkspaceId, {
+        unreadOnly: args.unreadOnly ?? false,
+        page: args.page ?? 1,
+        pageSize: args.pageSize ?? 20,
+      });
+      return { notifications: result.items, meta: result.meta };
+    },
+  }),
+
+  defineTool({
+    name: "mark_notification_read",
+    description: "Propose marking one workspace notification as read (approval required). Use when the user asks to dismiss or mark a specific notification read. Resolve the notification id with list_notifications first — never invent ids. Returns the notification id; use mark_all_notifications_read when the user wants the whole inbox cleared.",
+    mode: "write",
+    schema: z.object({ notificationId: z.uuid() }).strict(),
+    summarize: () => "Mark notification read",
+    execute: async (userId, args, workspaceId) => {
+      const selectedWorkspaceId = await workspaceIdFor(userId, workspaceId);
+      const notification = await markNotificationRead(userId, selectedWorkspaceId, (args as { notificationId: string }).notificationId);
+      return { notificationId: notification.id, readAt: notification.readAt };
+    },
+  }),
+
+  defineTool({
+    name: "mark_all_notifications_read",
+    description: "Propose marking every workspace notification for the user as read (approval required). Use when the user asks to clear/mark all notifications. There is no per-item choice — every unread notification in the selected workspace is marked. Returns how many notifications were updated.",
+    mode: "write",
+    schema: z.object({}).strict(),
+    summarize: () => "Mark all notifications read",
+    execute: async (userId, _args, workspaceId) => {
+      const selectedWorkspaceId = await workspaceIdFor(userId, workspaceId);
+      const result = await markAllNotificationsRead(userId, selectedWorkspaceId);
+      return result;
     },
   }),
 ];
