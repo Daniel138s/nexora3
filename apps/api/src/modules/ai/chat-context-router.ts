@@ -115,6 +115,19 @@ function isRecommendationRequest(text: string): boolean {
     && !CREATE_TASK_CUE.test(normalized);
 }
 
+/**
+ * A reply that only announces imminent work ("I am now preparing…",
+ * "در حال آماده‌سازی هستم", "please wait a moment") and then ends the turn.
+ * Nothing runs after the reply, so the user waits forever. The chat loop
+ * treats this (when tools were offered but none ran) as a failed action and
+ * spends one bounded repair round instead of accepting the promise.
+ */
+const STALL_PROMISE_CUE = /(?:در\s*حال\s*(?:آماده.?سازی|بررسی|تنظیم|چیدن|ساختن|تهیه|جستجو|انجام)|الان[^.!؟\n]{0,80}(?:بررسی\s+می.?کنم|آماده\s+می.?کنم|تنظیم\s+می.?کنم|می.?چینم)|دارم[^.!؟\n]{0,60}(?:بررسی|آماده|تنظیم|می.?چینم)|منتظر\s+بمانید|لطفاً\s+(?:چند\s*لحظه|کمی)\s+(?:صبر|منتظر)|چند\s*لحظه\s+(?:صبر|منتظر)|به\s+محض\s+اینکه[^.!؟\n]{0,60}(?:آماده\s+شد|فرستادم|ارسال\s+می.?کنم)|\b(?:i\s+am|i'?m)\s+(?:now\s+)?(?:checking|preparing|working\s+on|looking\s+into|building|putting\s+together|setting\s+up)\b|\bplease\s+wait\b|\bjust\s+a\s+moment\b|\bone\s+moment\b|\bi'?ll\s+(?:send|prepare|check|put\s+together)\b[^.!?\n]{0,40}\b(?:in\s+a\s+moment|shortly|soon|once\s+ready)\b)/iu;
+
+export function replyLooksLikeStallPromise(text: string): boolean {
+  return STALL_PROMISE_CUE.test(text);
+}
+
 const CORE_PLANNING_TOOLS = ["list_my_work_tasks", "list_goals"] as const;
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildDialogueFrame } from "../../src/modules/ai/dialogue-intelligence.js";
+import { buildDialogueFrame, isInstructionalQuestion } from "../../src/modules/ai/dialogue-intelligence.js";
 
 describe("dialogue intelligence", () => {
   it("recognizes a short Persian confirmation as a contextual reply", () => {
@@ -289,5 +289,17 @@ describe("dialogue intelligence v2 regressions (false positives found in review)
     ]);
     expect(frame.turnKind).toBe("continuation");
     expect(frame.referencesPreviousContext).toBe(true);
+  });
+});
+
+describe("instructional guidance questions (v18.89)", () => {
+  it("treats trailing «باید چی کار کنم» life-planning asks as guidance, not execution", () => {
+    expect(isInstructionalQuestion("من ميخواهم براي زنندگيم هدف بزارم و برنامه ريزي بکنم بايد چي کار بکنم")).toBe(true);
+    expect(isInstructionalQuestion("می‌خواهم برای زندگیم هدف بگذارم و برنامه‌ریزی کنم، باید چیکار کنم؟")).toBe(true);
+  });
+
+  it("does not turn concrete workspace commands into guidance questions", () => {
+    expect(isInstructionalQuestion("برای فردا ساعت ۱۵ تا ۱۶ زمان مطالعه بگذار")).toBe(false);
+    expect(isInstructionalQuestion("تسک «گزارش ماهانه» را بساز")).toBe(false);
   });
 });

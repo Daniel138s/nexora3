@@ -54,6 +54,7 @@ import { resolveChatLocale } from "../chat-language.js";
 import {
   extractDailyCapacityMinutes,
   extractGoalDuration,
+  extractSkillLevel,
   goalContextFromPlanDraft,
   isGoalExecutionRequest,
   isGoalPlanningFollowUp,
@@ -68,6 +69,7 @@ import { buildDecisionBriefing } from "../decision-core.js";
 import { formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
 import {
   buildIntentContextText,
+  replyLooksLikeStallPromise,
   resolveChatContextIntent,
   requiredToolForChatTurn,
   hasExplicitTaskTitle,
@@ -1204,13 +1206,19 @@ async function completeChat(
     && (isLearningPlanRequest(latestTurnText)
       || isGoalPlanningFollowUp(latestTurnText)
       || activeGoalForTurn.planStatus === "stale"
-      || (previousUserTurns.length > 0 && extractGoalDuration(latestTurnText) !== null)));
+      || (previousUserTurns.length > 0 && extractGoalDuration(latestTurnText) !== null)
+      // Answering the assistant's "how much time per day?" question supplies
+      // the last missing prerequisite; generate the plan instead of merely
+      // promising that a draft is being prepared (v18.89).
+      || (previousUserTurns.length > 0 && !activeGoalForTurn.availableDailyMinutes
+        && extractDailyCapacityMinutes(latestTurnText) !== null)));
   const goalContextRelevant = Boolean(activeGoalForTurn && (
     goalPlanRequest || goalExecutionRequest || referencesActiveGoal(latestTurnText)
       || isGoalPlanningFollowUp(latestTurnText) || isLearningPlanRequest(latestTurnText)
       || mentionsGoalSubject(activeGoalForTurn, latestTurnText)
       || extractDailyCapacityMinutes(latestTurnText) !== null
       || extractGoalDuration(latestTurnText) !== null
+      || extractSkillLevel(latestTurnText) !== null
   ));
   if (goalContextRelevant && activeGoalForTurn) {
     routingContextText = [
@@ -1250,7 +1258,7 @@ async function completeChat(
       toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
     };
   }
-  if (goalPlanRequest && activeGoalForTurn && !activeGoalForTurn.targetDurationDays && !activeGoalForTurn.targetDate) {
+  if (goalPlanRequest && activeGoalForTurn && !activeGoalForTurn.targetDurationDays && !activeGoalForTurn.targetDate && extractGoalDuration(latestTurnText, now) === null) {
     return {
       reply: chatLocale === "fa"
         ? `برنامهٔ «${activeGoalForTurn.title}» چند هفته باشد؟ مثلاً هشت هفته.`
@@ -2957,6 +2965,7 @@ async function completeChat(
     : undefined;
   const writableTools = tools.filter((definition) => getTool(definition.name)?.mode === "write");
   let actionRetryUsed = false;
+  let stallRetryUsed = false;
   let hadToolErrors = false;
   let systemForModel = system;
 
@@ -2966,7 +2975,12 @@ async function completeChat(
       && message.results.some((result) => result.name === "get_my_work_calendar" && !result.isError));
     const turnHasGoalScheduleProposal = conversation.some((message) => message.role === "tool"
       && message.results.some((result) => result.name === "propose_schedule" && !result.isError));
-    const requiredToolName = goalPlanRequest && names.includes("propose_goal_plan")
+    const turnHasGoalPlan = conversation.some((message) => message.role === "tool"
+      && message.results.some((result) => result.name === "propose_goal_plan" && !result.isError));
+    // Force the goal-plan draft only until the first successful call this
+    // turn; afterwards the model must be free to summarize the result
+    // instead of re-creating drafts or failing the forced-tool check (v18.89).
+    const requiredToolName = goalPlanRequest && names.includes("propose_goal_plan") && !turnHasGoalPlan
       ? "propose_goal_plan"
       : goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && names.includes("propose_schedule") && !turnHasGoalScheduleProposal
         ? "propose_schedule"
@@ -3041,6 +3055,19 @@ async function completeChat(
         return { reply: clarification, toolsUsed, pendingActions: pending, semanticIntent };
       }
 
+      // A reply that only promises imminent work ("I am now preparing…",
+      // "please wait a moment", «در حال آماده‌سازی هستم») ends the turn with
+      // nothing done — nothing runs after the reply, so the user waits
+      // forever (v18.89). When tools were offered but none ran, spend one
+      // bounded repair round telling the model to act now or answer fully.
+      if (!stallRetryUsed && tools.length > 0 && toolsUsed.length === 0 && pendingActionIds.length === 0
+        && !isClarifyingQuestion(result.text) && replyLooksLikeStallPromise(result.text)) {
+        stallRetryUsed = true;
+        conversation.push({ role: "assistant", text: result.text || "I am preparing the requested work." });
+        systemForModel = `${system}\n\nYour previous response only promised future work and ended the turn. Nothing runs after your reply, so the user would wait forever. In this round, either call the needed tool(s) now (${names.join(", ")}) or deliver the complete answer immediately. Never end with a promise such as "I am now preparing/checking…", "please wait a moment", or "I will send it shortly".`;
+        continue;
+      }
+
       // Small/fast models sometimes answer an explicit action request conversationally
       // even though a write tool is available. Give them one bounded retry. The next
       // round also forces the specific safe tool when the request is fully specified.
@@ -3059,6 +3086,10 @@ async function completeChat(
         ? chatLocale === "fa"
           ? "تغییر موردنظر آماده شده و در «مرکز بررسی تغییرات» منتظر تأیید توست. هنوز در تقویم یا اطلاعات فضای کاری اعمال نشده است. برای ثبت نهایی، «تأیید و اجرا» را بزن."
           : "The requested change is prepared and waiting for your approval in Action review. It has not been applied to your calendar or workspace yet. Select Approve & apply to finish."
+        : stallRetryUsed && toolsUsed.length === 0 && replyLooksLikeStallPromise(result.text)
+          ? chatLocale === "fa"
+            ? "متأسفانه این بار کاری انجام نشد و پاسخی آماده نشد؛ هیچ تغییری ثبت نشده است. لطفاً یک بار دیگر تلاش کن."
+            : "Sorry — nothing was prepared this time and no change was made. Please try once more."
         : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors) && !isClarifyingQuestion(result.text)
           ? chatLocale === "fa"
             ? "درخواستت را فهمیدم، اما این بار ابزار اجرایی پاسخ معتبری برنگرداند؛ هیچ تغییری ثبت نشده است. لطفاً دوباره تلاش کن."
@@ -3418,8 +3449,10 @@ async function runToolCall(
         ...raw,
         goal: activeGoal.description,
         ...(activeGoal.targetDate ? { deadline: activeGoal.targetDate.slice(0, 10) } : {}),
-        ...(activeGoal.targetDurationDays ? { targetDurationDays: activeGoal.targetDurationDays } : {}),
-        ...(activeGoal.planWeeks ? { milestoneWeeks: activeGoal.planWeeks } : {}),
+        ...(activeGoal.targetDurationDays ? { targetDurationDays: activeGoal.targetDurationDays }
+          : extractGoalDuration(lastUserText, now) ? { targetDurationDays: extractGoalDuration(lastUserText, now)!.durationDays } : {}),
+        ...(activeGoal.planWeeks ? { milestoneWeeks: Math.min(activeGoal.planWeeks, 12) }
+          : extractGoalDuration(lastUserText, now) ? { milestoneWeeks: Math.min(extractGoalDuration(lastUserText, now)!.planWeeks, 12) } : {}),
         goalContextId: activeGoal.id,
         ...(activeGoal.availableDailyMinutes ? { weeklyHours: activeGoal.availableDailyMinutes * 7 / 60 } : {}),
         ...(activeGoal.currentSkillLevel ? { currentLevel: activeGoal.currentSkillLevel } : {}),

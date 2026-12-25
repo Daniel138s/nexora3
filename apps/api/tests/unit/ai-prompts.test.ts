@@ -44,6 +44,7 @@ describe("NEXORA AI prompts", () => {
 
   it("uses limited situation evidence without falsely claiming full workspace access", () => {
     const prompt = CHAT_SYSTEM_LITE({ locale: "en", today: "2026-10-31", timezone: "Europe/Berlin", currentLocalDateTime: "2026-10-31T12:00", situation: true });
+    expect(prompt).toContain("nothing runs after your reply");
     expect(prompt).toContain("limited recent_situational_awareness snapshot");
     expect(prompt).toContain("Do not claim to have inspected detailed workspace records");
   });

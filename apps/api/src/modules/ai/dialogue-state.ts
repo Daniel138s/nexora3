@@ -6,9 +6,11 @@ import {
   createGoalContext,
   extractDailyCapacityMinutes,
   extractGoalDuration,
+  extractSkillLevel,
   parsePersistedGoals,
   resolveActiveGoalReference,
   updateGoalDailyCapacity,
+  updateGoalSkillLevel,
   updateGoalDuration,
   type PersistedGoalContext,
 } from "./goal-context.js";
@@ -437,6 +439,11 @@ export function deriveDialogueState(input: DeriveDialogueStateInput): DialogueSt
   if (referencedGoal && extractDailyCapacityMinutes(currentUser) !== null) {
     activeGoals = activeGoals.map((goal) => goal.id === referencedGoal.id
       ? updateGoalDailyCapacity(goal, currentUser, now)
+      : goal);
+  }
+  if (referencedGoal && extractSkillLevel(currentUser) !== null) {
+    activeGoals = activeGoals.map((goal) => goal.id === referencedGoal.id
+      ? updateGoalSkillLevel(goal, currentUser, now)
       : goal);
   }
   if (input.activeGoalPlan) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildDialogueFrame } from "../../src/modules/ai/dialogue-intelligence.js";
 import {
+  replyLooksLikeStallPromise,
   buildIntentContextText,
   chatOutputBudget,
   resolveChatContextIntent,
@@ -19,6 +20,23 @@ import type { ChatMessage } from "../../src/modules/ai/chat.service.js";
 function route(messages: ChatMessage[]) {
   return resolveChatContextIntent(messages, buildDialogueFrame(messages));
 }
+
+describe("stall-promise replies (v18.89)", () => {
+  it("detects promises that end the turn without doing the work", () => {
+    expect(replyLooksLikeStallPromise("من الان در حال آماده‌سازی یک پیش‌نویس از برنامه هستم که شامل مراحل زیر خواهد بود:")).toBe(true);
+    expect(replyLooksLikeStallPromise("لطفاً چند لحظه منتظر بمانید.")).toBe(true);
+    expect(replyLooksLikeStallPromise("من دارم تقویمتان را بررسی می‌کنم.")).toBe(true);
+    expect(replyLooksLikeStallPromise("I am now preparing a draft plan for you. Please wait a moment.")).toBe(true);
+    expect(replyLooksLikeStallPromise("I'm checking your calendar now.")).toBe(true);
+  });
+
+  it("does not flag completed answers or clarifying questions", () => {
+    expect(replyLooksLikeStallPromise("پیش‌نویس برنامه آماده است؛ در Planner آن را بررسی و اعمال کن.")).toBe(false);
+    expect(replyLooksLikeStallPromise("The draft is ready — review it in Planner to apply it.")).toBe(false);
+    expect(replyLooksLikeStallPromise("روزانه چقدر زمان می‌توانید اختصاص دهید؟")).toBe(false);
+    expect(replyLooksLikeStallPromise("در حال حاضر سه تسک باز داری و دو رویداد در تقویم امروز.")).toBe(false);
+  });
+});
 
 describe("chat context routing", () => {
   it("keeps general questions on the lightweight path", () => {
