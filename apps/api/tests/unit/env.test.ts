@@ -30,6 +30,8 @@ describe("loadEnv", () => {
     expect(parsed.AI_AGENT_BALANCED_MODEL).toBeUndefined();
     expect(parsed.AI_AGENT_REASONING_MODEL).toBeUndefined();
     expect(parsed.AI_AGENT_MODEL_PROFILES_VERIFIED).toBe(false);
+    expect(parsed.AI_USER_DAILY_COST_BUDGET_USD).toBe(0);
+    expect(parsed.AI_COST_BUDGET_WARNING_PERCENT).toBe(80);
     expect(exampleText).not.toMatch(/(?:ANTHROPIC|GEMINI|GROQ|ORCAROUTER|OLLAMA)_/i);
   });
 
@@ -57,7 +59,9 @@ describe("loadEnv", () => {
     expect(env.AI_PROVIDER).toBe("gapgpt");
     expect(env.GAPGPT_MODEL).toBe("gpt-5.6-terra");
     expect(env.AI_MAX_CONCURRENT_REQUESTS).toBe(2);
-    expect(env.AI_MAX_INPUT_CHARS).toBe(80_000);
+    expect(env.AI_MAX_INPUT_CHARS).toBe(120_000);
+    expect(env.AI_USER_DAILY_COST_BUDGET_USD).toBe(0);
+    expect(env.AI_COST_BUDGET_WARNING_PERCENT).toBe(80);
   });
 
   it("requires a real provider API key by default", () => {

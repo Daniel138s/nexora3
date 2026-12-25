@@ -2,138 +2,80 @@ import { getTool } from "./ai.tools.js";
 import { isTaskAssigneeRequest } from "./task-assignee-resolution.js";
 
 /**
- * Deterministic context assembly for read-only chat requests. The router runs
- * only read tools it can parameterize safely; any selected tool requiring a
- * user-specific query/id stays available to the model for a later round.
+ * Broad context seeding for chat turns. Prefetch runs only parameter-free
+ * read slices; every tool stays available to the model for exact queries.
  */
 export type PrefetchCall = { tool: string; input: Record<string, unknown> };
 export type PrefetchResult = { tool: string; ok: boolean; content: string };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const OVERDUE_CUE = /(?:\boverdue\b|\bpast due\b|عقب.?افتاده|دیرکرد|موعد(?:شان|ش)? گذشته)/iu;
-const COMPLETED_CUE = /(?:\bcompleted\b|\bdone tasks?\b|\bfinished tasks?\b|تکمیل.?شده|انجام.?شده|تمام.?شده)/iu;
-const IN_PROGRESS_CUE = /(?:\bin progress\b|\bcurrently working\b|در حال انجام|در.?جریان)/iu;
-const HIGH_PRIORITY_CUE = /(?:\bhigh[- ]priority\b|\bimportant tasks?\b|\bpriority tasks?\b|کارهای? مهم|تسک(?:[\s\u200c]*های)?[\s\u200c]*مهم)/iu;
-const URGENT_CUE = /(?:\burgent\b|\bcritical tasks?\b|فوری|اضطراری)/iu;
-const CAPACITY_REQUEST_CUE = /(?:\bcapacity\b|\bworkload\b|team load|ظرفیت|بار کاری|حجم کار|مشغولیت)/iu;
-const ARCHIVED_CUE = /(?:\barchived\b|\barchive\b|بایگانی|آرشیو)/iu;
-const INACTIVE_CUE = /(?:\binactive\b|\bpaused routines?\b|غیرفعال|متوقف شده)/iu;
-const PAST_CALENDAR_CUE = /(?:\blast week\b|\bpast week\b|\byesterday\b|\brecent meetings?\b|هفته گذشته|هفته قبل|دیروز)/iu;
-const SHORT_FOCUS_PERIOD_CUE = /(?:\blast 7 days\b|\blast week\b|\bthis week\b|هفته گذشته|هفته قبل|این هفته)/iu;
-const LONG_FOCUS_PERIOD_CUE = /(?:\blast 90 days\b|\bthree months\b|\bquarter\b|سه ماه|فصل گذشته)/iu;
-const ALL_ITEMS_CUE = /(?:\ball\b|\beverything\b|همه|تمام)/iu;
-const COUNT_CUE = /(?:\bhow many\b|\bcount\b|\bnumber of\b|چند(?:\s+تا)?\s*(?:تسک|وظیفه|کار|عضو|همکار|پروژه|هدف)|تعداد)/iu;
-const PAST_DAY_CUE = /(?:\byesterday\b|دیروز)/iu;
 
-/** Maps selected read-tool names to bounded arguments tailored to the request. */
+/**
+ * Agent-first prefetch (v18.93): seed the prompt with broad, bounded,
+ * cue-free reads of the user's current status so the agent starts from
+ * facts (open work, the coming week, active goals/projects) instead of
+ * the server guessing filters from keywords. Specific slices (overdue,
+ * completed, a past week, a priority filter, ...) are the agent's job:
+ * every prefetched read stays available as a model tool with its full
+ * schema, so the agent can re-query with exact arguments when needed.
+ * The only keyword-sensitive case left is a safety one: member lookup is
+ * not prefetched for assignment requests, because the assignee name must
+ * be bound to a verified UUID inside a visible tool round.
+ */
 export function planPrefetch(names: readonly string[], now: Date, queryText = ""): PrefetchCall[] {
   const calls: PrefetchCall[] = [];
   for (const name of names) {
     switch (name) {
-      case "list_my_work_tasks": {
-        const priority = URGENT_CUE.test(queryText) ? "urgent" : HIGH_PRIORITY_CUE.test(queryText) ? "high" : undefined;
-        const extra = priority ? { priority } : {};
-        if (OVERDUE_CUE.test(queryText)) calls.push({ tool: name, input: { overdue: true, limit: 10, ...extra } });
-        else if (COMPLETED_CUE.test(queryText)) calls.push({ tool: name, input: { status: "done", limit: 8, ...extra } });
-        else if (IN_PROGRESS_CUE.test(queryText)) calls.push({ tool: name, input: { status: "in_progress", limit: 10, ...extra } });
-        else if (COUNT_CUE.test(queryText)) calls.push({ tool: name, input: { status: ALL_ITEMS_CUE.test(queryText) ? "all" : "open", limit: 1, ...extra } });
-        else if (ALL_ITEMS_CUE.test(queryText)) calls.push({ tool: name, input: { status: "all", limit: 14, ...extra } });
-        else calls.push({ tool: name, input: { status: "open", limit: 14, ...extra } });
+      case "list_my_work_tasks":
+        calls.push({ tool: name, input: { status: "open", limit: 20 } });
         break;
-      }
-      case "list_tasks": {
-        const priority = URGENT_CUE.test(queryText) ? "urgent" : HIGH_PRIORITY_CUE.test(queryText) ? "high" : undefined;
-        const extra = priority ? { priority } : {};
-        if (OVERDUE_CUE.test(queryText)) {
-          calls.push({ tool: name, input: { overdue: true, limit: 10, ...extra } });
-        } else if (COMPLETED_CUE.test(queryText)) {
-          calls.push({ tool: name, input: { status: "done", limit: 8, ...extra } });
-        } else if (IN_PROGRESS_CUE.test(queryText)) {
-          calls.push({ tool: name, input: { status: "in_progress", limit: 10, ...extra } });
-        } else if (ALL_ITEMS_CUE.test(queryText)) {
-          calls.push({ tool: name, input: { limit: 14, ...extra } });
-        } else {
-          calls.push({ tool: name, input: { status: "todo", limit: 8, ...extra } });
-          calls.push({ tool: name, input: { status: "in_progress", limit: 6, ...extra } });
-        }
+      case "list_tasks":
+        calls.push({ tool: name, input: { status: "todo", limit: 8 } });
+        calls.push({ tool: name, input: { status: "in_progress", limit: 6 } });
         break;
-      }
-      case "list_goals": {
-        const countQuestion = /\bhow many\b|\bcount\b|\bnumber of\b|چند|تعداد/iu.test(queryText);
-        const status = /\bpaused\b|متوقف/iu.test(queryText) ? "paused" : /\babandoned\b|رها شده|کنار گذاشته/iu.test(queryText) ? "abandoned" : COMPLETED_CUE.test(queryText) ? "completed" : /\bactive\b|فعال/iu.test(queryText) ? "active" : countQuestion || ALL_ITEMS_CUE.test(queryText) ? undefined : "active";
-        calls.push({ tool: name, input: { ...(status ? { status } : {}), limit: countQuestion ? 1 : 5 } });
+      case "list_goals":
+        calls.push({ tool: name, input: { status: "active", limit: 5 } });
         break;
-      }
-      case "list_projects": {
-        const countQuestion = /\bhow many\b|\bcount\b|\bnumber of\b|چند|تعداد/iu.test(queryText);
-        const status = ARCHIVED_CUE.test(queryText) ? "archived" : /\bactive\b|فعال/iu.test(queryText) ? "active" : countQuestion || ALL_ITEMS_CUE.test(queryText) ? undefined : "active";
-        calls.push({ tool: name, input: { ...(status ? { status } : {}), limit: countQuestion ? 1 : 6 } });
+      case "list_projects":
+        calls.push({ tool: name, input: { status: "active", limit: 6 } });
         break;
-      }
       case "list_workspace_members":
-        // Assignment needs a verified member ID in the model/tool transcript.
-        // Keep this lookup as a visible tool round so the server can bind the
-        // requested name to the exact returned UUID before preparing the write.
         if (!isTaskAssigneeRequest(queryText)) {
-          calls.push({ tool: name, input: /\bhow many\b|\bcount\b|\bnumber of\b|چند|تعداد/iu.test(queryText) ? { countOnly: true, limit: 1 } : { limit: 20 } });
+          calls.push({ tool: name, input: { limit: 20 } });
         }
         break;
       case "get_team_analytics":
-        calls.push({ tool: name, input: { view: CAPACITY_REQUEST_CUE.test(queryText) ? "capacity" : "overview" } });
+        calls.push({ tool: name, input: { view: "overview" } });
         break;
       case "list_routines":
-        calls.push({ tool: name, input: INACTIVE_CUE.test(queryText) ? { activeOnly: false } : {} });
+        calls.push({ tool: name, input: {} });
         break;
       case "get_my_work_calendar":
-      case "get_calendar": {
-        const past = PAST_CALENDAR_CUE.test(queryText);
-        const pastDays = PAST_DAY_CUE.test(queryText) ? 1 : past ? 7 : 0;
+      case "get_calendar":
+        // Yesterday through the next 7 days (covers earlier-today blocks
+        // plus the planning horizon) for every turn — no window guessing.
         calls.push({
           tool: name,
           input: {
-            from: new Date(now.getTime() - pastDays * DAY_MS).toISOString(),
-            to: past ? now.toISOString() : new Date(now.getTime() + 7 * DAY_MS).toISOString(),
-            limit: 12,
+            from: new Date(now.getTime() - DAY_MS).toISOString(),
+            to: new Date(now.getTime() + 7 * DAY_MS).toISOString(),
+            limit: 50,
           },
         });
         break;
-      }
       case "get_focus_insights":
-        calls.push({ tool: name, input: { days: LONG_FOCUS_PERIOD_CUE.test(queryText) ? 90 : SHORT_FOCUS_PERIOD_CUE.test(queryText) ? 7 : 30 } });
+        calls.push({ tool: name, input: { days: 30 } });
         break;
       case "get_progress":
         calls.push({ tool: name, input: {} });
         break;
       default:
-        // Query-specific tools (workspace/document search and project timeline)
-        // are deliberately left for model-driven tool calling.
+        // Query-specific tools (workspace/document search and project
+        // timeline) are left for model-driven tool calling.
         break;
     }
   }
   return calls;
-}
-
-/** Return selected tools that were not safely covered by deterministic prefetch. */
-export function remainingToolNames(
-  selectedNames: readonly string[],
-  calls: readonly PrefetchCall[],
-  results?: readonly PrefetchResult[],
-): string[] {
-  const callsByTool = new Map<string, PrefetchCall[]>();
-  for (const call of calls) callsByTool.set(call.tool, [...(callsByTool.get(call.tool) ?? []), call]);
-  const resultsByTool = new Map<string, PrefetchResult[]>();
-  for (const result of results ?? []) resultsByTool.set(result.tool, [...(resultsByTool.get(result.tool) ?? []), result]);
-  return selectedNames.filter((name) => {
-    const matchingCalls = callsByTool.get(name);
-    if (!matchingCalls?.length) return true;
-    if (!results) return false;
-    const matchingResults = resultsByTool.get(name) ?? [];
-    // Keep the tool available if any deterministic slice failed or did not return.
-    return matchingResults.length !== matchingCalls.length || matchingResults.some((result) => {
-      if (!result.ok) return true;
-      try { return (JSON.parse(result.content) as { truncated?: boolean }).truncated === true; } catch { return false; }
-    });
-  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -276,6 +218,23 @@ export function compactPrefetchValue(tool: string, value: unknown): unknown {
   }
 }
 
+/** Input copy without the priority filter, or null when no filter was applied. */
+export function priorityFallbackInput(input: Record<string, unknown>): Record<string, unknown> | null {
+  if (typeof input.priority !== "string") return null;
+  const { priority: _priority, ...rest } = input;
+  return rest;
+}
+
+/** True when a compacted task slice reports zero matching rows. */
+export function isEmptyTaskSlice(content: string): boolean {
+  try {
+    const value = JSON.parse(content) as unknown;
+    return isRecord(value) && value.total === 0 && Array.isArray(value.items) && value.items.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Runs read tools through normal validation and stores only compact, bounded results. */
 export async function runPrefetch(
   userId: string,
@@ -283,7 +242,7 @@ export async function runPrefetch(
   maxCharsPerResult: number,
   workspaceId?: string,
 ): Promise<PrefetchResult[]> {
-  return Promise.all(calls.map(async (call): Promise<PrefetchResult> => {
+  const execute = async (call: PrefetchCall): Promise<PrefetchResult> => {
     const tool = getTool(call.tool);
     if (!tool || tool.mode !== "read") return { tool: call.tool, ok: false, content: "Tool unavailable." };
     const parsed = tool.schema.safeParse(call.input);
@@ -294,6 +253,24 @@ export async function runPrefetch(
       return { tool: call.tool, ok: true, content: text.length > maxCharsPerResult ? JSON.stringify({ truncated: true, preview: text.slice(0, Math.max(100, maxCharsPerResult - 100)) }) : text };
     } catch {
       return { tool: call.tool, ok: false, content: "This data could not be loaded." };
+    }
+  };
+  return Promise.all(calls.map(async (call): Promise<PrefetchResult> => {
+    const first = await execute(call);
+    // A priority-filtered slice can be empty while open tasks exist. Retry
+    // without the filter so the model never has to claim the list is empty
+    // or inaccessible when it is not; the note keeps the substitution honest.
+    const fallbackInput = first.ok && (call.tool === "list_tasks" || call.tool === "list_my_work_tasks")
+      ? priorityFallbackInput(call.input)
+      : null;
+    if (!fallbackInput || !isEmptyTaskSlice(first.content)) return first;
+    const fallback = await execute({ tool: call.tool, input: fallbackInput });
+    if (!fallback.ok) return first;
+    try {
+      const value = JSON.parse(fallback.content) as Record<string, unknown>;
+      return { tool: call.tool, ok: true, content: JSON.stringify({ ...value, note: "No tasks matched the requested priority, so all open tasks are shown instead." }) };
+    } catch {
+      return fallback;
     }
   }));
 }

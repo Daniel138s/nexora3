@@ -40,6 +40,7 @@ describe("deterministic chat action guards", () => {
       taskAssignmentMissingTitle: false,
       createTaskToolAvailable: true,
       isTaskTitleClarification: false,
+      isTaskCreationTurn: true,
     })).toBe(false);
   });
 
@@ -51,6 +52,19 @@ describe("deterministic chat action guards", () => {
       taskAssignmentMissingTitle: true,
       createTaskToolAvailable: true,
       isTaskTitleClarification: false,
+      isTaskCreationTurn: true,
     })).toBe(true);
+
+    // Agent-first (v18.91): availability in the full catalog must not hijack
+    // goal/reminder/draft turns into deterministic task creation.
+    expect(shouldPrepareTaskCreationDeterministically({
+      blocksUnconfirmedWrite: false,
+      hasPendingTaskAction: false,
+      taskAssignmentNeedsVerifiedMember: false,
+      taskAssignmentMissingTitle: false,
+      createTaskToolAvailable: true,
+      isTaskTitleClarification: false,
+      isTaskCreationTurn: false,
+    })).toBe(false);
   });
 });

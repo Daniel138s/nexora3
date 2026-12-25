@@ -1,0 +1,7 @@
+apps/web/src/app/chat-motion.css
+apps/web/src/app/product-refresh-v24.css
+apps/api/src/config/version.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_72_SPACING_FA.md
+NEXORA_V18_72_CHANGED_FILES.txt

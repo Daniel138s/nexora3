@@ -1,0 +1,39 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+ [31m❯[39m tests/integration/goals.test.ts [2m([22m[2m11 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 77974[2mms[22m[39m
+   [31m❯[39m goals and milestones [2m(11)[22m
+     [33m[2m✓[22m[39m creates a goal with a deadline in the user's timezone[33m 8137[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects an impossible calendar date[33m 7681[2mms[22m[39m
+     [33m[2m✓[22m[39m manages milestones in order[33m 7542[2mms[22m[39m
+     [33m[2m✓[22m[39m computes progress from linked tasks[33m 7783[2mms[22m[39m
+     [33m[2m✓[22m[39m flags overdue tasks as at risk[33m 8078[2mms[22m[39m
+     [33m[2m✓[22m[39m completing a goal records completedAt; reopening clears it[33m 7425[2mms[22m[39m
+     [33m[2m✓[22m[39m deleting a goal keeps its tasks[33m 7850[2mms[22m[39m
+     [33m[2m✓[22m[39m isolates goals and milestones between users[33m 7568[2mms[22m[39m
+     [33m[2m✓[22m[39m supports workspace-scoped team OKRs, weighted progress history and task links[33m 8331[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects linking a task to a goal from a different workspace[33m 7571[2mms[22m[39m
+[31m     [31m×[31m prevents personal-level goals from leaking into shared team workspaces[39m[32m 3[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m tests/integration/goals.test.ts[2m > [22mgoals and milestones[2m > [22mprevents personal-level goals from leaking into shared team workspaces
+[31m[1mError[22m: Connection terminated unexpectedly[39m
+[90m [2m❯[22m node_modules/pg-pool/index.js:[2m45:11[22m[39m
+[90m [2m❯[22m PrismaPgAdapter.performIO node_modules/@prisma/adapter-pg/dist/index.mjs:[2m645:22[22m[39m
+[90m [2m❯[22m PrismaPgAdapter.executeRaw node_modules/@prisma/adapter-pg/dist/index.mjs:[2m634:13[22m[39m
+[90m [2m❯[22m node_modules/@prisma/client-engine-runtime/src/interpreter/query-interpreter.ts:[2m180:20[22m[39m
+[90m [2m❯[22m e.run node_modules/@prisma/client-engine-runtime/src/interpreter/query-interpreter.ts:[2m115:40[22m[39m
+[90m [2m❯[22m e.execute node_modules/@prisma/client/src/runtime/core/engines/client/LocalExecutor.ts:[2m81:12[22m[39m
+[90m [2m❯[22m yr.request node_modules/@prisma/client/src/runtime/core/engines/client/ClientEngine.ts:[2m510:22[22m[39m
+[90m [2m❯[22m Object.singleLoader node_modules/@prisma/client/src/runtime/RequestHandler.ts:[2m113:26[22m[39m
+[90m [2m❯[22m vn.request node_modules/@prisma/client/src/runtime/RequestHandler.ts:[2m150:14[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m10 passed[39m[22m[90m (11)[39m
+[2m   Start at [22m 16:31:21
+[2m   Duration [22m 79.17s[2m (tests 99%, import 1%)[22m
+

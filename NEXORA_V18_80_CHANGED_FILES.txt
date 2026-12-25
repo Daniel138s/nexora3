@@ -1,0 +1,37 @@
+NEXORA v18.80.0 — Chat robustness audit (changed files)
+=========================================================
+
+Modified:
+- apps/api/src/modules/ai/chat/chat.core.ts
+  (goal-draft context query wrapped in try/catch with warning log;
+   Promise.all context assembly now degrades each auxiliary source
+   independently via a `degrade` helper: workspace summary, memories,
+   situation, prefetch, thread recall, cross-conversation memories,
+   project snapshot — a failing source logs a warning and the turn
+   continues without it instead of rejecting before the first token)
+- apps/api/src/modules/ai/ai.controller.ts
+  (asChatError: known AppErrors pass through; unexpected chat errors are
+   logged with stack and converted to structured 503 AI_PROVIDER_ERROR;
+   applied in `chat` handler and in `chatStream` pre-stream branch)
+- apps/api/src/server.ts
+  (process safety nets: unhandledRejection/uncaughtException are logged
+   and the API keeps serving instead of dying silently into proxy HTML 500s)
+- apps/web/src/components/product/assistant-page.tsx
+  (chatFailureMessage: localized layer-specific messages for transport
+   failures, AI provider errors (502/503/504 + provider codes), and
+   unexpected server responses (5xx/INTERNAL_ERROR/UNKNOWN with HTTP
+   status); used by both submit and regenerateLastResponse; replaces
+   isServerUnreachable + raw error.message leakage)
+- README.md (v18.80.0 current-fix entry)
+- NEXORA_AI_VERSION.txt (18.80.0)
+- apps/api/src/config/version.ts (18.80.0)
+
+Added:
+- NEXORA_V18_80_CHAT_ROBUSTNESS_FA.md (release notes, Persian)
+- NEXORA_V18_80_CHANGED_FILES.txt (this file)
+
+Verified: 143 targeted API unit tests pass; web typecheck + production
+build pass; API tsc shows only the 4 pre-existing errors (stash-verified).
+Already-safe paths kept: understandConversation fallback, gateway error
+wrapping (AI_UNEXPECTED_ERROR), runPrefetch per-call catches, GapGPT
+provider AppErrors.

@@ -1,0 +1,6 @@
+apps/web/src/components/product/assistant-page.tsx
+apps/api/src/config/version.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_75_DOUBLE_SEND_FIX_FA.md
+NEXORA_V18_75_CHANGED_FILES.txt

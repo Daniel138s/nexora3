@@ -1,0 +1,45 @@
+NEXORA v18.90.0 — Agent-first tool selection (changed files)
+===============================================================
+
+Modified:
+- apps/api/src/modules/ai/ai.tools.ts
+  (all 33 tool descriptions upgraded: when to use / when not / what it
+   returns / how outputs chain into other tools — list/search ids into
+   mutations, proposalId+scenarioId into commit_schedule, goal-plan draft
+   into Planner application then scheduling; ALL/READ/WRITE_TOOL_NAMES
+   catalogs exported)
+- apps/api/src/modules/ai/chat-context-router.ts
+  (CORE_READ_TOOL_NAMES: the 16 pure read tools; withCoreReadTools unions
+   the full read catalog on discovery turns while leaving narrow
+   fully-specified write selections and general turns untouched)
+- apps/api/src/modules/ai/conversation-router.ts
+  (resolver applies withCoreReadTools at the single routing decision point)
+- apps/api/src/modules/ai/conversation-understanding.ts
+  (capability map + colloquial Persian mappings in the understanding
+   prompt; assignee slot adds member lookup; recurring-activity schedule
+   adds create_routine; calendar inspect adds get_calendar)
+- apps/api/src/modules/ai/chat/chat.core.ts
+  (goal-relevant turns get a real goal toolbox instead of an empty
+   selection; final core-read union after deterministic overrides)
+- apps/api/src/modules/ai/prompts.ts
+  (Toolbox guidance in CHAT_SYSTEM and CHAT_SYSTEM_LITE: choose by intent,
+   read first to resolve ids, compose tools in one turn, never invent)
+- apps/api/tests/unit/ai-tools.test.ts (catalog partition, description
+  substance, chaining documentation)
+- apps/api/tests/unit/chat-context-router.test.ts (withCoreReadTools
+  behavior + registry cross-check)
+- apps/api/tests/unit/conversation-router.test.ts (resolver-level offering)
+- apps/api/tests/unit/ai-prompts.test.ts (toolbox guidance assertions)
+- README.md (v18.90.0 current entry)
+- NEXORA_AI_VERSION.txt (18.90.0)
+- apps/api/src/config/version.ts (18.90.0)
+
+Added:
+- NEXORA_V18_90_AGENT_TOOLS_FA.md (release notes, Persian)
+- NEXORA_V18_90_CHANGED_FILES.txt (this file)
+
+Verified: API tsc clean; targeted unit suites 249/249 (14 files);
+end-to-end with real migrated DB + scripted GapGPT-compatible provider —
+colloquial routine request prepared a create_routine approval action,
+colloquial scheduling reached propose_schedule, five-turn goal sequence
+still generates its draft; all HTTP 200, no server errors.

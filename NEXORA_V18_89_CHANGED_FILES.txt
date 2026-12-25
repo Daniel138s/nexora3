@@ -1,0 +1,50 @@
+NEXORA v18.89.0 — Goal plans actually generate; no stall promises (changed files)
+==================================================================================
+
+Modified:
+- apps/api/src/modules/ai/goal-context.ts
+  (season-end deadlines in extractGoalDuration — «آخر تابستان» -> Sep 22,
+   threaded `now` through extractLearningObjective/updateGoalDuration;
+   colloquial possessive planning follow-ups «برنامم رو بچین» etc. in
+   isGoalPlanningFollowUp/referencesActiveGoal; extractSkillLevel +
+   updateGoalSkillLevel and skill answers join resolveActiveGoalReference)
+- apps/api/src/modules/ai/dialogue-state.ts
+  (persist currentSkillLevel from level answers in deriveDialogueState)
+- apps/api/src/modules/ai/dialogue-intelligence.ts
+  (trailing «باید چی کار کنم/بکنم» is an instructional guidance question)
+- apps/api/src/modules/ai/chat-context-router.ts
+  (replyLooksLikeStallPromise detector for promise-only endings, incl.
+   Persian SOV forms like «الان ... را بررسی می‌کنم»)
+- apps/api/src/modules/ai/chat/chat.core.ts
+  (daily-capacity answer triggers goalPlanRequest generation; skill level
+   keeps goal context relevant; weeks question skipped when this turn
+   states a duration; propose_goal_plan deadline/duration derived from the
+   current turn when the persisted goal lacks one and milestoneWeeks
+   clamped to the schema max 12; forced propose_goal_plan tool only until
+   the first successful call this turn; one-shot stall-repair round +
+   honest localized fallback when a reply only promises future work)
+- apps/api/src/modules/ai/prompts.ts
+  (anti-stall rule in CHAT_SYSTEM_LITE and CHAT_SYSTEM: nothing runs after
+   the reply, so never end with "I am now preparing… / please wait")
+- apps/api/src/modules/ai/providers/mock.provider.ts
+  (honor forced toolChoice like real providers; goal_plan mock mirrors the
+   requested exact weekly-milestone count from the prompt)
+- apps/api/tests/unit/goal-context.test.ts (season deadlines, colloquial
+  follow-ups, skill-level resolution, capacity "1 ساعت هر روز")
+- apps/api/tests/unit/chat-context-router.test.ts (stall-promise detector)
+- apps/api/tests/unit/dialogue-intelligence.test.ts (instructional
+  trailing «چی کار کنم» guidance questions)
+- apps/api/tests/unit/ai-prompts.test.ts (anti-stall rule present)
+- README.md (v18.89.0 current entry)
+- NEXORA_AI_VERSION.txt (18.89.0)
+- apps/api/src/config/version.ts (18.89.0)
+
+Added:
+- NEXORA_V18_89_GOAL_PLAN_FA.md (release notes, Persian)
+- NEXORA_V18_89_CHANGED_FILES.txt (this file)
+
+Verified: API tsc clean; targeted unit suites 198/198 (11 files);
+end-to-end with real migrated DB + scripted GapGPT-compatible HTTPS
+provider over the exact reported five-turn sequence — all HTTP 200,
+goal-plan draft created with the «تا آخر تابستان» deadline, calendar
+follow-up answered with the real draft status, no server errors.

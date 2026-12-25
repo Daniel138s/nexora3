@@ -1308,6 +1308,8 @@ model Plan {
   billingInterval     PlanBillingInterval @default(month)
   intervalCount       Int                @default(1)
   dailyAiRequests     Int                @default(10)
+  /// Daily AI cost budget in micro-USD; 0 = unlimited (max ~$2147.48/day as INTEGER).
+  dailyAiCostMicrosUsd Int              @default(0)
   maxActiveGoals      Int                @default(3)
   maxActiveProjects   Int                @default(2)
   maxActiveTasks      Int                @default(100)

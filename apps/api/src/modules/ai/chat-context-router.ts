@@ -95,6 +95,7 @@ export function hasConflictingNoonRange(text: string): boolean {
   return (startHour >= 6 && startHour <= 11) || (endHour >= 6 && endHour <= 11);
 }
 const CALENDAR_DATE_CUE = /(?:\b20\d{2}-\d{2}-\d{2}\b|\b(?:today|tomorrow)\b|امروز|فردا|پس\s*فردا|دوشنبه|سه.?شنبه|چهارشنبه|پنجشنبه|جمعه|شنبه|یکشنبه)/iu;
+const TODAY_CUE = /(?:\btoday(?:'s)?\b|امروز)/iu;
 const TASK_DELETE_CUE = /(?:\b(?:delete|remove)\s+(?:(?:the|my|this|that)\s+)?tasks?\b|\b(?:delete|remove)\s+(?:the\s+)?(?:first|second|third|last)\s+one\b|\b(?:delete|remove)\s+(?:it|that one|this one)\b|(?:تسک|وظیفه|کار)[^.!؟?]{0,35}(?:حذف\s*کن|پاک\s*کن|بردار)|(?:حذف\s*کن|پاک\s*کن|بردار)[^.!؟?]{0,35}(?:تسک|وظیفه|کار|اولی|دومی|سومی|همونو|اینو|اونو))/iu;
 const TASK_COMPLETE_CUE = /(?:\b(?:complete|finish)\s+(?:(?:the|my|this|that)\s+)?tasks?\b|\bmark\s+(?:(?:the|my|this|that)\s+)?tasks?\b.{0,80}\b(?:done|complete|completed)\b|\bmark\s+(?:the\s+)?(?:first|second|third|last)\s+one\s+(?:as\s+)?done\b|(?:تسک|وظیفه|کار)[^.!؟?]{0,35}(?:تکمیل\s*کن|کامل\s*کن|انجام\s*شده|تموم\s*شده)|(?:تکمیل\s*کن|کامل\s*کن|انجام\s*شده|تموم\s*شده)[^.!؟?]{0,35}(?:تسک|وظیفه|کار|اولی|دومی|سومی|همونو|اینو|اونو))/iu;
 const TASK_UPDATE_CUE = /(?:\b(?:move|reschedule|change|update|edit|rename|assign|set)\b.{0,55}\b(?:task|tasks|it|this|that|first|second|third|last|one|due date|deadline|owner|assignee)\b|\b(?:move|change|update|edit|reschedule)\s+(?:it|this|that|the\s+(?:first|second|third|last)\s+one)\b|(?:تسک|وظیفه|کار)[^.!؟?]{0,45}(?:منتقل کن|تغییر بده|ویرایش کن|جابه.?جا کن|واگذار کن|مسئول کن)|(?:منتقل کن|تغییر بده|ویرایش کن|جابه.?جا کن|واگذار کن|مسئول کن)[^.!؟?]{0,45}(?:تسک|وظیفه|کار|اولی|دومی|سومی|همونو|اینو|اونو))/iu;
@@ -112,6 +113,140 @@ function isRecommendationRequest(text: string): boolean {
     && !EXPLICIT_CHANGE_COMMAND.test(normalized)
     && !PERSIAN_CHANGE_COMMAND.test(normalized)
     && !CREATE_TASK_CUE.test(normalized);
+}
+
+/**
+ * A reply that only announces imminent work ("I am now preparing…",
+ * "در حال آماده‌سازی هستم", "please wait a moment") and then ends the turn.
+ * Nothing runs after the reply, so the user waits forever. The chat loop
+ * treats this (when tools were offered but none ran) as a failed action and
+ * spends one bounded repair round instead of accepting the promise.
+ */
+const STALL_PROMISE_CUE = /(?:در\s*حال\s*(?:آماده.?سازی|بررسی|تنظیم|چیدن|ساختن|تهیه|جستجو|انجام)|الان[^.!؟\n]{0,80}(?:بررسی\s+می.?کنم|آماده\s+می.?کنم|تنظیم\s+می.?کنم|می.?چینم)|دارم[^.!؟\n]{0,60}(?:بررسی|آماده|تنظیم|می.?چینم)|منتظر\s+بمانید|لطفاً\s+(?:چند\s*لحظه|کمی)\s+(?:صبر|منتظر)|چند\s*لحظه\s+(?:صبر|منتظر)|به\s+محض\s+اینکه[^.!؟\n]{0,60}(?:آماده\s+شد|فرستادم|ارسال\s+می.?کنم)|به\s*محض\s*اینکه[^.!؟\n]{0,80}(?:تأیید|تایید)|(?:بعد\s*از|پس\s*از)\s*(?:تأیید|تایید)[^.!؟\n]{0,80}(?:ثبت|ساخته|اعمال|انجام|تنظیم)|[^.!؟\n]{0,60}(?:تنظیم|ثبت|ایجاد)\s+می.?کنم|\bas\s+soon\s+as\s+you\s+(?:approve|confirm)\b|\bi'?ll\s+(?:set\s+it\s+up|create\s+it|add\s+it|schedule\s+it|do\s+it)\b|\b(?:i\s+am|i'?m)\s+(?:now\s+)?(?:checking|preparing|working\s+on|looking\s+into|building|putting\s+together|setting\s+up)\b|\bplease\s+wait\b|\bjust\s+a\s+moment\b|\bone\s+moment\b|\bi'?ll\s+(?:send|prepare|check|put\s+together)\b[^.!?\n]{0,40}\b(?:in\s+a\s+moment|shortly|soon|once\s+ready)\b)/iu;
+
+export function replyLooksLikeStallPromise(text: string): boolean {
+  return STALL_PROMISE_CUE.test(text);
+}
+
+/** Pure read tools always offered on workspace turns (v18.90). The model must
+ * be able to discover facts itself instead of depending on cue-based
+ * selection: every read tool is registered here, cross-checked against the
+ * registry by tests. Proposal operations (propose_*) stay intent-gated. */
+export const CORE_READ_TOOL_NAMES: readonly string[] = [
+  "search_workspace",
+  "get_team_analytics",
+  "search_documents",
+  "list_workspace_members",
+  "get_my_work_next_actions",
+  "list_my_work_tasks",
+  "list_tasks",
+  "list_goals",
+  "list_projects",
+  "get_project_timeline",
+  "list_routines",
+  "get_calendar",
+  "get_my_work_calendar",
+  "get_focus_insights",
+  "goal_intelligence",
+  "get_progress",
+  "list_goal_plan_drafts",
+  "list_pending_actions",
+  "list_reminders",
+  "list_focus_sessions",
+  "list_notifications",
+];
+
+/**
+ * Guarantee the full read catalog on discovery-oriented turns. Narrow,
+ * fully-specified write selections (e.g. the low-cost deterministic
+ * create_task path) stay untouched so their precision/cost is preserved;
+ * blocked writes never reach this helper.
+ */
+/** The complete chat tool catalog (v18.91): every registered tool, so the
+ * agent always knows its full toolbox and picks by intent — the user never
+ * needs keyword phrasing for a capability to exist. Kept in sync with the
+ * registry by tests (ai.tools ALL_TOOL_NAMES). */
+export const CHAT_TOOL_CATALOG: readonly string[] = [
+  "search_workspace",
+  "get_team_analytics",
+  "search_documents",
+  "create_document",
+  "update_document",
+  "list_workspace_members",
+  "get_my_work_next_actions",
+  "list_my_work_tasks",
+  "list_tasks",
+  "list_goals",
+  "list_projects",
+  "get_project_timeline",
+  "list_routines",
+  "create_routine",
+  "update_routine",
+  "delete_routine",
+  "get_calendar",
+  "get_my_work_calendar",
+  "get_focus_insights",
+  "propose_goal_plan",
+  "goal_intelligence",
+  "get_progress",
+  "propose_schedule",
+  "propose_reschedule",
+  "commit_schedule",
+  "create_task",
+  "update_calendar_block",
+  "delete_calendar_block",
+  "create_task_recurrence",
+  "delete_task",
+  "update_task",
+  "update_project",
+  "create_project",
+  "list_goal_plan_drafts",
+  "apply_goal_plan",
+  "list_pending_actions",
+  "create_goal",
+  "update_goal",
+  "delete_goal",
+  "create_key_result",
+  "update_key_result_value",
+  "delete_key_result",
+  "create_milestone",
+  "update_milestone",
+  "delete_milestone",
+  "list_reminders",
+  "create_reminder",
+  "list_focus_sessions",
+  "create_focus_session",
+  "update_focus_session",
+  "list_notifications",
+  "mark_notification_read",
+  "mark_all_notifications_read",
+  "approve_pending_action",
+  "reject_pending_action"
+];
+
+/**
+ * Agent-first offering (v18.93): every non-blocked turn exposes the complete
+ * catalog so the agent itself — from the user's wording, the conversation,
+ * and the tool descriptions — decides what to call. Keyword/regex cues never
+ * decide tool availability. The only narrowing left is safety-driven and
+ * lives in the caller: unconfirmed (inferred/hypothetical) writes expose
+ * core reads only, completed-task read follow-ups stay read-only, and the
+ * forced goal-plan round keeps its single tool.
+ */
+export function withFullToolCatalog(_intent: ChatContextIntent, names: readonly string[], _hasDomains: boolean): string[] {
+  const merged = new Set(names);
+  for (const name of CHAT_TOOL_CATALOG) merged.add(name);
+  return [...merged];
+}
+
+export function withCoreReadTools(intent: ChatContextIntent, names: readonly string[]): string[] {
+  if (intent === "general_assistance") return [...names];
+  const merged = new Set(names);
+  const hasCoreRead = CORE_READ_TOOL_NAMES.some((name) => merged.has(name));
+  if (merged.size === 0 || hasCoreRead) {
+    for (const name of CORE_READ_TOOL_NAMES) merged.add(name);
+  }
+  return [...merged];
 }
 
 const CORE_PLANNING_TOOLS = ["list_my_work_tasks", "list_goals"] as const;
@@ -474,7 +609,10 @@ export function selectChatToolNames(intent: ChatContextIntent, text: string): st
     if (SEARCH_CUE.test(text)) names.add("search_workspace");
     if (members) names.add("list_workspace_members");
     if (routines) names.add("list_routines");
-    if (schedule || (calendar && (MY_WORK_CUE.test(text) || PERSONAL_CLASS_QUERY_CUE.test(text)))) names.add("get_my_work_calendar");
+    // A "today" task summary is about the whole day, not only task due
+    // dates: today's classes/blocks/routine occurrences live on the calendar,
+    // so personal today+task requests also read My Work calendar (v18.76).
+    if (schedule || (calendar && (MY_WORK_CUE.test(text) || PERSONAL_CLASS_QUERY_CUE.test(text))) || (TODAY_CUE.test(text) && tasks && MY_WORK_CUE.test(text))) names.add("get_my_work_calendar");
     else if (calendar) names.add("get_calendar");
     if (focus) names.add("get_focus_insights");
     if (PROGRESS_CUE.test(text) || (PRIORITY_CUE.test(text) && !tasks) || (COUNT_CUE.test(text) && !tasks && !goals && !projects && !members)) names.add("get_progress");

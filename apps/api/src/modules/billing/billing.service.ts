@@ -4,6 +4,11 @@ import { prisma } from "../../infrastructure/prisma.js";
 import { env } from "../../config/env.js";
 import { getEntitledPlan } from "./entitlements.js";
 import { recordAudit } from "../../common/utils/audit.js";
+import {
+  costBudgetPercentUsed,
+  effectiveDailyCostBudgetMicros,
+  isCostBudgetWarning,
+} from "../ai/cost-budget.js";
 import type { PaymentListQuery } from "./billing.schema.js";
 
 export async function listPublicPlans() {
@@ -20,6 +25,7 @@ export async function listPublicPlans() {
       billingInterval: true,
       intervalCount: true,
       dailyAiRequests: true,
+      dailyAiCostMicrosUsd: true,
       maxActiveGoals: true,
       maxActiveProjects: true,
       maxActiveTasks: true,
@@ -44,11 +50,14 @@ export async function getBillingOverview(userId: string) {
   ]);
 
   const requests = usage?.requestCount ?? 0;
+  const costBudgetMicros = effectiveDailyCostBudgetMicros(plan.dailyAiCostMicrosUsd);
+  const costMicrosUsd = usage?.costMicrosUsd ?? 0n;
   return {
     plan: {
       code: plan.code,
       name: plan.name,
       dailyAiRequests: Math.min(env.AI_USER_DAILY_REQUEST_LIMIT, plan.dailyAiRequests),
+      dailyAiCostMicrosUsd: plan.dailyAiCostMicrosUsd,
       maxActiveGoals: plan.maxActiveGoals,
       maxActiveProjects: plan.maxActiveProjects,
       maxActiveTasks: plan.maxActiveTasks,
@@ -71,9 +80,18 @@ export async function getBillingOverview(userId: string) {
       aiRequestsRemaining: Math.max(0, Math.min(env.AI_USER_DAILY_REQUEST_LIMIT, plan.dailyAiRequests) - requests),
       aiInputTokens: (usage?.inputTokens ?? 0n).toString(),
       aiOutputTokens: (usage?.outputTokens ?? 0n).toString(),
-      aiCostMicrosUsd: (usage?.costMicrosUsd ?? 0n).toString(),
+      aiCostMicrosUsd: costMicrosUsd.toString(),
       aiSuccessfulRequests: usage?.successCount ?? 0,
       aiFailedRequests: usage?.failedCount ?? 0,
+      // Null when no platform/plan cost budget is configured. `enforced` is false
+      // while ENFORCE_PLAN_LIMITS is off: the budget is reported, not applied.
+      aiCostBudget: costBudgetMicros === null ? null : {
+        capMicrosUsd: String(costBudgetMicros),
+        percentUsed: costBudgetPercentUsed(costMicrosUsd, costBudgetMicros),
+        warning: isCostBudgetWarning(costMicrosUsd, costBudgetMicros, env.AI_COST_BUDGET_WARNING_PERCENT),
+        warningPercent: env.AI_COST_BUDGET_WARNING_PERCENT,
+        enforced: env.ENFORCE_PLAN_LIMITS,
+      },
     },
   };
 }

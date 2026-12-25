@@ -2,10 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, MotionConfig, motion, type Variants } from "motion/react";
 import Link from "next/link";
 import {
   AlertCircle,
+  ArrowDown,
+  ChevronDown,
   ArrowRight,
+  ArrowUp,
   CalendarClock,
   CalendarDays,
   Check,
@@ -16,12 +20,15 @@ import {
   History,
   ListChecks,
   LoaderCircle,
+  Mic,
+  MicOff,
   MoreHorizontal,
   Pencil,
   Plus,
   RefreshCw,
   Search,
-  Send,
+  ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Target,
@@ -42,7 +49,8 @@ import {
   useRejectAction,
   useRenameConversation,
 } from "@/features/ai/queries";
-import { api } from "@/lib/api/client";
+import { useSpeechRecognition } from "@/features/assistant/use-speech-recognition";
+import { ApiError, api } from "@/lib/api/client";
 import type { PendingAction, Project, StoredChatMessage } from "@/lib/api/types";
 import { useLanguage } from "@/components/i18n/language-provider";
 import { useAuth } from "@/lib/auth/auth-context";
@@ -50,7 +58,7 @@ import { useWorkspace } from "@/components/workspace/workspace-provider";
 import { todayIn, startOfLocalDay, addDays, localDate } from "@/lib/tz";
 import { AssistantMessage } from "@/components/planner/assistant-message";
 import { Dialog, ConfirmDialog } from "@/components/ui/dialog";
-import { Avatar, formatProductDate, ProductBadge, ProgressTrack } from "./shared";
+import { formatProductDate, ProductBadge, ProgressTrack } from "./shared";
 
 type AssistantProjectContext = {
   project: { id: string; name: string; status: string; dueAt: string | null };
@@ -188,6 +196,42 @@ function toolDisplayLabel(tool: string, t: (fa: string, en: string) => string): 
   return labels[tool] ?? tool.replace(/_/g, " ");
 }
 
+function dictationErrorMessage(code: string, t: (fa: string, en: string) => string): string {
+  if (code === "not-allowed" || code === "service-not-allowed") {
+    return t("دسترسی میکروفن رد شد. از تنظیمات مرورگر اجازهٔ میکروفن را بده.", "Microphone access was blocked. Allow the microphone in your browser settings.");
+  }
+  if (code === "no-speech") return t("صدایی شنیده نشد؛ دوباره تلاش کن.", "No speech was detected. Try again.");
+  if (code === "network") return t("اتصال سرویس تشخیص قطع شد.", "The speech service connection failed.");
+  if (code === "audio-capture") return t("میکروفنی پیدا نشد.", "No microphone was found.");
+  return t("دیکته در دسترس نیست؛ متن را تایپ کن.", "Dictation is unavailable; please type instead.");
+}
+
+const nxSpring = { type: "spring", stiffness: 320, damping: 30 } as const;
+const nxSpringBouncy = { type: "spring", stiffness: 260, damping: 20 } as const;
+
+const nxStagger: Variants = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.07, delayChildren: 0.05 } },
+};
+
+const nxFadeUp: Variants = {
+  hidden: { opacity: 0, y: 16 },
+  show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 28 } },
+};
+
+type ChatRunRecord = {
+  runId: string;
+  scopeKey: string;
+  kind: "send" | "regenerate";
+  status: "creating" | "streaming";
+  conversationId: string | null;
+  slotKey: string;
+  launchFreshSlotId: string | null;
+  userText: string;
+  streamed: string;
+  controller: AbortController;
+};
+
 export function AssistantProductPage() {
   const { t, locale } = useLanguage();
   const { user } = useAuth();
@@ -210,11 +254,11 @@ export function AssistantProductPage() {
   const [reviewActionId, setReviewActionId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [startFresh, setStartFresh] = useState(false);
+  const [freshSlotId, setFreshSlotId] = useState("fresh-0");
   const [message, setMessage] = useState("");
-  const [streamedAnswer, setStreamedAnswer] = useState("");
-  const [pendingQuestion, setPendingQuestion] = useState("");
   const [chatFeedback, setChatFeedback] = useState<{ kind: "info" | "error"; message: string; retryable?: boolean } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [headMenuOpen, setHeadMenuOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState("");
   const [conversationMenuId, setConversationMenuId] = useState<string | null>(null);
@@ -226,11 +270,73 @@ export function AssistantProductPage() {
   const [regeneratingMessageId, setRegeneratingMessageId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{ kind: "success" | "error" | "info"; message: string } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [showScrollDown, setShowScrollDown] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const historyWrapRef = useRef<HTMLDivElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const sideDrawerRef = useRef<HTMLElement>(null);
+  const headMenuWrapRef = useRef<HTMLDivElement>(null);
+  const historySearchRef = useRef<HTMLInputElement>(null);
   const previousWorkspaceIdRef = useRef<string | null>(null);
+  const previousUserIdRef = useRef<string | null>(null);
+  const freshSlotSeqRef = useRef(0);
+  // Per-conversation run store (R6.2 continuity, page-local): each
+  // send/regenerate registers its own run (stable runId + dedicated
+  // AbortController) in this ref map before any await; the viewed
+  // conversation derives its pending/streamed display from its own run only.
+  // The ref map doubles as the synchronous per-slot double-submit guard
+  // (v18.75 semantics, now per conversation instead of one global page lock).
+  const runsRef = useRef<Map<string, ChatRunRecord>>(new Map());
+  const [runsVersion, setRunsVersion] = useState(0);
+  const runSeqRef = useRef(0);
+  const bumpRuns = () => setRunsVersion((version) => version + 1);
+  const scopeKey = `${user?.id ?? ""}:${activeWorkspace?.id ?? ""}`;
+  const scopeKeyRef = useRef(scopeKey);
+  scopeKeyRef.current = scopeKey;
+  const conversationIdRef = useRef<string | null>(null);
+  conversationIdRef.current = conversationId;
+  const freshSlotIdRef = useRef(freshSlotId);
+  freshSlotIdRef.current = freshSlotId;
   const messages = useConversationMessages(conversationId);
+
+  const viewSlotKey = conversationId ?? `fresh:${freshSlotId}`;
+  const activeRuns = useMemo(
+    () => [...runsRef.current.values()].filter((run) => run.scopeKey === scopeKey),
+    // runsRef is the source of truth; runsVersion (bumped on every run
+    // mutation) is the recompute trigger.
+    [runsVersion, scopeKey],
+  );
+  const creating = activeRuns.some((run) => run.status === "creating");
+  const viewedRun = activeRuns.find((run) => run.slotKey === viewSlotKey);
+  const pendingQuestion = viewedRun?.kind === "send" ? viewedRun.userText : "";
+  const streamedAnswer = viewedRun?.streamed ?? "";
+  const busy = creating || Boolean(viewedRun);
+
+  function currentViewSlotKey() {
+    return conversationIdRef.current ?? `fresh:${freshSlotIdRef.current}`;
+  }
+  function findRunBySlot(slotKey: string) {
+    for (const run of runsRef.current.values()) {
+      if (run.scopeKey === scopeKeyRef.current && run.slotKey === slotKey) return run;
+    }
+    return undefined;
+  }
+  function anyCreating() {
+    for (const run of runsRef.current.values()) {
+      if (run.scopeKey === scopeKeyRef.current && run.status === "creating") return true;
+    }
+    return false;
+  }
+  function dropRuns(predicate: (run: ChatRunRecord) => boolean) {
+    let changed = false;
+    for (const run of [...runsRef.current.values()]) {
+      if (!predicate(run)) continue;
+      runsRef.current.delete(run.runId);
+      run.controller.abort();
+      changed = true;
+    }
+    if (changed) bumpRuns();
+  }
 
   const tasksContext = useQuery({
     queryKey: ["tasks", "assistant-context", activeWorkspace?.id],
@@ -278,11 +384,11 @@ export function AssistantProductPage() {
     const workspaceId = activeWorkspace?.id;
     if (!workspaceId) return;
     if (previousWorkspaceIdRef.current && previousWorkspaceIdRef.current !== workspaceId) {
-      abortControllerRef.current?.abort();
+      // Previous-scope runs are dropped (aborted + unregistered): their late
+      // deltas/errors can no longer reach this scope's view, draft or feedback.
+      dropRuns((run) => run.scopeKey !== scopeKeyRef.current);
       setConversationId(null);
       setStartFresh(false);
-      setPendingQuestion("");
-      setStreamedAnswer("");
       setMessage("");
       setChatFeedback(null);
       setActionFeedback(null);
@@ -299,9 +405,33 @@ export function AssistantProductPage() {
     previousWorkspaceIdRef.current = workspaceId;
   }, [activeWorkspace?.id]);
 
+  // Owner switch (even inside the same workspace): the previous user's runs,
+  // draft and feedback must never leak into the new owner's view.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: chat.isPending ? "smooth" : "auto", block: "end" });
-  }, [messages.data, streamedAnswer, pendingQuestion, chat.isPending, chatFeedback]);
+    const userId = user?.id ?? null;
+    if (previousUserIdRef.current && userId && previousUserIdRef.current !== userId) {
+      dropRuns((run) => run.scopeKey !== scopeKeyRef.current);
+      setConversationId(null);
+      setStartFresh(false);
+      setMessage("");
+      setChatFeedback(null);
+      setActionFeedback(null);
+      setReviewActionId(null);
+      setRegeneratingMessageId(null);
+      setCopiedMessageId(null);
+      setHistoryOpen(false);
+      setHistoryQuery("");
+      setConversationMenuId(null);
+      setRenameConversationId(null);
+      setDeleteConversationId(null);
+      setDialogError(null);
+    }
+    if (userId) previousUserIdRef.current = userId;
+  }, [user?.id]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: viewedRun ? "smooth" : "auto", block: "end" });
+  }, [messages.data, streamedAnswer, pendingQuestion, viewedRun, chatFeedback]);
 
   useEffect(() => {
     const composer = composerRef.current;
@@ -311,16 +441,22 @@ export function AssistantProductPage() {
   }, [message]);
 
   useEffect(() => {
-    if (!historyOpen) return;
+    if (!historyOpen && !headMenuOpen) return;
+    if (historyOpen) historySearchRef.current?.focus({ preventScroll: true });
     const onPointerDown = (event: PointerEvent) => {
-      if (!historyWrapRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (historyOpen && !historyWrapRef.current?.contains(target) && !sideDrawerRef.current?.contains(target)) {
         setHistoryOpen(false);
         setConversationMenuId(null);
+      }
+      if (headMenuOpen && !headMenuWrapRef.current?.contains(target)) {
+        setHeadMenuOpen(false);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setHistoryOpen(false);
+        setHeadMenuOpen(false);
         setConversationMenuId(null);
       }
     };
@@ -330,9 +466,12 @@ export function AssistantProductPage() {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [historyOpen]);
+  }, [historyOpen, headMenuOpen]);
 
-  useEffect(() => () => abortControllerRef.current?.abort(), []);
+  // No abort-on-unmount: an in-flight run's promise chain (create -> stream)
+  // continues while the page is unmounted, so returning to the same scope
+  // never resends. The store is page-local, so a remount starts clean (no
+  // phantom partial); the settled answer arrives via persisted history.
 
   const selectedConversation = conversations.data?.find((item) => item.id === conversationId);
   const latestStoredMessage = messages.data?.at(-1);
@@ -373,6 +512,13 @@ export function AssistantProductPage() {
     { icon: <CalendarDays size={15} />, label: t("زمان‌بندی وظایف", "Schedule my tasks"), prompt: t("وظایف زمان‌بندی‌نشده‌ام را با بررسی تقویم و ظرفیت روزها در یک برنامه واقع‌بینانه قرار بده و برای تأیید آماده کن.", "Schedule my unscheduled tasks realistically after checking my calendar and daily capacity, then prepare the changes for approval.") },
   ];
 
+  const welcomeCards = [
+    { icon: <CalendarDays size={16} />, label: t("برنامه امروز من", "Plan my day"), prompt: promptSuggestions[1]!.prompt },
+    { icon: <FolderKanban size={16} />, label: t("بررسی وضعیت پروژه", "Review project status"), prompt: promptSuggestions[2]!.prompt },
+    { icon: <Target size={16} />, label: t("پیدا کردن اولویت بعدی من", "Find my next priority"), prompt: promptSuggestions[0]!.prompt },
+    { icon: <Plus size={16} />, label: t("ثبت یک تسک", "Capture a task"), prompt: promptSuggestions[4]!.prompt },
+  ];
+
   const filteredConversations = useMemo(() => {
     const query = historyQuery.trim().toLocaleLowerCase();
     if (!query) return conversations.data ?? [];
@@ -398,103 +544,179 @@ export function AssistantProductPage() {
     }
   }
 
-  async function submit(event?: FormEvent) {
-    event?.preventDefault();
-    const value = message.trim();
-    if (!value || chat.isPending || createConversation.isPending) return;
+  // Every chat failure is mapped to a localized, actionable message by
+  // layer (v18.78/v18.80): transport down, AI provider unavailable, or an
+  // unexpected server response. Raw English fallbacks such as
+  // "Something went wrong (HTTP 500)" must never reach the user.
+  function chatFailureMessage(error: unknown): string {
+    if (error instanceof ApiError) {
+      if (error.code === "NETWORK_ERROR" || error.status === 0) {
+        return t("اتصال به سرور برقرار نشد؛ مطمئن شو سرور API روشن است و بعد دوباره تلاش کن.", "Could not reach the server. Make sure the API server is running, then try again.");
+      }
+      const providerCodes = ["AI_PROVIDER_ERROR", "AI_PROVIDER_UNAVAILABLE", "AI_PROVIDER_CIRCUIT_OPEN", "AI_UNAVAILABLE", "AI_UNEXPECTED_ERROR", "AI_TIMEOUT", "AI_BAD_RESPONSE", "AI_RATE_LIMITED", "GAPGPT_BILLING_REQUIRED", "GAPGPT_ACCESS_DENIED", "GAPGPT_MODEL_NOT_FOUND"];
+      if (providerCodes.includes(error.code) || error.status === 502 || error.status === 503 || error.status === 504) {
+        return t("پاسخ کامل نشد؛ اتصال به سرویس هوش مصنوعی برقرار نشد. چند لحظه دیگر دوباره تلاش کن.", "The reply couldn't be completed because the AI service didn't respond. Please try again in a moment.");
+      }
+      if (error.status >= 500 || error.code === "INTERNAL_ERROR" || error.code === "UNKNOWN") {
+        const ref = error.requestId ? ` · ${error.requestId}` : "";
+        return t(`سرور پاسخ نامعتبر برگرداند (HTTP ${error.status})؛ مطمئن شو سرور API روشن و به‌روز است و بعد دوباره تلاش کن.${ref}`, `The server returned an unexpected response (HTTP ${error.status}). Make sure the API server is running and up to date, then try again.${ref}`);
+      }
+      return error.message;
+    }
+    return error instanceof Error ? error.message : t("پاسخ دستیار دریافت نشد.", "The assistant could not complete the reply.");
+  }
 
+  type StartRunTarget = {
+    conversationId: string | null;
+    freshSlotId: string | null;
+    slotKey: string;
+    kind: "send" | "regenerate";
+    userText: string;
+    isAutoRetry?: boolean;
+    regeneratingId?: string;
+  };
+
+  async function startRun(target: StartRunTarget): Promise<void> {
+    const runId = `run-${++runSeqRef.current}`;
     const controller = new AbortController();
-    abortControllerRef.current = controller;
-    let id = conversationId;
-    setMessage("");
-    setChatFeedback(null);
-    setStreamedAnswer("");
-    setPendingQuestion(value);
+    const run: ChatRunRecord = {
+      runId,
+      scopeKey: scopeKeyRef.current,
+      kind: target.kind,
+      status: target.conversationId ? "streaming" : "creating",
+      conversationId: target.conversationId,
+      slotKey: target.slotKey,
+      launchFreshSlotId: target.freshSlotId,
+      userText: target.userText,
+      streamed: "",
+      controller,
+    };
+    runsRef.current.set(runId, run);
+    bumpRuns();
+    const viewingThisRun = () => currentViewSlotKey() === run.slotKey;
+    if (viewingThisRun()) {
+      setMessage("");
+      setChatFeedback(null);
+    }
     try {
+      let id = run.conversationId;
       if (!id) {
-        const created = await createConversation.mutateAsync(value.slice(0, 70));
+        const created = await createConversation.mutateAsync(run.userText.slice(0, 70));
+        // Scope switch dropped this run while creation was in flight: the
+        // late creation must not select a conversation or start a stream in
+        // the new scope.
+        if (!runsRef.current.has(runId)) return;
         id = created.id;
-        setConversationId(id);
-        setStartFresh(false);
+        run.conversationId = id;
+        run.slotKey = id;
+        run.status = "streaming";
+        if (currentViewSlotKey() === `fresh:${run.launchFreshSlotId}`) {
+          setConversationId(id);
+          setStartFresh(false);
+        }
+        bumpRuns();
       }
       if (controller.signal.aborted) throw new DOMException("The request was cancelled.", "AbortError");
-      await chat.mutateAsync({
-        conversationId: id,
-        message: value,
-        signal: controller.signal,
-        onDelta: (delta) => setStreamedAnswer((current) => current + delta),
-      });
-      setPendingQuestion("");
-      setStreamedAnswer("");
+      if (!runsRef.current.has(runId)) return;
+      const onDelta = (delta: string) => {
+        const live = runsRef.current.get(runId);
+        if (!live) return;
+        live.streamed += delta;
+        bumpRuns();
+      };
+      if (run.kind === "regenerate") {
+        await chat.mutateAsync({ conversationId: id, regenerate: true, message: run.userText, signal: controller.signal, onDelta });
+      } else {
+        await chat.mutateAsync({ conversationId: id, message: run.userText, signal: controller.signal, onDelta });
+      }
+      runsRef.current.delete(runId);
+      bumpRuns();
+      if (target.regeneratingId) setRegeneratingMessageId((current) => (current === target.regeneratingId ? null : current));
     } catch (error) {
-      setPendingQuestion("");
-      setStreamedAnswer("");
-      const saved = Boolean(id && await checkSavedReply(id, value));
+      const live = runsRef.current.get(runId);
+      // Dropped by a scope switch: stay silent — no draft restore, feedback
+      // or selection may leak into the new scope.
+      if (!live) return;
+      runsRef.current.delete(runId);
+      bumpRuns();
+      if (target.regeneratingId) setRegeneratingMessageId((current) => (current === target.regeneratingId ? null : current));
+      // Settled in the background while another conversation is viewed:
+      // never touch the viewed slot's draft or feedback.
+      if (!viewingThisRun()) return;
+      const saved = Boolean(run.conversationId && (await checkSavedReply(run.conversationId, run.userText)));
+      if (scopeKeyRef.current !== run.scopeKey || !viewingThisRun()) return;
       if (saved) {
         setMessage("");
-        setChatFeedback({ kind: "info", message: t("پاسخ در گفتگو ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The reply was saved to this conversation; history has been refreshed.") });
+        setChatFeedback({ kind: "info", message: run.kind === "regenerate"
+          ? t("پاسخ جدید ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The regenerated reply was saved; history has been refreshed.")
+          : t("پاسخ در گفتگو ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The reply was saved to this conversation; history has been refreshed.") });
       } else {
-        setMessage(value);
+        setMessage(run.userText);
         if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-          setChatFeedback({ kind: "info", retryable: true, message: t("پاسخ متوقف شد. برای ادامه، دوباره ارسال کن.", "Response stopped. Send again to continue this turn.") });
+          setChatFeedback({ kind: "info", retryable: true, message: run.kind === "regenerate"
+            ? t("تولید دوباره متوقف شد. برای ادامه، دوباره ارسال کن.", "Regeneration stopped. Send again to continue this turn.")
+            : t("پاسخ متوقف شد. برای ادامه، دوباره ارسال کن.", "Response stopped. Send again to continue this turn.") });
+        } else if (!target.isAutoRetry && error instanceof ApiError && error.status >= 500 && (error.code === "UNKNOWN" || error.code === "INTERNAL_ERROR")) {
+          // Transient proxy 500 (API process restarting/unreachable for a
+          // moment; the response never came from the API — no requestId).
+          // The user row is already persisted server-side and the backend
+          // dedupes pending-turn retries, so one delayed retry is safe.
+          setChatFeedback({ kind: "info", message: t("اتصال لحظه‌ای سرور قطع شد؛ در حال تلاش مجدد…", "The server connection hiccuped; retrying…") });
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          if (scopeKeyRef.current !== run.scopeKey) return;
+          if (findRunBySlot(run.slotKey)) return;
+          await startRun({ conversationId: run.conversationId, freshSlotId: run.launchFreshSlotId, slotKey: run.slotKey, kind: run.kind, userText: run.userText, isAutoRetry: true, regeneratingId: target.regeneratingId });
+          return;
         } else {
-          setChatFeedback({ kind: "error", retryable: true, message: error instanceof Error ? error.message : t("پاسخ دستیار دریافت نشد.", "The assistant could not complete the reply.") });
+          setChatFeedback({ kind: "error", retryable: true, message: chatFailureMessage(error) });
         }
       }
-    } finally {
-      if (abortControllerRef.current === controller) abortControllerRef.current = null;
     }
+  }
+
+  async function submit(event?: FormEvent, override?: string) {
+    event?.preventDefault();
+    const value = (override ?? message).trim();
+    if (!value) return;
+    const targetSlotKey = conversationId ?? `fresh:${freshSlotId}`;
+    // Per-slot in-flight guard (synchronous via runsRef): a second submit to
+    // the SAME conversation/fresh slot is dropped; other conversations stay
+    // sendable while this one streams.
+    if (findRunBySlot(targetSlotKey)) return;
+    await startRun({
+      conversationId,
+      freshSlotId: conversationId ? null : freshSlotId,
+      slotKey: targetSlotKey,
+      kind: "send",
+      userText: value,
+    });
   }
 
   function stopResponse() {
-    abortControllerRef.current?.abort();
+    findRunBySlot(currentViewSlotKey())?.controller.abort();
   }
 
   async function regenerateLastResponse() {
-    if (!conversationId || !canRegenerateLastReply || !latestStoredMessage || !previousStoredMessage || busy) return;
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
+    if (!conversationId || !canRegenerateLastReply || !latestStoredMessage || !previousStoredMessage) return;
+    if (findRunBySlot(conversationId) || anyCreating()) return;
     setRegeneratingMessageId(latestStoredMessage.id);
-    setStreamedAnswer("");
-    setChatFeedback(null);
-    const prompt = previousStoredMessage.content;
-    try {
-      await chat.mutateAsync({
-        conversationId,
-        regenerate: true,
-        message: prompt,
-        signal: controller.signal,
-        onDelta: (delta) => setStreamedAnswer((current) => current + delta),
-      });
-      setStreamedAnswer("");
-      setRegeneratingMessageId(null);
-    } catch (error) {
-      setStreamedAnswer("");
-      setRegeneratingMessageId(null);
-      const saved = await checkSavedReply(conversationId, prompt);
-      if (saved) {
-        setMessage("");
-        setChatFeedback({ kind: "info", message: t("پاسخ جدید ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The regenerated reply was saved; history has been refreshed.") });
-      } else {
-        setMessage(prompt);
-        if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-          setChatFeedback({ kind: "info", retryable: true, message: t("تولید دوباره متوقف شد. برای ادامه، دوباره ارسال کن.", "Regeneration stopped. Send again to continue this turn.") });
-        } else {
-          setChatFeedback({ kind: "error", retryable: true, message: error instanceof Error ? error.message : t("تولید دوباره پاسخ انجام نشد.", "Could not regenerate this response.") });
-        }
-      }
-    } finally {
-      if (abortControllerRef.current === controller) abortControllerRef.current = null;
-    }
+    await startRun({
+      conversationId,
+      freshSlotId: null,
+      slotKey: conversationId,
+      kind: "regenerate",
+      userText: previousStoredMessage.content,
+      regeneratingId: latestStoredMessage.id,
+    });
   }
 
   function newChat() {
-    if (chat.isPending || createConversation.isPending) return;
+    if (anyCreating()) return;
+    freshSlotSeqRef.current += 1;
+    setFreshSlotId(`fresh-${freshSlotSeqRef.current}`);
     setConversationId(null);
     setStartFresh(true);
     setMessage("");
-    setPendingQuestion("");
-    setStreamedAnswer("");
     setChatFeedback(null);
     setActionFeedback(null);
     setReviewActionId(null);
@@ -505,11 +727,10 @@ export function AssistantProductPage() {
   }
 
   function chooseConversation(id: string) {
-    if (chat.isPending || createConversation.isPending) return;
+    if (anyCreating()) return;
     setConversationId(id);
     setStartFresh(false);
-    setPendingQuestion("");
-    setStreamedAnswer("");
+    setMessage("");
     setChatFeedback(null);
     setActionFeedback(null);
     setReviewActionId(null);
@@ -560,11 +781,15 @@ export function AssistantProductPage() {
     const id = deleteConversationId;
     try {
       await deleteConversation.mutateAsync(id);
+      const orphanRun = [...runsRef.current.values()].find((run) => run.conversationId === id || run.slotKey === id);
+      if (orphanRun) {
+        runsRef.current.delete(orphanRun.runId);
+        orphanRun.controller.abort();
+        bumpRuns();
+      }
       if (conversationId === id) {
         setConversationId(null);
         setStartFresh(true);
-        setPendingQuestion("");
-        setStreamedAnswer("");
         setMessage("");
       }
       setDeleteConversationId(null);
@@ -603,146 +828,339 @@ export function AssistantProductPage() {
     }
   }
 
-  const busy = chat.isPending || createConversation.isPending;
+  // Browser-native dictation (ported from the v18.62 assistant branch): the transcript
+  // is appended to the draft — never sent automatically unless the user opted in.
+  const messageRef = useRef(message);
+  messageRef.current = message;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const [embeddedPreview] = useState(() => typeof window !== "undefined" && window.self !== window.top);
+  const [autoSendDictation, setAutoSendDictation] = useState(false);
+  const autoSendRef = useRef(autoSendDictation);
+  autoSendRef.current = autoSendDictation;
+  // Dictation language is explicit and Persian-first: the UI locale defaults to "en", so
+  // deriving the recogniser language from it made Persian speech transcribe as gibberish.
+  const [dictationLang, setDictationLang] = useState<"fa-IR" | "en-US">(() => {
+    if (typeof window === "undefined") return "fa-IR";
+    return window.localStorage.getItem("nexora-dictation-lang") === "en-US" ? "en-US" : "fa-IR";
+  });
+  useEffect(() => {
+    window.localStorage.setItem("nexora-dictation-lang", dictationLang);
+  }, [dictationLang]);
+  const dictation = useSpeechRecognition({
+    lang: dictationLang,
+    onText: (text) => {
+      const next = messageRef.current.trim() ? `${messageRef.current.trim()} ${text}` : text;
+      setMessage(next);
+      if (autoSendRef.current && !busyRef.current) void submit(undefined, next);
+    },
+  });
+
+  useEffect(() => {
+    if (conversationId && !viewedRun && !creating) {
+      composerRef.current?.focus({ preventScroll: true });
+    }
+  }, [conversationId, viewedRun, creating]);
+
+  const isEmptyChat = !conversationId && !pendingQuestion;
+
+  const composerArea = (
+            <div className="nx-composer-area">
+<motion.form className="nx-composer" onSubmit={(event) => void submit(event)} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...nxSpringBouncy, delay: 0.08 }}>
+                <motion.button type="button" className="nx-plus-btn" onClick={newChat} disabled={creating} whileTap={{ scale: 0.9 }} transition={nxSpring} aria-label={t("گفتگوی جدید", "New chat")} title={t("گفتگوی جدید", "New chat")}><Plus size={19} /></motion.button>
+                <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={busy} />
+                <div className="nx-composer-tools">
+                <button type="button" className={`nx-context-pill${contextOpen ? " is-active" : ""}`} aria-pressed={contextOpen} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} onClick={() => setContextOpen((open) => !open)}><Sparkles size={13} />NEXORA AI<ChevronDown size={13} className="nx-context-pill-chevron" /></button>
+                <span className="nx-tools-spacer" aria-hidden="true" />
+                {dictation.supported && dictation.listening && (
+                  <span className="nx-dictation-level" aria-hidden="true">
+                    {[0.45, 1, 0.7].map((factor, index) => (
+                      <span key={index} style={{ transform: `scaleY(${Math.max(0.12, dictation.level * factor)})` }} />
+                    ))}
+                  </span>
+                )}
+                {dictation.supported && (
+                  <motion.button type="button" className={`nx-mic-btn${dictation.listening ? " is-listening" : ""}`} onClick={dictation.toggle} disabled={busy && !dictation.listening} whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.9 }} transition={nxSpring} aria-label={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")} aria-pressed={dictation.listening} title={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")}>
+                    <AnimatePresence mode="wait" initial={false}>
+                      {dictation.listening ? <motion.span key="mic-off" className="nx-mic-icon" initial={{ opacity: 0, scale: 0.5, rotate: -25 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.5 }}><MicOff size={17} /></motion.span> : <motion.span key="mic" className="nx-mic-icon" initial={{ opacity: 0, scale: 0.5, rotate: 25 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.5 }}><Mic size={17} /></motion.span>}
+                    </AnimatePresence>
+                  </motion.button>
+                )}
+                {viewedRun?.status === "streaming" ? (
+                  <motion.button type="button" className="nx-send is-stop" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")} whileTap={{ scale: 0.88 }}><Square size={14} fill="currentColor" /></motion.button>
+                ) : (
+                  <motion.button type="submit" className="nx-send" disabled={!message.trim() || creating} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")} whileHover={{ scale: 1.12 }} whileTap={{ scale: 0.88 }} transition={nxSpringBouncy}>
+                    <AnimatePresence mode="wait" initial={false}>
+                      {viewedRun?.status === "creating" ? <motion.span key="loading" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }}><LoaderCircle size={17} className="assistant-spin" /></motion.span> : <motion.span key="send" initial={{ opacity: 0, scale: 0.6, rotate: -30 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.6 }}><ArrowUp size={17} /></motion.span>}
+                    </AnimatePresence>
+                  </motion.button>
+                )}
+                </div>
+              </motion.form>
+              <AnimatePresence initial={false}>
+                {(dictation.listening || dictation.interim || dictation.error) && (
+                  <motion.div key="nx-dictation-status" className="nx-dictation-status" role="status" aria-live="polite" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={nxSpring}>
+                    {dictation.error ? (
+                      <span className="nx-dictation-error" role="alert">{dictationErrorMessage(dictation.error, t)}{embeddedPreview ? t(" — این صفحه داخل قاب پیش‌نمایش است؛ میکروفن در تب جدید بهتر کار می‌کند.", " — this page is inside a preview frame; the microphone works better in a new tab.") : ""}</span>
+                    ) : (
+                      <>
+                        <span className="nx-dictation-dot" aria-hidden="true" />
+                        <span>{dictation.interim || t("در حال شنیدن… صحبت کن", "Listening… speak now")}</span>
+                      </>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <div className="nx-composer-caption">
+                <ShieldCheck size={13} className="nx-caption-shield" aria-hidden="true" />
+                <span className="nx-caption-hint">{t("هیچ تغییری در فضای کاری‌ات اعمال نمی‌شود مگر اینکه تأیید کنی.", "Nothing changes in your workspace until you approve it.")}</span>
+                {dictation.supported && (
+                  <span className="nx-caption-tools">
+                    {dictation.supported && (
+                  <button type="button" className="nx-dictation-chip" onClick={() => setDictationLang((current) => (current === "fa-IR" ? "en-US" : "fa-IR"))} disabled={busy || dictation.listening} aria-label={t("زبان دیکته", "Dictation language")} title={t("زبان دیکته", "Dictation language")}>{dictationLang === "fa-IR" ? "فارسی" : "EN"}</button>
+                )}
+                {dictation.supported && (
+                  <button type="button" className={`nx-dictation-chip${autoSendDictation ? " is-on" : ""}`} onClick={() => setAutoSendDictation((current) => !current)} disabled={busy} aria-pressed={autoSendDictation} aria-label={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")} title={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")}>{autoSendDictation ? t("خودکار", "Auto") : t("دستی", "Manual")}</button>
+                )}
+                  </span>
+                )}
+              </div>
+            </div>
+  );
 
   return (
-    <div className="product-page assistant-page assistant-page-v14">
-      <div className={`assistant-product-grid assistant-product-grid-v13 assistant-product-grid-v14 ${contextOpen ? "has-context" : ""}`}>
-        <aside id="assistant-conversation-sidebar" className="assistant-conversation-sidebar" aria-label={t("گفتگوهای قبلی", "Conversation history")}>
-          <div className="assistant-conversation-sidebar-top">
-            <label className="assistant-history-search"><Search size={14} /><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
-            <button type="button" className="assistant-sidebar-new-chat" disabled={busy} onClick={newChat}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</button>
-          </div>
-          <div className="assistant-conversation-sidebar-list">
-            {conversations.isPending ? <p className="assistant-history-empty"><LoaderCircle size={15} className="assistant-spin" />{t("در حال بارگذاری…", "Loading conversations…")}</p> : conversations.isError ? <div className="assistant-history-empty"><p>{t("تاریخچه بارگذاری نشد.", "Could not load history.")}</p><button type="button" onClick={() => void conversations.refetch()}>{t("تلاش دوباره", "Try again")}</button></div> : conversationGroups.length ? conversationGroups.map((group) => (
-              <section className="assistant-conversation-group" key={group.key}>
-                <h3>{group.label}</h3>
-                {group.items.map((conversation) => (
-                  <div key={conversation.id} className={`assistant-conversation-row ${conversation.id === conversationId ? "is-selected" : ""}`}>
-                    <button type="button" className="assistant-conversation-row-select" disabled={busy} onClick={() => chooseConversation(conversation.id)}>
-                      <span className="assistant-conversation-row-icon"><Sparkles size={15} /></span>
-                      <span className="assistant-conversation-row-copy"><strong>{conversation.title}</strong><small>{conversation.preview || t("گفتگوی جدید", "New conversation")}</small></span>
-                      <time>{formatMessageTime(conversation.lastMessageAt, locale, timezone)}</time>
-                    </button>
-                    <button type="button" className="assistant-conversation-row-menu-button" aria-label={t("گزینه‌های گفتگو", "Conversation options")} aria-expanded={conversationMenuId === conversation.id} onClick={() => setConversationMenuId((current) => current === conversation.id ? null : conversation.id)}><MoreHorizontal size={15} /></button>
-                    {conversationMenuId === conversation.id && <div className="assistant-history-row-menu" role="menu">
-                      <button type="button" role="menuitem" onClick={() => openRename(conversation.id, conversation.title)}><Pencil size={13} />{t("تغییر نام", "Rename")}</button>
-                      <button type="button" role="menuitem" onClick={() => { setDialogError(null); setDeleteConversationId(conversation.id); setConversationMenuId(null); }}><Trash2 size={13} />{t("حذف گفتگو", "Delete conversation")}</button>
-                    </div>}
-                  </div>
+    <MotionConfig reducedMotion="user">
+      <div className="nx-chat-page">
+        <motion.div className={`nx-chat-shell ${contextOpen ? "has-context" : ""}`} initial={{ opacity: 0, y: 18, scale: 0.992 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...nxSpringBouncy, delay: 0.04 }}>
+          {historyOpen && <button type="button" className="nx-side-overlay" aria-label={t("بستن تاریخچه", "Close history")} onClick={() => setHistoryOpen(false)} />}
+          <aside ref={sideDrawerRef} id="assistant-conversation-sidebar" className={`nx-chat-sidebar${historyOpen ? " is-open" : ""}`} aria-label={t("گفتگوهای قبلی", "Conversation history")}>
+            <div className="nx-side-top">
+              <button type="button" className="nx-side-close" aria-label={t("بستن تاریخچه", "Close history")} onClick={() => setHistoryOpen(false)}><X size={16} /></button>
+              <label className="nx-search"><Search size={15} /><input ref={historySearchRef} value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
+              <motion.button type="button" className="nx-new-chat" disabled={creating} onClick={newChat} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={nxSpring}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</motion.button>
+            </div>
+            <div className="nx-conv-list">
+              {conversations.isPending ? <p className="nx-side-empty"><LoaderCircle size={15} className="assistant-spin" />{t("در حال بارگذاری…", "Loading conversations…")}</p> : conversations.isError ? <div className="nx-side-empty"><p>{t("تاریخچه بارگذاری نشد.", "Could not load history.")}</p><button type="button" onClick={() => void conversations.refetch()}>{t("تلاش دوباره", "Try again")}</button></div> : conversationGroups.length ? conversationGroups.map((group) => (
+                <section className="nx-conv-group" key={group.key}>
+                  <h3>{group.label}</h3>
+                  {group.items.map((conversation) => (
+                    <motion.div key={conversation.id} className={`nx-conv-row ${conversation.id === conversationId ? "is-selected" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={nxSpring}>
+                      <button type="button" className="nx-conv-select" disabled={creating} onClick={() => chooseConversation(conversation.id)}>
+                        <span className="nx-conv-icon"><Sparkles size={15} /></span>
+                        <span className="nx-conv-copy"><strong>{conversation.title}</strong><small>{conversation.preview || t("گفتگوی جدید", "New conversation")}</small></span>
+                        <time>{formatMessageTime(conversation.lastMessageAt, locale, timezone)}</time>
+                      </button>
+                      <button type="button" className="nx-conv-menu-btn" aria-label={t("گزینه‌های گفتگو", "Conversation options")} aria-expanded={conversationMenuId === conversation.id} onClick={() => setConversationMenuId((current) => current === conversation.id ? null : conversation.id)}><MoreHorizontal size={15} /></button>
+                      {conversationMenuId === conversation.id && <div className="nx-conv-menu" role="menu">
+                        <button type="button" role="menuitem" onClick={() => openRename(conversation.id, conversation.title)}><Pencil size={13} />{t("تغییر نام", "Rename")}</button>
+                        <button type="button" role="menuitem" onClick={() => { setDialogError(null); setDeleteConversationId(conversation.id); setConversationMenuId(null); }}><Trash2 size={13} />{t("حذف گفتگو", "Delete conversation")}</button>
+                      </div>}
+                    </motion.div>
+                  ))}
+                </section>
+              )) : <p className="nx-side-empty">{historyQuery ? t("گفتگویی با این عبارت پیدا نشد.", "No conversations match that search.") : t("هنوز گفتگویی ثبت نشده است.", "No conversations yet.")}</p>}
+            </div>
+            <footer className="nx-side-foot"><Sparkles size={14} /><span>{t("دستیار هوشمند فضای کاری تو", "Your workspace copilot")}</span></footer>
+          </aside>
+
+          <section className="nx-chat-main">
+            <div className="nx-chat-head">
+              <div className="nx-head-id">
+                <span className="nx-head-badge" aria-hidden="true"><Sparkles size={15} /></span>
+                <div className="nx-head-copy"><h1>NEXORA AI</h1></div>
+                <span className="nx-head-divider" aria-hidden="true" />
+                <div className={`nx-status ${busy ? "is-busy" : ""}`}><span />{busy ? t("در حال پاسخ‌گویی", "Working") : t("آماده پاسخ‌گویی", "Ready")}</div>
+              </div>
+              <div className="nx-head-tools">
+                <div className="nx-history-wrap" ref={historyWrapRef}>
+                  <button type="button" className="nx-history-btn" aria-label={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={creating} onClick={() => setHistoryOpen(true)}><History size={15} />{t("تاریخچه", "History")}</button>
+                </div>
+                <button type="button" className={`nx-icon-btn is-bordered ${contextOpen ? "is-active" : ""}`} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} aria-expanded={contextOpen} onClick={() => setContextOpen((open) => !open)}><SlidersHorizontal size={16} /></button>
+                <div className="nx-head-menu-wrap" ref={headMenuWrapRef}>
+                  <button type="button" className="nx-icon-btn is-bordered" aria-label={t("گزینه‌های بیشتر", "More options")} title={t("گزینه‌های بیشتر", "More options")} aria-expanded={headMenuOpen} aria-haspopup="menu" onClick={() => setHeadMenuOpen((open) => !open)}><MoreHorizontal size={17} /></button>
+                  {headMenuOpen && (
+                    <div className="nx-head-menu" role="menu">
+                      <Link href="/agent" role="menuitem" onClick={() => setHeadMenuOpen(false)}><WandSparkles size={15} />{t("اجرای مأموریت", "Run a mission")}</Link>
+                      <button type="button" role="menuitem" disabled={creating} onClick={() => { setHeadMenuOpen(false); newChat(); }}><Plus size={15} />{t("گفتگوی جدید", "New chat")}</button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div ref={scrollRef} className="nx-chat-scroll" role="log" aria-live="polite" aria-relevant="additions text" onScroll={(event) => { const el = event.currentTarget; setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 260); }}>
+              <div className="nx-thread">
+                {messages.isPending && conversationId && <div className="nx-chat-loading"><span className="nx-dots"><i /><i /><i /></span>{t("در حال دریافت گفتگو…", "Loading conversation…")}</div>}
+                {messages.isError && conversationId && <div className="nx-inline-error"><AlertCircle size={17} /><div><strong>{t("گفتگو بارگذاری نشد", "Conversation could not be loaded")}</strong><p>{messages.error.message}</p></div><button type="button" className="nx-btn-ghost" onClick={() => void messages.refetch()}>{t("تلاش دوباره", "Retry")}</button></div>}
+
+                <AnimatePresence mode="wait">
+                  {!conversationId && !pendingQuestion && (
+                    <motion.div key="nx-welcome" className="nx-welcome" initial="hidden" animate="show" variants={nxStagger}>
+                      <motion.div className="nx-welcome-orb" variants={nxFadeUp} aria-hidden="true"><Sparkles size={26} /></motion.div>
+                      <motion.h2 className="nx-welcome-title" variants={nxFadeUp}>{t("فضای کاری تو، رو به جلو حرکت می‌کند", "Your workspace, moving forward.")}</motion.h2>
+                      <motion.p className="nx-welcome-sub" variants={nxFadeUp}>{t("فکر کن، برنامه‌ریزی کن و کارها را انجام بده — همه در یک گفتگو.", "Think, plan, and get things done — all in one conversation.")}</motion.p>
+                      <motion.div className="nx-welcome-strip" variants={nxFadeUp} aria-label={t("وضعیت اتصال فضای کاری", "Workspace connection status")}>
+                        <span className={`nx-strip-item is-${activeWorkspace?.id ? "ready" : "checking"}`}><i />{t("فضای کاری متصل است", "Workspace connected")}</span>
+                        {contextSources.filter((source) => ["projects", "calendar", "tasks"].includes(source.key)).map((source) => (
+                          <span key={source.key} className={`nx-strip-item is-${source.state}`}><i />{source.label}</span>
+                        ))}
+                      </motion.div>
+                      <motion.p className="nx-welcome-label" variants={nxFadeUp}>{t("با یک پیام شروع کن", "Start with a prompt")}</motion.p>
+                      <motion.div className="nx-suggest-row" variants={nxStagger}>
+                        {welcomeCards.map((card) => (
+                          <motion.button key={card.label} type="button" className="nx-suggest-pill" disabled={busy} variants={nxFadeUp} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }} transition={nxSpring} onClick={() => { setMessage(card.prompt); composerRef.current?.focus(); }}>{card.icon}<span>{card.label}</span></motion.button>
+                        ))}
+                      </motion.div>
+                      {composerArea}
+                      <motion.p className="nx-welcome-foot" variants={nxFadeUp}>{t("NEXORA · دستیار شخصی فضای کاری تو", "NEXORA · YOUR PERSONAL WORKSPACE ASSISTANT")}</motion.p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {(messages.data ?? []).filter((item) => item.id !== regeneratingMessageId).map((item, index) => (
+                  <motion.div key={item.id} className={`nx-row ${item.role === "user" ? "is-user" : "is-assistant"}`} initial={{ opacity: 0, y: 18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...nxSpringBouncy, delay: Math.min(index * 0.03, 0.3) }}>
+                    <div className="nx-msg">
+                      <div className={item.role === "assistant" ? "nx-bubble-ai" : "nx-bubble-user"}>{item.role === "assistant" ? <AssistantMessage content={item.content} /> : <p dir="auto">{item.content}</p>}</div>
+                      {item.role === "assistant" && item.semanticIntent && item.semanticIntent.route !== "general_assistance" && item.semanticIntent.confidence >= 0.66 && <div className="nx-intent-chip" title={t("این فقط برداشت اولیه از نوع درخواست است و مجوز اجرای عملیات محسوب نمی‌شود.", "This is an initial interpretation of the request, not authorization to execute an action.")}><Sparkles size={11} className="nx-intent-icon" /><span>{t("برداشت درخواست", "Detected request")}</span><strong>{semanticIntentDisplay(item.semanticIntent, t)}</strong>{item.semanticIntent.operation === "mixed" && <span className="nx-intent-multi">{t("چندمرحله‌ای", "Multi-step")}</span>}</div>}
+                      {item.role === "assistant" && item.toolsUsed.length > 0 && <div className="nx-tools"><CheckCircle2 size={12} /><span className="nx-tools-label">{t("ابزارهای استفاده‌شده", "Tools used")}</span>{item.toolsUsed.slice(0, 3).map((tool, toolIndex) => <span className="nx-tool-chip" key={`${tool}-${toolIndex}`}>{toolDisplayLabel(tool, t)}</span>)}{item.toolsUsed.length > 3 && <span className="nx-tool-more">+{item.toolsUsed.length - 3}</span>}</div>}
+                      {item.role === "assistant" && (
+                        <div className="nx-msg-actions">
+                          <button type="button" aria-label={t("کپی پاسخ", "Copy response")} onClick={() => void copyMessage(item.id, item.content)}>{copiedMessageId === item.id ? <Check size={14} /> : <Copy size={14} />}{copiedMessageId === item.id && <span>{t("کپی شد", "Copied")}</span>}</button>
+                          {item.id === latestStoredMessage?.id && canRegenerateLastReply && <button type="button" disabled={busy} onClick={() => void regenerateLastResponse()}><RefreshCw size={14} />{t("تولید دوباره", "Regenerate")}</button>}
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
                 ))}
-              </section>
-            )) : <p className="assistant-history-empty">{historyQuery ? t("گفتگویی با این عبارت پیدا نشد.", "No conversations match that search.") : t("هنوز گفتگویی ثبت نشده است.", "No conversations yet.")}</p>}
-          </div>
-          <footer className="assistant-conversation-sidebar-footer"><Sparkles size={14} /><span>{t("دستیار هوشمند فضای کاری تو", "Your workspace copilot")}</span></footer>
-        </aside>
-        <section className="assistant-product-chat assistant-product-chat-v13 assistant-product-chat-v14">
-          <div className="assistant-product-heading assistant-product-heading-v13 assistant-product-heading-v14">
-            <div className="assistant-conversation-identity"><span className="assistant-conversation-mark"><Sparkles size={19} /></span><div><h1>NEXORA AI Assistant</h1><p>{t("دستیار شخصی تو برای برنامه‌ریزی و پیش‌بردن کارها.", "Your personal productivity partner.")}</p></div></div>
-            <div className="assistant-chat-toolbar">
-              <Link href="/agent" className="assistant-chat-icon-tool" aria-label={t("اجرای مأموریت", "Run a mission")} title={t("اجرای مأموریت", "Run a mission")}><WandSparkles size={16} /></Link>
-              <div className="assistant-history-wrap" ref={historyWrapRef}>
-                <button type="button" className={`assistant-chat-icon-tool assistant-history-button ${historyOpen ? "is-open" : ""}`} aria-label={t("تاریخچه", "History")} title={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={busy} onClick={() => { setHistoryOpen((open) => !open); setConversationMenuId(null); document.getElementById("assistant-conversation-sidebar")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }}><History size={16} /></button>
+
+                {pendingQuestion && viewedRun && (
+                  <motion.div key={`nx-pending-user-${viewedRun.runId}`} data-run-id={viewedRun.runId} className="nx-row is-user" initial={{ opacity: 0, y: 18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
+                    <div className="nx-msg">
+                      
+                      <div className="nx-bubble-user"><p dir="auto">{pendingQuestion}</p></div>
+                    </div>
+                  </motion.div>
+                )}
+
+                {viewedRun && (streamedAnswer || viewedRun.status === "streaming") && (
+                  <motion.div key={`nx-streaming-${viewedRun.runId}`} data-run-id={viewedRun.runId} className="nx-row is-assistant" initial={{ opacity: 0, y: 14, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
+                    <div className="nx-msg">
+                      
+                      <div className="nx-bubble-ai">
+                        {streamedAnswer ? <AssistantMessage content={streamedAnswer} /> : <div className="nx-thinking"><span className="nx-thinking-avatar" aria-hidden="true"><Sparkles size={13} /></span><span>{t("در حال بررسی زمینه و آماده‌سازی پاسخ…", "Thinking through your workspace context…")}</span><span className="nx-dots" aria-hidden="true"><i /><i /><i /></span></div>}
+                        <span className="nx-stream-cursor" />
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+
+                <AnimatePresence>
+                  {chatFeedback && (
+                    <motion.div key="nx-chat-feedback" role={chatFeedback.kind === "error" ? "alert" : "status"} className={`nx-feedback ${chatFeedback.kind === "error" ? "is-error" : "is-info"}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={nxSpring}>
+                      <span>{chatFeedback.kind === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}</span><p>{chatFeedback.message}</p>
+                      {chatFeedback.retryable && !busy && message.trim() && <button type="button" onClick={() => void submit()}>{t("تلاش دوباره", "Try again")}<ArrowRight size={13} /></button>}
+                      <button type="button" aria-label={t("بستن پیام", "Dismiss message")} onClick={() => setChatFeedback(null)}><X size={14} /></button>
+                    </motion.div>
+                  )}
+                  {actionFeedback && (
+                    <motion.div key="nx-action-feedback" className={`nx-feedback ${actionFeedback.kind === "error" ? "is-error" : actionFeedback.kind === "success" ? "is-success" : "is-info"}`} role={actionFeedback.kind === "error" ? "alert" : "status"} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={nxSpring}>{actionFeedback.message}</motion.div>
+                  )}
+                </AnimatePresence>
+
+                {(pendingActions.data ?? []).length > 0 && (
+                  <motion.section className="nx-action-center" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={nxSpring}>
+                    <div className="nx-action-center-head">
+                      <span className="nx-action-center-icon"><CheckCircle2 size={17} /></span>
+                      <div><strong>{t("مرکز بررسی تغییرات", "Action review")}</strong><small>{t("هیچ تغییری بدون تأیید تو اجرا نمی‌شود.", "Nothing is applied without your approval.")}</small></div>
+                      <ProductBadge tone="amber">{pendingActions.data?.length}</ProductBadge>
+                    </div>
+                    {(pendingActions.data ?? []).map((action) => {
+                      const details = actionDetailRows(action.args, action.preview, locale, timezone);
+                      const isReviewing = reviewActionId === action.id;
+                      return (
+                        <motion.article className="nx-action-card" key={action.id} initial={{ opacity: 0, y: 16, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
+                          <div className="nx-action-copy">
+                            <div className="nx-action-title-row"><strong>{action.summary}</strong><ProductBadge tone={action.status === "executing" ? "blue" : "amber"}>{action.status === "executing" ? t("در حال اجرا", "Executing") : t("نیازمند تأیید", "Needs approval")}</ProductBadge></div>
+                            <p>{t("پیشنهاد آماده شده؛ قبل از اجرا جزئیات را مرور کن.", "Prepared proposal. Review the details before applying it.")}</p>
+                          </div>
+                          <AnimatePresence initial={false}>
+                            {isReviewing && (
+                              <motion.div className="nx-action-details" key="details" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}>
+                                <div className="nx-detail-row"><span>{t("عملیات", "Operation")}</span><strong>{toolDisplayLabel(action.tool, t)}</strong></div>
+                                {details.map(([key, value]) => <div className="nx-detail-row" key={key}><span>{key}</span><strong dir="auto">{value}</strong></div>)}
+                                <div className="nx-detail-row"><span>{t("اعتبار پیشنهاد", "Expires")}</span><strong>{new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(action.expiresAt))}</strong></div>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                          <div className="nx-action-btns">
+                            <button type="button" className="nx-btn-ghost" onClick={() => setReviewActionId((current) => current === action.id ? null : action.id)}>{isReviewing ? t("بستن جزئیات", "Hide details") : t("مرور جزئیات", "Review details")}</button>
+                            <button type="button" className="nx-btn-primary" disabled={action.status !== "pending" || approveAction.isPending || rejectAction.isPending} onClick={() => void resolveAction(action.id, "approve")}><Check size={14} />{approveAction.isPending && approveAction.variables === action.id ? t("در حال تأیید…", "Approving…") : t("تأیید و اجرا", "Approve & apply")}</button>
+                            <button type="button" className="nx-btn-danger" disabled={action.status !== "pending" || approveAction.isPending || rejectAction.isPending} onClick={() => void resolveAction(action.id, "reject")}>{t("رد پیشنهاد", "Reject")}</button>
+                          </div>
+                        </motion.article>
+                      );
+                    })}
+                  </motion.section>
+                )}
+                {pendingActions.isError && <div className="nx-inline-error"><AlertCircle size={16} /><span>{t("بارگذاری تغییرات پیشنهادی ناموفق بود.", "Could not load pending actions.")}</span><button type="button" className="nx-btn-ghost" onClick={() => void pendingActions.refetch()}>{t("تلاش دوباره", "Retry")}</button></div>}
+                <div ref={messagesEndRef} />
               </div>
-              <button type="button" className={`assistant-chat-icon-tool assistant-context-toggle ${contextOpen ? "is-active" : ""}`} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} aria-expanded={contextOpen} onClick={() => setContextOpen((open) => !open)}><FolderKanban size={16} /></button>
-              <div className={`assistant-chat-status assistant-chat-status-v14 ${busy ? "is-busy" : ""}`}><span />{busy ? t("در حال پاسخ‌گویی", "Working") : t("آماده پاسخ‌گویی", "Ready")}</div>
             </div>
-          </div>
 
-          <div className="assistant-product-messages assistant-product-messages-v13 assistant-product-messages-v14" role="log" aria-live="polite" aria-relevant="additions text">
-            {messages.isPending && conversationId && <div className="assistant-chat-loading"><span className="assistant-loading-dots"><i /><i /><i /></span>{t("در حال دریافت گفتگو…", "Loading conversation…")}</div>}
-            {messages.isError && conversationId && <div className="assistant-inline-state assistant-inline-state-error"><AlertCircle size={17} /><div><strong>{t("گفتگو بارگذاری نشد", "Conversation could not be loaded")}</strong><p>{messages.error.message}</p></div><button type="button" className="product-btn" onClick={() => void messages.refetch()}>{t("تلاش دوباره", "Retry")}</button></div>}
-
-            {!conversationId && !pendingQuestion && <div className="assistant-welcome-v13 assistant-welcome-v14">
-              <span className="assistant-welcome-orb"><Sparkles size={25} /></span>
-              <p className="assistant-welcome-eyebrow">NEXORA INTELLIGENCE</p>
-              <h3>{t("از کجا شروع کنیم؟", "What would you like to work on?")}</h3>
-              <p className="assistant-welcome-copy">{t("درباره وظایف، پروژه‌ها یا برنامه‌ات بپرس. NEXORA فقط از اطلاعاتی استفاده می‌کند که در فضای کاری به آن دسترسی دارد.", "Ask about your tasks, projects or schedule. NEXORA uses only the workspace information it can access.")}</p>
-              <div className="assistant-welcome-prompts assistant-welcome-prompts-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={busy} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span><strong>{suggestion.label}</strong><ArrowRight size={14} /></button>)}</div>
-            </div>}
-
-            {(messages.data ?? []).filter((item) => item.id !== regeneratingMessageId).map((item) => <div key={item.id} className={`assistant-message-row assistant-message-row-v13 assistant-message-row-v14 ${item.role === "user" ? "is-user" : "is-assistant"}`}>
-              {item.role === "assistant" && <Avatar name="NEXORA" className="assistant-bot-avatar" />}
-              <div className="assistant-message-stack assistant-message-stack-v14">
-                <div className="assistant-message-meta assistant-message-meta-v14"><strong>{item.role === "assistant" ? "NEXORA" : user?.name ?? t("شما", "You")}</strong><time>{formatMessageTime(item.createdAt, locale, timezone)}</time>{item.role === "assistant" && <button type="button" className="assistant-message-copy" aria-label={t("کپی پاسخ", "Copy response")} onClick={() => void copyMessage(item.id, item.content)}>{copiedMessageId === item.id ? <Check size={13} /> : <Copy size={13} />}{copiedMessageId === item.id && <span>{t("کپی شد", "Copied")}</span>}</button>}</div>
-                <div className="assistant-message-bubble assistant-message-bubble-v13 assistant-message-bubble-v14">{item.role === "assistant" ? <AssistantMessage content={item.content} /> : <p dir="auto">{item.content}</p>}</div>
-                {item.role === "assistant" && item.semanticIntent && item.semanticIntent.route !== "general_assistance" && item.semanticIntent.confidence >= 0.66 && <div className="mt-2 inline-flex max-w-full flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-soft px-2.5 py-1.5 text-[10px] text-muted" title={t("این فقط برداشت اولیه از نوع درخواست است و مجوز اجرای عملیات محسوب نمی‌شود.", "This is an initial interpretation of the request, not authorization to execute an action.")}><Sparkles size={11} className="shrink-0 text-brand-600" /><span>{t("برداشت درخواست", "Detected request")}</span><strong className="font-semibold text-ink">{semanticIntentDisplay(item.semanticIntent, t)}</strong>{item.semanticIntent.operation === "mixed" && <span className="rounded bg-brand-50 px-1.5 py-0.5 text-brand-700">{t("چندمرحله‌ای", "Multi-step")}</span>}</div>}
-                {item.role === "assistant" && item.toolsUsed.length > 0 && <div className="assistant-message-tools assistant-message-tools-v14"><CheckCircle2 size={12} /><span className="assistant-message-tools-label">{t("ابزارهای استفاده‌شده", "Tools used")}</span>{item.toolsUsed.slice(0, 3).map((tool, index) => <span className="assistant-tool-chip-v14" key={`${tool}-${index}`}>{toolDisplayLabel(tool, t)}</span>)}{item.toolsUsed.length > 3 && <span className="assistant-tool-more-v14">+{item.toolsUsed.length - 3}</span>}</div>}
-                {item.role === "assistant" && item.id === latestStoredMessage?.id && canRegenerateLastReply && <div className="assistant-message-actions-v14"><button type="button" disabled={busy} onClick={() => void regenerateLastResponse()}><RefreshCw size={12} />{t("تولید دوباره", "Regenerate")}</button></div>}
-              </div>
-              {item.role === "user" && <Avatar name={user?.name} email={user?.email} className="assistant-user-avatar" />}
-            </div>)}
-
-            {pendingQuestion && <div className="assistant-message-row assistant-message-row-v13 assistant-message-row-v14 is-user"><div className="assistant-message-stack assistant-message-stack-v14"><div className="assistant-message-meta assistant-message-meta-v14"><strong>{user?.name ?? t("شما", "You")}</strong><time>{t("اکنون", "Just now")}</time></div><div className="assistant-message-bubble assistant-message-bubble-v13 assistant-message-bubble-v14"><p dir="auto">{pendingQuestion}</p></div></div><Avatar name={user?.name} email={user?.email} className="assistant-user-avatar" /></div>}
-
-            {(streamedAnswer || chat.isPending) && <div className="assistant-message-row assistant-message-row-v13 assistant-message-row-v14 is-assistant"><Avatar name="NEXORA" className="assistant-bot-avatar" /><div className="assistant-message-stack assistant-message-stack-v14"><div className="assistant-message-meta assistant-message-meta-v14"><strong>NEXORA</strong><time>{t("اکنون", "Just now")}</time></div><div className="assistant-message-bubble assistant-message-bubble-v13 assistant-message-bubble-v14">{streamedAnswer ? <AssistantMessage content={streamedAnswer} /> : <div className="assistant-thinking-v13"><span className="assistant-loading-dots"><i /><i /><i /></span>{t("در حال بررسی زمینه و آماده‌سازی پاسخ…", "Thinking through your workspace context…")}</div>}<span className="assistant-stream-cursor" /></div></div></div>}
-
-            {chatFeedback && <div role={chatFeedback.kind === "error" ? "alert" : "status"} className={`assistant-chat-feedback assistant-chat-feedback-${chatFeedback.kind}`}><span>{chatFeedback.kind === "error" ? <AlertCircle size={16} /> : <CheckCircle2 size={16} />}</span><p>{chatFeedback.message}</p>{chatFeedback.retryable && !busy && message.trim() && <button type="button" onClick={() => void submit()}>{t("تلاش دوباره", "Try again")}<ArrowRight size={13} /></button>}<button type="button" aria-label={t("بستن پیام", "Dismiss message")} onClick={() => setChatFeedback(null)}><X size={14} /></button></div>}
-
-            {actionFeedback && <div className={`assistant-action-feedback assistant-action-feedback-${actionFeedback.kind}`} role={actionFeedback.kind === "error" ? "alert" : "status"}>{actionFeedback.message}</div>}
-            {(pendingActions.data ?? []).length > 0 && <section className="assistant-action-center assistant-action-center-v14">
-              <div className="assistant-action-center-heading"><span><CheckCircle2 size={17} /></span><div><strong>{t("مرکز بررسی تغییرات", "Action review")}</strong><small>{t("هیچ تغییری بدون تأیید تو اجرا نمی‌شود.", "Nothing is applied without your approval.")}</small></div><ProductBadge tone="amber">{pendingActions.data?.length}</ProductBadge></div>
-              {(pendingActions.data ?? []).map((action) => {
-                const details = actionDetailRows(action.args, action.preview, locale, timezone);
-                const isReviewing = reviewActionId === action.id;
-                return <article className="assistant-proposed-card assistant-proposed-card-v13 assistant-proposed-card-v14" key={action.id}>
-                  <div className="assistant-proposed-copy"><div><strong>{action.summary}</strong><ProductBadge tone={action.status === "executing" ? "blue" : "amber"}>{action.status === "executing" ? t("در حال اجرا", "Executing") : t("نیازمند تأیید", "Needs approval")}</ProductBadge></div><p>{t("پیشنهاد آماده شده؛ قبل از اجرا جزئیات را مرور کن.", "Prepared proposal. Review the details before applying it.")}</p></div>
-                  {isReviewing && <div className="assistant-action-details-v14"><div className="assistant-action-detail-row"><span>{t("عملیات", "Operation")}</span><strong>{toolDisplayLabel(action.tool, t)}</strong></div>{details.map(([key, value]) => <div className="assistant-action-detail-row" key={key}><span>{key}</span><strong dir="auto">{value}</strong></div>)}<div className="assistant-action-detail-row"><span>{t("اعتبار پیشنهاد", "Expires")}</span><strong>{new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-US", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(new Date(action.expiresAt))}</strong></div></div>}
-                  <div className="assistant-proposed-actions assistant-proposed-actions-v14"><button type="button" className="product-btn" onClick={() => setReviewActionId((current) => current === action.id ? null : action.id)}>{isReviewing ? t("بستن جزئیات", "Hide details") : t("مرور جزئیات", "Review details")}</button><button type="button" className="product-btn primary" disabled={action.status !== "pending" || approveAction.isPending || rejectAction.isPending} onClick={() => void resolveAction(action.id, "approve")}><Check size={14} />{approveAction.isPending && approveAction.variables === action.id ? t("در حال تأیید…", "Approving…") : t("تأیید و اجرا", "Approve & apply")}</button><button type="button" className="assistant-reject-action" disabled={action.status !== "pending" || approveAction.isPending || rejectAction.isPending} onClick={() => void resolveAction(action.id, "reject")}>{t("رد پیشنهاد", "Reject")}</button></div>
-                </article>;
-              })}
-            </section>}
-            {pendingActions.isError && <div className="assistant-inline-state assistant-inline-state-error"><AlertCircle size={16} /><span>{t("بارگذاری تغییرات پیشنهادی ناموفق بود.", "Could not load pending actions.")}</span><button type="button" onClick={() => void pendingActions.refetch()}>{t("تلاش دوباره", "Retry")}</button></div>}
-            <div ref={messagesEndRef} />
-          </div>
-
-          <div className="assistant-composer-area assistant-composer-area-v14">
-            <div className="assistant-prompt-chips assistant-prompt-chips-v14">{promptSuggestions.map((suggestion) => <button key={suggestion.label} type="button" disabled={busy} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}><span>{suggestion.icon}</span>{suggestion.label}</button>)}</div>
-            <form className="assistant-product-composer assistant-product-composer-v13 assistant-product-composer-v14" onSubmit={(event) => void submit(event)}>
-              <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={busy} />
-              {chat.isPending ? <button type="button" className="assistant-stop-button" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")}><Square size={14} fill="currentColor" /></button> : <button type="submit" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")}>{createConversation.isPending ? <LoaderCircle size={17} className="assistant-spin" /> : <Send size={17} />}</button>}
-            </form>
-            <div className="assistant-composer-caption assistant-composer-caption-v14"><span>{t("Enter برای ارسال · Shift + Enter برای خط جدید", "Enter to send · Shift + Enter for a new line")}</span><span><Sparkles size={13} />{t("تغییرات فقط با تأیید تو اجرا می‌شوند", "Actions require your approval")}</span></div>
-          </div>
-        </section>
-
-        {contextOpen && <aside className="assistant-context-panel assistant-context-panel-v13 assistant-context-panel-v14">
-          <section className="assistant-context-hero assistant-context-hero-v14">
-            <div className="assistant-context-hero-heading"><span><WandSparkles size={18} /></span><div><strong>{t("منابع فضای کاری", "Workspace sources")}</strong><small>{t("وضعیت دسترسی فرانت‌اند به داده‌ها", "Live connection status from this workspace")}</small></div></div>
-            <div className="assistant-context-sources assistant-context-sources-v14">{contextSources.map((source) => <span key={source.key} className={`assistant-source-chip is-${source.state}`}><i />{source.label}<small>{source.state === "ready" ? t("متصل", "Ready") : source.state === "checking" ? t("بررسی…", "Checking") : source.state === "not-connected" ? t("وصل نیست", "Not linked") : source.state === "needs-attention" ? t("اتصال مجدد", "Reconnect") : t("ناموفق", "Offline")}</small></span>)}</div>
-            <p className="assistant-context-footnote">{calendarConnections.isSuccess ? t(`تقویم خارجی متصل: ${connectedCalendarCount} · منابع هر پاسخ بر اساس سؤال و دسترسی فضای کاری انتخاب می‌شوند.`, `External calendars connected: ${connectedCalendarCount}. Each answer uses only relevant sources available to this workspace.`) : t("وضعیت اتصال تقویم خارجی در حال بررسی است. منابع هر پاسخ بر اساس سؤال و دسترسی فضای کاری انتخاب می‌شوند.", "External calendar status is being checked. Each answer uses only relevant sources available to this workspace.")}</p>
+            <AnimatePresence>
+              {showScrollDown && (
+                <motion.button key="nx-scroll-down" type="button" className="nx-scroll-down" aria-label={t("اسکرول به پایین", "Scroll to bottom")} onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })} initial={{ opacity: 0, y: 8, scale: 0.9, x: "-50%" }} animate={{ opacity: 1, y: 0, scale: 1, x: "-50%" }} exit={{ opacity: 0, y: 8, scale: 0.9, x: "-50%" }} transition={nxSpring}><ArrowDown size={16} /></motion.button>
+              )}
+            </AnimatePresence>
+            {!isEmptyChat && composerArea}
           </section>
 
-          <section className="assistant-context-card assistant-context-card-v14">
-            <div className="assistant-context-card-heading"><span><FolderKanban size={16} /></span><h3>{t("پروژه فعال", "Active project")}</h3></div>
-            {projectContext.data ? <>
-              <div className="assistant-context-project"><strong>{projectContext.data.project.name}</strong><ProductBadge tone={projectContext.data.project.status === "active" ? "green" : "neutral"}>{projectContext.data.project.status === "active" ? t("فعال", "Active") : projectContext.data.project.status}</ProductBadge></div>
-              <div className="assistant-project-progress-copy"><span>{projectContext.data.summary.completedTasks} / {projectContext.data.summary.totalTasks} {t("وظیفه تکمیل‌شده", "tasks completed")}</span><strong>{projectContext.data.summary.progressPercent}%</strong></div>
-              <ProgressTrack value={projectContext.data.summary.progressPercent} />
-            </> : projectContext.isError ? <div className="assistant-context-error"><p>{t("اطلاعات پروژه دریافت نشد.", "Project details are unavailable.")}</p><button type="button" onClick={() => void projectContext.refetch()}>{t("تلاش دوباره", "Retry")}</button></div> : projectContext.isPending && activeProject ? <p className="assistant-context-muted">{t("در حال دریافت اطلاعات پروژه…", "Loading project details…")}</p> : <p className="assistant-context-muted">{t("پروژه فعالی برای نمایش وجود ندارد.", "No active project is available in this workspace.")}</p>}
-          </section>
+          <AnimatePresence>
+            {contextOpen && (
+              <motion.aside key="nx-context" className="nx-context" aria-label={t("زمینه فضای کاری", "Workspace context")} initial={{ opacity: 0, x: 28 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 28 }} transition={nxSpring}>
+                <div className="nx-context-head">
+                  <div><strong>{t("زمینه فضای کاری", "Workspace context")}</strong><small>{t("منابعی که پاسخ‌ها از آن‌ها استفاده می‌کنند", "Sources answers can draw from")}</small></div>
+                  <button type="button" className="nx-icon-btn" aria-label={t("بستن زمینه", "Close context")} onClick={() => setContextOpen(false)}><X size={15} /></button>
+                </div>
 
-          <section className="assistant-context-card assistant-context-card-v14">
-            <div className="assistant-context-card-heading"><span><CalendarClock size={16} /></span><h3>{t("موعدهای نزدیک", "Upcoming deadlines")}</h3><span className="assistant-context-card-count">{deadlines.length}</span></div>
-            {projectContext.isError ? <p className="assistant-context-muted">{t("موعدها در دسترس نیستند.", "Deadlines are unavailable.")}</p> : deadlines.length ? <div className="assistant-deadline-list">{deadlines.map((item, index) => <div className="assistant-deadline-row assistant-deadline-row-v13" key={item.id}><span className={`assistant-deadline-dot dot-${index % 3}`} /><span className="assistant-deadline-title">{item.title}</span><time>{formatProductDate(item.dueAt, locale, timezone)}</time></div>)}</div> : <p className="assistant-context-muted">{t("موعد نزدیکی در پروژه فعال ثبت نشده است.", "No upcoming project deadlines were found.")}</p>}
-          </section>
+                <section className="nx-context-card nx-context-hero">
+                  <div className="nx-context-card-title"><span><WandSparkles size={16} /></span><h3>{t("منابع فضای کاری", "Workspace sources")}</h3></div>
+                  <div className="nx-source-list">{contextSources.map((source) => <div key={source.key} className={`nx-source-chip is-${source.state}`}><i />{source.label}<small>{source.state === "ready" ? t("متصل", "Ready") : source.state === "checking" ? t("بررسی…", "Checking") : source.state === "not-connected" ? t("وصل نیست", "Not linked") : source.state === "needs-attention" ? t("اتصال مجدد", "Reconnect") : t("ناموفق", "Offline")}</small></div>)}</div>
+                  <p className="nx-context-note">{calendarConnections.isSuccess ? t(`تقویم خارجی متصل: ${connectedCalendarCount} · منابع هر پاسخ بر اساس سؤال و دسترسی فضای کاری انتخاب می‌شوند.`, `External calendars connected: ${connectedCalendarCount}. Each answer uses only relevant sources available to this workspace.`) : t("وضعیت اتصال تقویم خارجی در حال بررسی است. منابع هر پاسخ بر اساس سؤال و دسترسی فضای کاری انتخاب می‌شوند.", "External calendar status is being checked. Each answer uses only relevant sources available to this workspace.")}</p>
+                </section>
 
-          <section className="assistant-context-card assistant-quick-actions-v13 assistant-context-card-v14">
-            <div className="assistant-context-card-heading"><span><Zap size={16} /></span><h3>{t("شروع سریع", "Quick starts")}</h3></div>
-            <div className="assistant-quick-action-grid assistant-quick-action-grid-v14">
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("یک وظیفه جدید برای من تعریف کن و قبل از ثبت جزئیاتش را پیشنهاد بده.", "Help me draft a new task and suggest its details before creating it.")); composerRef.current?.focus(); }}><span><Plus size={16} /></span><strong>{t("ایجاد وظیفه", "Create a task")}</strong><small>{t("ایده را به کار تبدیل کن", "Turn an idea into a task")}</small></button>
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("برای کارهای مهمم یک بازه تمرکز مناسب پیشنهاد بده.", "Find a good focus block for my important tasks.")); composerRef.current?.focus(); }}><span><Clock3 size={16} /></span><strong>{t("زمان تمرکز", "Focus time")}</strong><small>{t("زمان مناسب برای تمرکز", "Find time for focused work")}</small></button>
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("پیشرفت پروژه فعال را بررسی کن و اگر لازم است پیشنهاد اصلاح بده.", "Review the active project and suggest any needed adjustments.")); composerRef.current?.focus(); }}><span><Target size={16} /></span><strong>{t("به‌روزرسانی پروژه", "Project update")}</strong><small>{t("بررسی وضعیت و پیشرفت", "Review status and progress")}</small></button>
-              <button type="button" disabled={busy} onClick={() => { setMessage(t("یک گزارش کوتاه از وضعیت کارها و روند پیشرفتم تهیه کن.", "Give me a concise overview of my work and recent progress.")); composerRef.current?.focus(); }}><span><Users size={16} /></span><strong>{t("نمای کلی کارها", "Work overview")}</strong><small>{t("خلاصه وضعیت فضای کاری", "Get a workspace overview")}</small></button>
-            </div>
-          </section>
-        </aside>}
-      </div>
+                <section className="nx-context-card">
+                  <div className="nx-context-card-title"><span><FolderKanban size={16} /></span><h3>{t("پروژه فعال", "Active project")}</h3></div>
+                  {projectContext.data ? <>
+                    <div className="nx-context-project"><strong>{projectContext.data.project.name}</strong><ProductBadge tone={projectContext.data.project.status === "active" ? "green" : "neutral"}>{projectContext.data.project.status === "active" ? t("فعال", "Active") : projectContext.data.project.status}</ProductBadge></div>
+                    <div className="nx-project-progress"><span>{projectContext.data.summary.completedTasks} / {projectContext.data.summary.totalTasks} {t("وظیفه تکمیل‌شده", "tasks completed")}</span><strong>{projectContext.data.summary.progressPercent}%</strong></div>
+                    <ProgressTrack value={projectContext.data.summary.progressPercent} />
+                  </> : projectContext.isError ? <div className="nx-context-error"><p>{t("اطلاعات پروژه دریافت نشد.", "Project details are unavailable.")}</p><button type="button" onClick={() => void projectContext.refetch()}>{t("تلاش دوباره", "Retry")}</button></div> : projectContext.isPending && activeProject ? <p className="nx-context-muted">{t("در حال دریافت اطلاعات پروژه…", "Loading project details…")}</p> : <p className="nx-context-muted">{t("پروژه فعالی برای نمایش وجود ندارد.", "No active project is available in this workspace.")}</p>}
+                </section>
 
+                <section className="nx-context-card">
+                  <div className="nx-context-card-title"><span><CalendarClock size={16} /></span><h3>{t("موعدهای نزدیک", "Upcoming deadlines")}</h3><span className="nx-context-count">{deadlines.length}</span></div>
+                  {projectContext.isError ? <p className="nx-context-muted">{t("موعدها در دسترس نیستند.", "Deadlines are unavailable.")}</p> : deadlines.length ? <div className="nx-deadline-list">{deadlines.map((item, index) => <div className="nx-deadline-row" key={item.id}><span className={`nx-deadline-dot dot-${index % 3}`} /><span className="nx-deadline-title">{item.title}</span><time>{formatProductDate(item.dueAt, locale, timezone)}</time></div>)}</div> : <p className="nx-context-muted">{t("موعد نزدیکی در پروژه فعال ثبت نشده است.", "No upcoming project deadlines were found.")}</p>}
+                </section>
+
+                <section className="nx-context-card">
+                  <div className="nx-context-card-title"><span><Zap size={16} /></span><h3>{t("شروع سریع", "Quick starts")}</h3></div>
+                  <div className="nx-quick-grid">
+                    <button type="button" disabled={busy} onClick={() => { setMessage(t("یک وظیفه جدید برای من تعریف کن و قبل از ثبت جزئیاتش را پیشنهاد بده.", "Help me draft a new task and suggest its details before creating it.")); composerRef.current?.focus(); }}><span><Plus size={16} /></span><strong>{t("ایجاد وظیفه", "Create a task")}</strong><small>{t("ایده را به کار تبدیل کن", "Turn an idea into a task")}</small></button>
+                    <button type="button" disabled={busy} onClick={() => { setMessage(t("برای کارهای مهمم یک بازه تمرکز مناسب پیشنهاد بده.", "Find a good focus block for my important tasks.")); composerRef.current?.focus(); }}><span><Clock3 size={16} /></span><strong>{t("زمان تمرکز", "Focus time")}</strong><small>{t("زمان مناسب برای تمرکز", "Find time for focused work")}</small></button>
+                    <button type="button" disabled={busy} onClick={() => { setMessage(t("پیشرفت پروژه فعال را بررسی کن و اگر لازم است پیشنهاد اصلاح بده.", "Review the active project and suggest any needed adjustments.")); composerRef.current?.focus(); }}><span><Target size={16} /></span><strong>{t("به‌روزرسانی پروژه", "Project update")}</strong><small>{t("بررسی وضعیت و پیشرفت", "Review status and progress")}</small></button>
+                    <button type="button" disabled={busy} onClick={() => { setMessage(t("یک گزارش کوتاه از وضعیت کارها و روند پیشرفتم تهیه کن.", "Give me a concise overview of my work and recent progress.")); composerRef.current?.focus(); }}><span><Users size={16} /></span><strong>{t("نمای کلی کارها", "Work overview")}</strong><small>{t("خلاصه وضعیت فضای کاری", "Get a workspace overview")}</small></button>
+                  </div>
+                </section>
+              </motion.aside>
+            )}
+          </AnimatePresence>
+        </motion.div>
       <Dialog open={Boolean(renameConversationId)} onClose={() => { setRenameConversationId(null); setDialogError(null); }} title={t("تغییر نام گفتگو", "Rename conversation")} description={t("یک عنوان کوتاه و قابل تشخیص انتخاب کن.", "Choose a short, recognizable title.")} size="sm" footer={<><button type="button" className="product-btn" onClick={() => { setRenameConversationId(null); setDialogError(null); }}>{t("انصراف", "Cancel")}</button><button type="submit" form="assistant-rename-form" className="product-btn primary" disabled={!renameTitle.trim() || renameConversation.isPending}>{renameConversation.isPending ? t("در حال ذخیره…", "Saving…") : t("ذخیره عنوان", "Save title")}</button></>}>
         <form id="assistant-rename-form" onSubmit={(event) => void saveConversationName(event)} className="assistant-rename-form"><label htmlFor="assistant-rename-title">{t("عنوان گفتگو", "Conversation title")}</label><input id="assistant-rename-title" value={renameTitle} maxLength={120} onChange={(event) => setRenameTitle(event.target.value)} autoFocus /><small>{renameTarget?.messageCount ?? 0} {t("پیام در این گفتگو", "messages in this conversation")}</small>{dialogError && <p className="assistant-dialog-error-v14" role="alert">{dialogError}</p>}</form>
       </Dialog>
       <ConfirmDialog open={Boolean(deleteConversationId)} onClose={() => { setDeleteConversationId(null); setDialogError(null); }} onConfirm={() => void confirmDeleteConversation()} title={t("حذف گفتگو؟", "Delete conversation?")} message={dialogError ? `${t(`گفتگوی «${deleteTarget?.title ?? ""}» و پیام‌های آن برای همیشه حذف می‌شوند.`, `“${deleteTarget?.title ?? ""}” and its messages will be permanently deleted.`)}\n${t("خطا:", "Error:")} ${dialogError}` : t(`گفتگوی «${deleteTarget?.title ?? ""}» و پیام‌های آن برای همیشه حذف می‌شوند.`, `“${deleteTarget?.title ?? ""}” and its messages will be permanently deleted.`)} confirmLabel={t("حذف گفتگو", "Delete conversation")} pending={deleteConversation.isPending} />
-    </div>
+      </div>
+    </MotionConfig>
   );
 }

@@ -32,6 +32,8 @@ export type StructuredRequest = {
   schema: ZodType;
   /** Maximum generated tokens for this operation; adapters clamp to provider limits. */
   maxOutputTokens?: number;
+  /** Optional caller cancellation/timeout signal, forwarded to the provider fetch. */
+  signal?: AbortSignal;
   /**
    * Structured facts about the request. Real providers ignore this (the data
    * is already in `prompt`); the deterministic mock provider uses it.

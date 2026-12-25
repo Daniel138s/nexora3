@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { resolveConversationPlan } from "../../src/modules/ai/conversation-router.js";
 import type { ConversationUnderstanding } from "../../src/modules/ai/conversation-understanding.js";
 import { classifySemanticIntent } from "../../src/modules/ai/semantic-intent.js";
+import { CHAT_TOOL_CATALOG, CORE_READ_TOOL_NAMES } from "../../src/modules/ai/chat-context-router.js";
+import { ALL_TOOL_NAMES, READ_TOOL_NAMES } from "../../src/modules/ai/ai.tools.js";
 
 function understanding(overrides: Partial<ConversationUnderstanding> = {}): ConversationUnderstanding {
   return {
@@ -32,7 +34,7 @@ function understanding(overrides: Partial<ConversationUnderstanding> = {}): Conv
 }
 
 describe("central conversation router", () => {
-  it("uses the model interpretation to select the narrow task tool", () => {
+  it("uses the model interpretation and exposes the complete catalog (v18.91)", () => {
     const plan = resolveConversationPlan({
       contextText: "برای فیزیک ۴ یک تسک بساز",
       deterministicIntent: "workspace_change",
@@ -40,7 +42,8 @@ describe("central conversation router", () => {
       understanding: understanding(),
     });
     expect(plan.intent).toBe("workspace_change");
-    expect(plan.selectedToolNames).toEqual(["create_task"]);
+    expect(plan.selectedToolNames).toEqual(expect.arrayContaining(["create_task"]));
+    expect(plan.selectedToolNames).toEqual(expect.arrayContaining([...CHAT_TOOL_CATALOG]));
     expect(plan.blocksUnconfirmedWrite).toBe(false);
   });
 
@@ -52,7 +55,8 @@ describe("central conversation router", () => {
       understanding: understanding({ explicitness: "inferred" }),
     });
     expect(plan.intent).toBe("general_assistance");
-    expect(plan.selectedToolNames).toEqual([]);
+    expect(plan.selectedToolNames).toEqual(expect.arrayContaining([...CORE_READ_TOOL_NAMES]));
+    expect(plan.selectedToolNames).not.toEqual(expect.arrayContaining(["create_task", "create_goal"]));
     expect(plan.semanticIntent).toMatchObject({
       route: "general_assistance",
       action: "unknown",
@@ -76,7 +80,8 @@ describe("central conversation router", () => {
       }),
     });
     expect(plan.intent).toBe("general_assistance");
-    expect(plan.selectedToolNames).toEqual([]);
+    expect(plan.selectedToolNames).toEqual(expect.arrayContaining([...CORE_READ_TOOL_NAMES]));
+    expect(plan.selectedToolNames).not.toEqual(expect.arrayContaining(["create_task"]));
     expect(plan.blocksUnconfirmedWrite).toBe(true);
   });
 
@@ -106,6 +111,65 @@ describe("central conversation router", () => {
     });
     expect(plan.intent).toBe("workspace_change");
     expect(plan.trustedUnderstanding).toBeNull();
-    expect(plan.selectedToolNames).toEqual(["create_task"]);
+    expect(plan.selectedToolNames).toEqual(expect.arrayContaining(["create_task", ...CHAT_TOOL_CATALOG]));
+  });
+});
+
+describe("agent-first tool offering (v18.90)", () => {
+  it("exposes the full read catalog on planning/insight turns so the model can discover facts itself", () => {
+    const plan = resolveConversationPlan({
+      contextText: "امروز چی دارم؟",
+      deterministicIntent: "workspace_insight",
+      deterministicSemanticIntent: classifySemanticIntent("امروز چی دارم؟"),
+      understanding: understanding({ route: "workspace_insight", domains: ["task", "calendar"], action: "inspect", operation: "read" }),
+    });
+    expect(plan.selectedToolNames).toEqual(expect.arrayContaining([
+      "list_my_work_tasks", "get_my_work_calendar", "list_goals", "list_projects", "get_progress", "search_workspace",
+    ]));
+  });
+
+  it("offers the complete toolbox on write turns so the agent picks by intent (v18.91)", () => {
+    const plan = resolveConversationPlan({
+      contextText: "برای فیزیک ۴ یک تسک بساز",
+      deterministicIntent: "workspace_change",
+      deterministicSemanticIntent: classifySemanticIntent("برای فیزیک ۴ یک تسک بساز"),
+      understanding: understanding(),
+    });
+    expect(plan.selectedToolNames).toEqual(expect.arrayContaining(["create_task", ...CHAT_TOOL_CATALOG]));
+  });
+
+  it("keeps the router catalog in sync with the tool registry (v18.91)", () => {
+    expect([...CHAT_TOOL_CATALOG]).toEqual(expect.arrayContaining([...ALL_TOOL_NAMES]));
+    expect(CHAT_TOOL_CATALOG.length).toBe(ALL_TOOL_NAMES.length);
+    expect(READ_TOOL_NAMES).toEqual(expect.arrayContaining([...CORE_READ_TOOL_NAMES]));
+  });
+
+  it("offers every capability without keyword phrasing: goal edits, reminders, drafts (v18.91)", () => {
+    const plan = resolveConversationPlan({
+      contextText: "یادم بنداز فردا ساعت نه صبح تماس بگیرم و هدف زبان رو هم بهینه کن",
+      deterministicIntent: "workspace_change",
+      deterministicSemanticIntent: classifySemanticIntent("یادم بنداز فردا ساعت نه صبح تماس بگیرم"),
+      understanding: understanding({ domains: ["reminder", "goal"], action: "create", operation: "write", explicitness: "explicit" }),
+    });
+    expect(plan.selectedToolNames).toEqual(expect.arrayContaining([
+      "create_reminder", "list_reminders", "create_goal", "update_goal", "apply_goal_plan", "list_pending_actions",
+    ]));
+  });
+
+  it("adds member lookup when the model understood an assignee", () => {
+    const plan = resolveConversationPlan({
+      contextText: "یک تسک برای فیزیک ۴ بساز و بده به سارا",
+      deterministicIntent: "workspace_change",
+      deterministicSemanticIntent: classifySemanticIntent("یک تسک برای فیزیک ۴ بساز و بده به سارا"),
+      understanding: understanding({
+        slots: {
+          taskTitle: { value: "فیزیک ۴", evidence: "فیزیک ۴" },
+          calendarTitle: null, goalTitle: null, projectTitle: null, dateExpression: null,
+          timeRange: null, normalizedTimeRange24: null, dayPart: null, targetReference: null,
+          assigneeName: { value: "سارا", evidence: "سارا" },
+        },
+      }),
+    });
+    expect(plan.selectedToolNames).toContain("list_workspace_members");
   });
 });

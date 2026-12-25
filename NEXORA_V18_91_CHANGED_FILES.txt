@@ -1,0 +1,88 @@
+NEXORA v18.91.0 — Whole-Project Tool Coverage, Agent-First Selection
+Changed files (vs v18.90.0):
+
+apps/api/src/modules/ai/ai.tools.ts
+  +20 tools: goal CRUD (create/update/delete_goal), Key Result CRUD
+  (create_key_result, update_key_result_value, delete_key_result), milestone CRUD
+  (create_milestone, update_milestone, delete_milestone), list_goal_plan_drafts,
+  apply_goal_plan (approval-gated; resolves latest open draft when draftId omitted),
+  list_pending_actions, list_reminders, create_reminder, list_focus_sessions,
+  create_focus_session, update_focus_session, list_notifications,
+  mark_notification_read, mark_all_notifications_read. Imports wired to existing
+  goal/reminder/focus/notification services; workspaceIdFor helper for services
+  requiring a resolved workspace. list_goals / create_key_result / propose_goal_plan /
+  apply_goal_plan / list_pending_actions descriptions strengthened with explicit
+  chaining to follow-on tools. Registry now 53 tools (24 read / 29 write).
+
+apps/api/src/modules/ai/chat-context-router.ts
+  + CHAT_TOOL_CATALOG (complete 53-tool catalog literal, sync-enforced by tests) and
+  withFullToolCatalog: work turns offer every tool; general turns with detected
+  domains offer the core reads. CORE_READ_TOOL_NAMES extended 16 -> 21
+  (+ list_goal_plan_drafts, list_pending_actions, list_reminders,
+  list_focus_sessions, list_notifications).
+
+apps/api/src/modules/ai/conversation-router.ts
+  Resolver now uses withFullToolCatalog; unconfirmed-write blocking exposes core
+  reads only (no writes) instead of an empty selection.
+
+apps/api/src/modules/ai/chat/chat.core.ts
+  Removed restrictive goal-turn tool branches; final offering is the full catalog
+  (forced goal-plan round keeps single-tool focus; completed-task read follow-ups
+  stay read-only). Agent-first safety gates: turnIsTaskDomain (understood task
+  domain) gates the deterministic task fast path (now also requires
+  workspace_change intent), ambiguous/conflicting clock-range clarifications,
+  the final-reply task-title clarification (also suppressed once the turn ran
+  tools or queued an action), and required-tool forcing (skipped when trusted
+  understanding places the turn outside the task domain). Deterministic task
+  prep falls through to the model loop when no title can be grounded outside a
+  title-clarification continuation. Standalone calendar deterministic prep gated
+  on semantic domains instead of narrow-selection assumptions.
+
+apps/api/src/modules/ai/chat-action-guards.ts
+  shouldPrepareTaskCreationDeterministically gains isTaskCreationTurn; "tool
+  available" alone no longer implies a task-creation turn under the full catalog.
+
+apps/api/src/modules/ai/conversation-understanding.ts
+  Capability map extended (goal structure edits, reminders, drafts, pending
+  actions, notifications, focus sessions); domains enum += reminder/draft/action/
+  notification; conversationUnderstandingTools maps the new domains/actions to
+  their tools.
+
+apps/api/src/modules/ai/semantic-intent.ts
+  SemanticDomain += reminder/draft/action/notification with fallback signals
+  (hints only — final offering is the full catalog).
+
+apps/api/src/modules/ai/prompts.ts
+  Toolbox paragraph: tools cover the whole workspace; pick by intent.
+
+apps/api/src/config/version.ts
+  18.90.0 -> 18.91.0
+
+README.md
+  v18.91.0 current-architecture section; v18.90.0 demoted to previous.
+
+tests/unit/ai-tools.test.ts
+  Counts 53/24/29; coverage assertions for the 20 new tools; chaining assertions
+  (list_goals->create_goal, create_goal->create_key_result,
+  create_key_result->update_key_result_value, draft->apply_goal_plan,
+  focus/notifications chaining).
+
+tests/unit/conversation-router.test.ts
+  Full-catalog offering expectations; catalog<->registry sync test; reads-only
+  (core reads, no writes) expectation for blocked unconfirmed writes;
+  keyword-free capability offering test (reminder+goal domains).
+
+tests/unit/chat-action-guards.test.ts
+  isTaskCreationTurn param; regression: available create_task with non-task turn
+  must not prepare deterministically.
+
+Docs added:
+  NEXORA_V18_91_AGENT_COVERAGE_FA.md
+  NEXORA_V18_91_CHANGED_FILES.txt (this file)
+
+Verification: API tsc clean; full API unit suite 1171 passed (3 pre-existing
+benchmark mismatches identical on v18.90.0). E2E vs real migrated DB + scripted
+GapGPT-compatible provider: colloquial reminder -> create_reminder pending;
+plain-words goal creation -> create_goal pending; pending-actions listing read;
+goal draft -> apply_goal_plan pending; focus session pending; notifications read;
+v18.90 routine/schedule and v18.89 goal sequences still pass. All HTTP 200.

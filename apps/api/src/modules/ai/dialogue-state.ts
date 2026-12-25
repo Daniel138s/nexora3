@@ -6,9 +6,11 @@ import {
   createGoalContext,
   extractDailyCapacityMinutes,
   extractGoalDuration,
+  extractSkillLevel,
   parsePersistedGoals,
   resolveActiveGoalReference,
   updateGoalDailyCapacity,
+  updateGoalSkillLevel,
   updateGoalDuration,
   type PersistedGoalContext,
 } from "./goal-context.js";
@@ -337,6 +339,34 @@ export function augmentMessagesWithDialogueState(
   return [...augmentedBase, current];
 }
 
+/**
+ * Full goal plans can reach ~200k chars (12 milestones x 15 tasks with long
+ * descriptions). Injecting one into every later turn of the conversation
+ * blew the gateway input ceiling (AI_CONTEXT_TOO_LARGE) even though the
+ * user's own message was short. The prompt context therefore carries a
+ * compact plan summary — structure and counts, never task descriptions;
+ * the authoritative plan lives in the Planner draft.
+ */
+function compactGoalPlanForPrompt(plan: Record<string, unknown> | null) {
+  if (!plan) return null;
+  const milestones = Array.isArray(plan.milestones) ? plan.milestones : [];
+  const taskCountOf = (milestone: unknown) =>
+    isRecord(milestone) && Array.isArray(milestone.tasks) ? milestone.tasks.length : 0;
+  return {
+    title: typeof plan.title === "string" ? plan.title.slice(0, 160) : null,
+    deadline: typeof plan.deadline === "string" ? plan.deadline : null,
+    successCriteria: typeof plan.successCriteria === "string" ? plan.successCriteria.slice(0, 300) : null,
+    milestoneCount: milestones.length,
+    taskCount: milestones.reduce((sum, milestone) => sum + taskCountOf(milestone), 0),
+    keyResultCount: Array.isArray(plan.keyResults) ? plan.keyResults.length : 0,
+    milestones: milestones.slice(0, 12).map((milestone) => isRecord(milestone) ? {
+      title: typeof milestone.title === "string" ? milestone.title.slice(0, 160) : null,
+      dueDate: typeof milestone.dueDate === "string" ? milestone.dueDate : null,
+      taskCount: taskCountOf(milestone),
+    } : null),
+  };
+}
+
 export function dialogueStatePromptContext(state: DialogueState | null, now = new Date()): Record<string, unknown> | null {
   if (!isContinuableState(state, now) || (!state.intent && !(state.activeGoals?.length))) return null;
   return {
@@ -354,14 +384,16 @@ export function dialogueStatePromptContext(state: DialogueState | null, now = ne
       targetDate: goal.targetDate,
       availableDailyMinutes: goal.availableDailyMinutes,
       currentSkillLevel: goal.currentSkillLevel,
-      constraints: goal.constraints,
+      constraints: goal.constraints.slice(0, 20).map((constraint) => constraint.slice(0, 300)),
       planStatus: goal.planStatus,
       planDraftId: goal.planDraftId,
       appliedGoalId: goal.appliedGoalId,
       scheduleProposalId: goal.scheduleProposalId,
-      plan: goal.plan,
-      associatedTasks: goal.associatedTasks,
-      associatedCalendarEvents: goal.associatedCalendarEvents,
+      planSummary: compactGoalPlanForPrompt(goal.plan),
+      associatedTasks: goal.associatedTasks.slice(0, 100),
+      associatedTaskCount: goal.associatedTasks.length,
+      associatedCalendarEvents: goal.associatedCalendarEvents.slice(0, 100),
+      associatedCalendarEventCount: goal.associatedCalendarEvents.length,
       schedulingStatus: goal.schedulingStatus,
       userApprovalStatus: goal.userApprovalStatus,
       stage: goal.stage,
@@ -384,7 +416,7 @@ export function dialogueStatePromptContext(state: DialogueState | null, now = ne
       ...(state.entities.routineId ? { routineId: state.entities.routineId } : {}),
       ...(state.entities.assigneeId ? { assigneeId: state.entities.assigneeId } : {}),
     },
-    collectedSlots: Object.fromEntries(Object.entries(state.slots).map(([key, slot]) => [key, slot.value])),
+    collectedSlots: Object.fromEntries(Object.entries(state.slots).map(([key, slot]) => [key, String(slot.value).slice(0, 300)])),
     missingSlots: state.missingSlots,
     pendingOperation: state.pendingOperation ? {
       actionId: state.pendingOperation.actionId,
@@ -392,7 +424,7 @@ export function dialogueStatePromptContext(state: DialogueState | null, now = ne
       status: state.pendingOperation.status,
       expiresAt: state.pendingOperation.expiresAt,
     } : null,
-    collectedAnswers: state.collectedAnswers,
+    collectedAnswers: state.collectedAnswers.slice(-10).map((answer) => ({ ...answer, text: answer.text.slice(0, 300) })),
     lastQuestion: state.lastQuestion,
   };
 }
@@ -437,6 +469,11 @@ export function deriveDialogueState(input: DeriveDialogueStateInput): DialogueSt
   if (referencedGoal && extractDailyCapacityMinutes(currentUser) !== null) {
     activeGoals = activeGoals.map((goal) => goal.id === referencedGoal.id
       ? updateGoalDailyCapacity(goal, currentUser, now)
+      : goal);
+  }
+  if (referencedGoal && extractSkillLevel(currentUser) !== null) {
+    activeGoals = activeGoals.map((goal) => goal.id === referencedGoal.id
+      ? updateGoalSkillLevel(goal, currentUser, now)
       : goal);
   }
   if (input.activeGoalPlan) {

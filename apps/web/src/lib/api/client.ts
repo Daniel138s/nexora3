@@ -1,6 +1,11 @@
 import type { PageMeta, Session } from "./types";
 
-const BASE = "/api/v1";
+const LOCALHOST_DEV = typeof window !== "undefined"
+  && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+// In local dev, call the API directly instead of through the Next rewrite
+// proxy, whose ~30s ceiling aborts long chat streams. NEXT_PUBLIC_API_URL
+// always wins when set.
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? (LOCALHOST_DEV ? `http://${window.location.hostname}:4000/api/v1` : "/api/v1");
 
 export class ApiError extends Error {
   constructor(
@@ -8,6 +13,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly details?: { field: string; message: string }[],
+    /** Server request id (envelope/SSE), shown so users can match UI errors to API logs. */
+    readonly requestId?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -111,13 +118,21 @@ async function send(path: string, { method = "GET", body, auth = true, signal }:
   if (body !== undefined) headers["content-type"] = "application/json";
   if (auth && accessToken) headers.authorization = `Bearer ${accessToken}`;
 
-  return fetch(`${BASE}${path}`, {
-    method,
-    headers,
-    credentials: "same-origin",
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    ...(signal ? { signal } : {}),
-  });
+  try {
+    return await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      credentials: "same-origin",
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (error) {
+    // Transport failure (API down/restarting, proxy 502 without a body,
+    // connection reset): surface a typed error callers can localize instead
+    // of a raw "Failed to fetch". User aborts keep their AbortError identity.
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
+  }
 }
 
 async function readBody<T>(res: Response): Promise<{ data: T; meta?: PageMeta }> {
@@ -127,10 +142,11 @@ async function readBody<T>(res: Response): Promise<{ data: T; meta?: PageMeta }>
   if (!res.ok || !json?.success) {
     const error = json?.error;
     throw new ApiError(
-      error?.message ?? "Something went wrong. Please try again.",
+      error?.message ?? `Something went wrong (HTTP ${res.status}). Please try again.`,
       res.status,
       error?.code ?? "UNKNOWN",
       error?.details,
+      typeof error?.requestId === "string" ? error.requestId : undefined,
     );
   }
   return { data: json.data as T, meta: json.meta };
@@ -243,7 +259,7 @@ async function stream<T>(path: string, body: unknown, onDelta?: (text: string) =
       if (parsed.event === "delta" && typeof payload.text === "string") onDelta?.(payload.text);
       else if (parsed.event === "done") result = payload as T;
       else if (parsed.event === "error") {
-        throw new ApiError(String(payload.message ?? "The assistant could not finish this reply."), 502, String(payload.code ?? "AI_PROVIDER_ERROR"));
+        throw new ApiError(String(payload.message ?? "The assistant could not finish this reply."), 502, String(payload.code ?? "AI_PROVIDER_ERROR"), undefined, typeof payload.requestId === "string" ? payload.requestId : undefined);
       }
     }
     if (done) break;
@@ -251,6 +267,10 @@ async function stream<T>(path: string, body: unknown, onDelta?: (text: string) =
   if (signal?.aborted) throw new DOMException("The request was cancelled.", "AbortError");
   if (result === undefined) throw new ApiError("The reply was interrupted. Please try again.", 502, "STREAM_INTERRUPTED");
   return result;
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    if (error instanceof ApiError) throw error;
+    throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
   } finally {
     signal?.removeEventListener("abort", abortReader);
     if (signal?.aborted) await reader.cancel().catch(() => undefined);

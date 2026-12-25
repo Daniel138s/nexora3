@@ -1,6 +1,6 @@
 import { normalizeDialogueText } from "./dialogue-intelligence.js";
 
-export type SemanticDomain = "task" | "calendar" | "goal" | "project" | "team" | "document" | "routine" | "focus" | "mixed" | "general";
+export type SemanticDomain = "task" | "calendar" | "goal" | "project" | "team" | "document" | "routine" | "focus" | "reminder" | "draft" | "action" | "notification" | "mixed" | "general";
 export type SemanticAction = "create" | "update" | "delete" | "complete" | "assign" | "schedule" | "reschedule" | "plan" | "analyze" | "inspect" | "explain" | "unknown";
 export type SemanticOperation = "read" | "write" | "planning" | "mixed" | "unknown";
 export type SemanticRoute = "workspace_change" | "workspace_insight" | "planning" | "general_assistance";
@@ -100,6 +100,32 @@ const DOMAIN_SIGNALS: Record<Exclude<SemanticDomain, "mixed" | "general">, reado
   focus: [
     { phrase: "focus", weight: 1.1, evidence: "focus" }, { phrase: "deep work", weight: 1.2, evidence: "deep work" },
     { phrase: "تمرکز", weight: 1.1, evidence: "تمرکز" }, { phrase: "کار عمیق", weight: 1.1, evidence: "کار عمیق" },
+  ],
+  // Agent-first additions (v18.91): fallback signals only — the model
+  // understanding may also emit these domains from meaning, and the full
+  // catalog is offered on work turns regardless.
+  reminder: [
+    { phrase: "reminder", weight: 1.2, evidence: "reminder" }, { phrase: "reminders", weight: 1.2, evidence: "reminders" },
+    { phrase: "remind me", weight: 1.2, evidence: "remind me" },
+    { phrase: "یادم بنداز", weight: 1.2, evidence: "یادم بنداز" }, { phrase: "یاداوری", weight: 1.2, evidence: "یاداوری" },
+    { phrase: "یادم بیار", weight: 1.1, evidence: "یادم بیار" },
+  ],
+  draft: [
+    { phrase: "draft", weight: 1.1, evidence: "draft" }, { phrase: "plan draft", weight: 1.2, evidence: "plan draft" },
+    { phrase: "پیش‌نویس", weight: 1.1, evidence: "پیش‌نویس" }, { phrase: "پیش نویس", weight: 1.1, evidence: "پیش نویس" },
+    { phrase: "برنامه رو اجرا", weight: 1.2, evidence: "برنامه رو اجرا" }, { phrase: "برنامه را اجرا", weight: 1.2, evidence: "برنامه را اجرا" },
+    { phrase: "اعمالش کن", weight: 1.1, evidence: "اعمالش کن" }, { phrase: "برنامه رو اعمال", weight: 1.2, evidence: "برنامه رو اعمال" },
+  ],
+  notification: [
+    { phrase: "notification", weight: 1.2, evidence: "notification" }, { phrase: "notifications", weight: 1.2, evidence: "notifications" },
+    { phrase: "اعلان", weight: 1.2, evidence: "اعلان" }, { phrase: "اعلان‌ها", weight: 1.2, evidence: "اعلان‌ها" },
+    { phrase: "نوتیفیکیشن", weight: 1.2, evidence: "نوتیفیکیشن" }, { phrase: "اطلاع‌رسانی", weight: 1.1, evidence: "اطلاع‌رسانی" },
+  ],
+  action: [
+    { phrase: "pending", weight: 1, evidence: "pending" }, { phrase: "approval", weight: 1, evidence: "approval" },
+    { phrase: "اقدام معلق", weight: 1.2, evidence: "اقدام معلق" }, { phrase: "تایید نشده", weight: 1.1, evidence: "تایید نشده" },
+    { phrase: "منتظر تأیید", weight: 1.2, evidence: "منتظر تأیید" }, { phrase: "منتظر تایید", weight: 1.2, evidence: "منتظر تایید" },
+    { phrase: "در انتظار تأیید", weight: 1.2, evidence: "در انتظار تأیید" },
   ],
 };
 

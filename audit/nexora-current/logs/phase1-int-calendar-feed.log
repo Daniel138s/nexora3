@@ -1,0 +1,12 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+ [32m✓[39m tests/integration/calendar-feed.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 8370[2mms[22m[39m
+   [32m✓[39m unified calendar feed [2m(1)[22m
+     [33m[2m✓[22m[39m merges workspace schedule blocks and the current user's connected external events[33m 8366[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m   Start at [22m 16:39:55
+[2m   Duration [22m 9.38s[2m (tests 90%, import 6%, transform 3%)[22m
+

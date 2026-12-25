@@ -1,0 +1,8 @@
+apps/web/src/app/chat-motion.css
+apps/web/src/components/product/assistant-page.tsx
+apps/web/src/components/planner/assistant-message.tsx
+apps/api/src/config/version.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_66_CHATGPT_STYLE_FA.md
+NEXORA_V18_66_CHANGED_FILES.txt

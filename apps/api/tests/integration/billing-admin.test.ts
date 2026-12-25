@@ -33,6 +33,31 @@ describe("commercial plans, entitlements and administration", () => {
     expect(response.body.data.subscription.plan.code).toBe("free");
   });
 
+  it("reports the configured daily AI cost budget in the billing overview", async () => {
+    const account = await signUp();
+    const withoutBudget = await request(app).get(`${API}/billing/me`).set(bearer(account.token));
+    expect(withoutBudget.status).toBe(200);
+    expect(withoutBudget.body.data.plan.dailyAiCostMicrosUsd).toBe(0);
+    expect(withoutBudget.body.data.usage.aiCostBudget).toBeNull();
+
+    await prisma.plan.update({ where: { code: "free" }, data: { dailyAiCostMicrosUsd: 1_000_000 } });
+    try {
+      const withBudget = await request(app).get(`${API}/billing/me`).set(bearer(account.token));
+      expect(withBudget.status).toBe(200);
+      expect(withBudget.body.data.plan.dailyAiCostMicrosUsd).toBe(1_000_000);
+      expect(withBudget.body.data.usage.aiCostBudget).toMatchObject({
+        capMicrosUsd: "1000000",
+        percentUsed: 0,
+        warning: false,
+        warningPercent: 80,
+        // The vitest suite runs with ENFORCE_PLAN_LIMITS=true.
+        enforced: true,
+      });
+    } finally {
+      await prisma.plan.update({ where: { code: "free" }, data: { dailyAiCostMicrosUsd: 0 } });
+    }
+  });
+
   it("enforces active goal limits atomically under concurrent requests", async () => {
     const account = await signUp();
     const requests = Array.from({ length: 4 }, (_, index) => request(app)

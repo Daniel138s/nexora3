@@ -1,0 +1,28 @@
+NEXORA v18.82.0 — Professional polish pass (changed files)
+===========================================================
+
+Modified:
+- apps/web/src/app/chat-motion.css
+  (v18.82 section appended: full-bleed chat page via :has padding reset,
+   transparent shell/main on the #FAFAFA canvas, 896px thread + composer
+   column, frosted header with blur, badge shadow, pulsing busy status
+   dot, user bubble 20px radius / max-width 72% / 15px-1.8 type, assistant
+   text 15.5px/1.78, thinking avatar chip + trailing soft-pulse dots
+   (bounce animation replaced), layered composer shadow + graphite focus
+   ring, refined disabled send state, welcome-card hover shadow, dark
+   mirrors, reduced-motion coverage)
+- apps/web/src/app/product-refresh-v25.css
+  (rail active edge indicator removed; selected pill carries active state)
+- apps/web/src/components/product/assistant-page.tsx
+  (thinking indicator gains a graphite Sparkles avatar chip; dots move
+   after the label and become decorative aria-hidden)
+- README.md (v18.82.0 current entry)
+- NEXORA_AI_VERSION.txt (18.82.0)
+- apps/api/src/config/version.ts (18.82.0)
+
+Added:
+- NEXORA_V18_82_POLISH_FA.md (release notes, Persian)
+- NEXORA_V18_82_CHANGED_FILES.txt (this file)
+
+Verified: web typecheck + production build pass; live preview restarted.
+Backend untouched.

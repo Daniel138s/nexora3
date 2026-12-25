@@ -1,0 +1,3 @@
+tests/integration/ai.test.ts(7,1): error TS6133: 'getTool' is declared but its value is never read.
+tests/unit/dialogue-state.test.ts(727,13): error TS18048: 'contextGoal' is possibly 'undefined'.
+tests/unit/dialogue-state.test.ts(728,12): error TS18048: 'contextGoal' is possibly 'undefined'.

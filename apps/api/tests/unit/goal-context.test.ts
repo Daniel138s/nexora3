@@ -4,6 +4,7 @@ import {
   extractDailyCapacityMinutes,
   extractGoalDuration,
   extractLearningObjective,
+  extractSkillLevel,
   goalContextFromPlanDraft,
   isGoalExecutionRequest,
   isGoalPlanningFollowUp,
@@ -30,6 +31,7 @@ describe("persistent active goal context", () => {
     expect(extractGoalDuration("دو ماه")).toEqual({ durationDays: 60, planWeeks: 8 });
     expect(extractDailyCapacityMinutes("I have two hours available every day.")).toBe(120);
     expect(extractDailyCapacityMinutes("روزانه دو ساعت وقت دارم")).toBe(120);
+    expect(extractDailyCapacityMinutes("1 ساعت هر روز")).toBe(60);
     expect(extractLearningObjective("می‌خواهم یادگیری مبانی یادگیری عمیق را در هشت هفته انجام بدهم")?.planWeeks).toBe(8);
   });
 
@@ -40,6 +42,32 @@ describe("persistent active goal context", () => {
     expect(updatedCapacity).toMatchObject({ targetDurationDays: 56, planWeeks: 8, availableDailyMinutes: 120, plan: null, planStatus: "not_generated" });
     expect(updatedCapacity.provenance.duration?.source).toBe("user");
     expect(updatedCapacity.provenance.availableDailyMinutes?.source).toBe("user");
+  });
+
+  it("parses Persian season deadlines such as «تا آخر تابستان»", () => {
+    expect(extractGoalDuration("یادگیری زبان انگلیسی تا آخر تابستان", new Date("2026-06-01T00:00:00Z")))
+      .toEqual({ durationDays: 113, planWeeks: 17 });
+    expect(extractGoalDuration("end of summer", new Date("2026-06-01T00:00:00Z"))?.durationDays).toBe(113);
+    const goal = createGoalContext({ text: "یادگیری زبان انگلیسی تا آخر تابستان", now: new Date("2026-06-01T00:00:00Z") })!;
+    expect(goal.targetDurationDays).toBe(113);
+    expect(goal.targetDate?.slice(0, 10)).toBe("2026-09-22");
+  });
+
+  it("recognizes colloquial possessive planning follow-ups («برنامم رو بچینی»)", () => {
+    expect(isGoalPlanningFollowUp("ميخواهم برنامم رو بچيني و توي تقويم باشه")).toBe(true);
+    expect(isGoalPlanningFollowUp("برنامه‌ام را بساز")).toBe(true);
+    expect(isGoalPlanningFollowUp("بچین برنامم رو")).toBe(true);
+    expect(isGoalPlanningFollowUp("برنامه رو بچین")).toBe(true);
+    const goal = createGoalContext({ text: "یادگیری زبان انگلیسی تا آخر تابستان", now })!;
+    expect(resolveActiveGoalReference([goal], "ميخواهم برنامم رو بچيني و توي تقويم باشه").goal?.id).toBe(goal.id);
+  });
+
+  it("extracts one-word skill-level answers into the active-goal chain", () => {
+    expect(extractSkillLevel("مبتدي")).toBe("مبتدی");
+    expect(extractSkillLevel("I am a beginner")).toBe("beginner");
+    expect(extractSkillLevel("برنامم رو بچین")).toBeNull();
+    const goal = createGoalContext({ text: "یادگیری زبان انگلیسی تا آخر تابستان", now })!;
+    expect(resolveActiveGoalReference([goal], "مبتدي").goal?.id).toBe(goal.id);
   });
 
   it("resolves specific subjects and clarifies generic references across several goals", () => {

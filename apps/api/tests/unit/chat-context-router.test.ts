@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { getTool, READ_TOOL_NAMES } from "../../src/modules/ai/ai.tools.js";
 import { buildDialogueFrame } from "../../src/modules/ai/dialogue-intelligence.js";
 import {
+  withCoreReadTools,
+  CORE_READ_TOOL_NAMES,
+  replyLooksLikeStallPromise,
   buildIntentContextText,
   chatOutputBudget,
   resolveChatContextIntent,
@@ -19,6 +23,23 @@ import type { ChatMessage } from "../../src/modules/ai/chat.service.js";
 function route(messages: ChatMessage[]) {
   return resolveChatContextIntent(messages, buildDialogueFrame(messages));
 }
+
+describe("stall-promise replies (v18.89)", () => {
+  it("detects promises that end the turn without doing the work", () => {
+    expect(replyLooksLikeStallPromise("من الان در حال آماده‌سازی یک پیش‌نویس از برنامه هستم که شامل مراحل زیر خواهد بود:")).toBe(true);
+    expect(replyLooksLikeStallPromise("لطفاً چند لحظه منتظر بمانید.")).toBe(true);
+    expect(replyLooksLikeStallPromise("من دارم تقویمتان را بررسی می‌کنم.")).toBe(true);
+    expect(replyLooksLikeStallPromise("I am now preparing a draft plan for you. Please wait a moment.")).toBe(true);
+    expect(replyLooksLikeStallPromise("I'm checking your calendar now.")).toBe(true);
+  });
+
+  it("does not flag completed answers or clarifying questions", () => {
+    expect(replyLooksLikeStallPromise("پیش‌نویس برنامه آماده است؛ در Planner آن را بررسی و اعمال کن.")).toBe(false);
+    expect(replyLooksLikeStallPromise("The draft is ready — review it in Planner to apply it.")).toBe(false);
+    expect(replyLooksLikeStallPromise("روزانه چقدر زمان می‌توانید اختصاص دهید؟")).toBe(false);
+    expect(replyLooksLikeStallPromise("در حال حاضر سه تسک باز داری و دو رویداد در تقویم امروز.")).toBe(false);
+  });
+});
 
 describe("chat context routing", () => {
   it("keeps general questions on the lightweight path", () => {
@@ -401,6 +422,16 @@ describe("chat context routing", () => {
     const priorityCount = selectChatToolNames("workspace_insight", urgentText);
     expect(priorityCount).toContain("list_my_work_tasks");
     expect(priorityCount).not.toContain("get_progress");
+
+    // v18.71 regression: a today-summary ranked by due date/priority must
+    // stay a My Work read, with no priority-filtered empty slice.
+    const summary = "Summarize my most important tasks for today based on due dates and priority.";
+    expect(route([{ role: "user", content: summary }])).toBe("workspace_insight");
+    const summaryTools = selectChatToolNames("workspace_insight", summary);
+    expect(summaryTools).toContain("list_my_work_tasks");
+    // v18.76: a today summary covers the whole day — today's calendar blocks
+    // (classes, routine occurrences) come along with the task list.
+    expect(summaryTools).toContain("get_my_work_calendar");
 
     expect(route([{ role: "user", content: "How many projects do I have?" }])).toBe("workspace_insight");
     expect(selectChatToolNames("workspace_insight", "How many projects do I have?")).toContain("list_projects");
@@ -806,4 +837,31 @@ describe("chat context routing", () => {
   });
 
 
+});
+
+describe("core read catalog offering (v18.90)", () => {
+  it("offers the full read catalog on discovery turns", () => {
+    const names = withCoreReadTools("planning", ["list_my_work_tasks"]);
+    expect(names).toEqual(expect.arrayContaining([...CORE_READ_TOOL_NAMES]));
+    expect(withCoreReadTools("workspace_insight", [])).toEqual(expect.arrayContaining([...CORE_READ_TOOL_NAMES]));
+  });
+
+  it("keeps narrow fully-specified write selections untouched", () => {
+    // No read tool selected yet: the low-cost deterministic create path stays narrow.
+    expect(withCoreReadTools("workspace_change", ["create_task"])).toEqual(["create_task"]);
+    expect(withCoreReadTools("workspace_change", ["commit_schedule"])).toEqual(["commit_schedule"]);
+    // Once any read tool is in play, the turn is a discovery turn and the full catalog opens.
+    expect(withCoreReadTools("workspace_change", ["create_task", "list_workspace_members"])).toContain("list_goals");
+  });
+
+  it("never adds tools to general assistance turns", () => {
+    expect(withCoreReadTools("general_assistance", [])).toEqual([]);
+  });
+
+  it("keeps the core catalog in sync with the registered read tools", () => {
+    for (const name of CORE_READ_TOOL_NAMES) {
+      expect(READ_TOOL_NAMES, name).toContain(name);
+      expect(getTool(name)?.mode, name).toBe("read");
+    }
+  });
 });

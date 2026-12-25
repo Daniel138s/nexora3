@@ -1,0 +1,26 @@
+NEXORA v18.86.0 — Production build repaired (changed files)
+============================================================
+
+Modified:
+- apps/api/src/modules/ai/chat/chat.core.ts
+  (persistGoalScheduleByProposal + persistScheduleExecutionResult:
+   AiDraft orderBy updatedAt -> createdAt; AiDraft has no updatedAt
+   column in the schema — lookup semantics unchanged)
+- apps/api/src/modules/ai/workspace-context.ts
+  (includeCalendar===false empty branches now cast with
+   Prisma.ScheduleBlockGetPayload / CalendarExternalEventGetPayload
+   matching the exact select shapes, so block.task /
+   event.connection typecheck; Prisma type imported)
+- README.md (v18.86.0 current entry)
+- NEXORA_AI_VERSION.txt (18.86.0)
+- apps/api/src/config/version.ts (18.86.0)
+
+Added:
+- NEXORA_V18_86_BUILD_FIX_FA.md (release notes, Persian)
+- NEXORA_V18_86_CHANGED_FILES.txt (this file)
+
+Verified: `tsc --project tsconfig.build.json` exits 0 and emits dist/
+cleanly (previously 4 errors); 116 targeted unit tests pass including
+workspace-summary and decision-core. Operator note: use
+`npm run build && npm run start` for stable testing (no tsx-watch
+restarts mid-conversation).

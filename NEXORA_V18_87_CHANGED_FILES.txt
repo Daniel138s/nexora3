@@ -1,0 +1,21 @@
+NEXORA v18.87.0 — One-shot auto-retry for transient proxy 500s (changed files)
+==============================================================================
+
+Modified:
+- apps/web/src/components/product/assistant-page.tsx
+  (submit gains internal isAutoRetry flag; on a 5xx UNKNOWN/INTERNAL_ERROR
+   failure with no saved reply, shows a localized retrying notice, waits
+   1.5s and resubmits once; backend pending-turn dedupe
+   (isRetryingPendingTurn) prevents duplicate user rows; aborts and
+   second failures keep the existing error handling)
+- README.md (v18.87.0 current entry)
+- NEXORA_AI_VERSION.txt (18.87.0)
+- apps/api/src/config/version.ts (18.87.0)
+
+Added:
+- NEXORA_V18_87_AUTORETRY_FA.md (release notes, Persian)
+- NEXORA_V18_87_CHANGED_FILES.txt (this file)
+
+Verified: web typecheck + production build pass; reported project-summary
+message reproduced end-to-end (active project + task, real migrated DB)
+with HTTP 200 on both turns and a clean API log. Backend unchanged.

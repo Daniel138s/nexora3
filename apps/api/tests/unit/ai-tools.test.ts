@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getTool, toolDefinitions } from "../../src/modules/ai/ai.tools.js";
+import { ALL_TOOL_NAMES, READ_TOOL_NAMES, WRITE_TOOL_NAMES, getTool, toolDefinitions } from "../../src/modules/ai/ai.tools.js";
 
 describe("AI tool registry", () => {
   it("exposes context tools for goals, projects, routines, calendar, and focus history", () => {
@@ -134,4 +134,93 @@ describe("AI tool registry", () => {
     expect(deletion?.schema.safeParse({ taskId: "not-a-uuid" }).success).toBe(false);
   });
 
+});
+
+describe("tool catalog understandability (v18.90)", () => {
+  it("partitions every registered tool into read/write catalogs", () => {
+    expect(ALL_TOOL_NAMES.length).toBe(READ_TOOL_NAMES.length + WRITE_TOOL_NAMES.length);
+    expect(new Set(ALL_TOOL_NAMES).size).toBe(ALL_TOOL_NAMES.length);
+    for (const name of ALL_TOOL_NAMES) expect(getTool(name)).toBeTruthy();
+  });
+
+  it("gives every tool a substantive description the model can act on", () => {
+    for (const tool of toolDefinitions()) {
+      expect(tool.description.length, tool.name).toBeGreaterThanOrEqual(70);
+    }
+  });
+
+  it("documents id chaining on the discovery and mutation tools", () => {
+    const byName = new Map(toolDefinitions().map((tool) => [tool.name, tool.description]));
+    expect(byName.get("list_my_work_tasks")).toContain("pass task ids to propose_schedule");
+    expect(byName.get("list_goals")).toContain("pass a goal id to goal_intelligence");
+    expect(byName.get("propose_schedule")).toContain("commit_schedule(proposalId, scenarioId)");
+    expect(byName.get("create_task")).toContain("calendarBlock");
+    expect(byName.get("search_workspace")).toContain("instead of guessing");
+  });
+
+  it("covers the whole project: goal structure, drafts, pending actions, reminders (v18.91)", () => {
+    expect(ALL_TOOL_NAMES.length).toBe(55);
+    expect(READ_TOOL_NAMES.length).toBe(24);
+    expect(WRITE_TOOL_NAMES.length).toBe(31);
+    for (const name of ["create_goal", "update_goal", "delete_goal", "create_key_result", "update_key_result_value",
+      "delete_key_result", "create_milestone", "update_milestone", "delete_milestone", "apply_goal_plan",
+      "list_pending_actions", "list_goal_plan_drafts", "list_reminders", "create_reminder",
+      "list_focus_sessions", "create_focus_session", "update_focus_session", "list_notifications",
+      "mark_notification_read", "mark_all_notifications_read",
+      // v18.93: the agent itself approves/rejects pending actions by id
+      // after the user explicitly confirms in conversation.
+      "approve_pending_action", "reject_pending_action"]) {
+      expect(ALL_TOOL_NAMES, name).toContain(name);
+      expect(getTool(name)?.description.length, name).toBeGreaterThanOrEqual(70);
+    }
+    const byName = new Map(toolDefinitions().map((tool) => [tool.name, tool.description]));
+    expect(byName.get("list_goals")).toContain("create_goal");
+    expect(byName.get("create_goal")).toContain("create_key_result");
+    expect(byName.get("create_key_result")).toContain("update_key_result_value");
+    expect(byName.get("apply_goal_plan")).toContain("list_goal_plan_drafts");
+    expect(byName.get("propose_goal_plan")).toContain("apply_goal_plan");
+    expect(byName.get("list_pending_actions")).toContain("approve");
+    expect(byName.get("list_pending_actions")).toContain("arguments");
+    expect(byName.get("approve_pending_action")).toContain("list_pending_actions");
+    expect(byName.get("reject_pending_action")).toContain("list_pending_actions");
+    expect(getTool("approve_pending_action")?.mode).toBe("write");
+    expect(getTool("reject_pending_action")?.mode).toBe("write");
+    expect(byName.get("create_focus_session")).toContain("update_focus_session");
+    expect(byName.get("list_notifications")).toContain("mark_notification_read");
+    expect(byName.get("mark_notification_read")).toContain("list_notifications");
+  });
+
+  it("ships a compact model-facing schema without regex patterns or annotation noise", () => {
+    const definitions = toolDefinitions();
+    expect(definitions.length).toBe(55);
+    const violations: string[] = [];
+    const walk = (node: unknown, path: string): void => {
+      if (Array.isArray(node)) return node.forEach((value, index) => walk(value, `${path}[${index}]`));
+      if (node && typeof node === "object") {
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "pattern" || key === "additionalProperties" || key === "title" || key === "$schema") {
+            violations.push(`${path}.${key}`);
+          }
+          walk(value, `${path}.${key}`);
+        }
+      }
+    };
+    for (const definition of definitions) walk(definition.inputSchema, definition.name);
+    expect(violations).toEqual([]);
+
+    // Nullable unions collapse to a type array; bounds are preserved.
+    const createRoutine = definitions.find((tool) => tool.name === "create_routine")?.inputSchema as {
+      properties?: Record<string, { type?: unknown; maxLength?: unknown }>;
+    };
+    expect(createRoutine.properties?.description?.type).toEqual(["string", "null"]);
+    expect(createRoutine.properties?.description?.maxLength).toBe(2000);
+
+    // Core selection semantics survive the diet: names, types, required, enums.
+    const createTask = definitions.find((tool) => tool.name === "create_task")?.inputSchema as {
+      properties?: Record<string, unknown>;
+      required?: string[];
+    };
+    expect(createTask.properties?.title).toBeTruthy();
+    expect(createTask.required).toContain("title");
+  });
 });

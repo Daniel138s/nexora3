@@ -1,0 +1,107 @@
+
+> nexora-web@0.1.0 test:smoke
+> vitest run
+
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/web[39m
+
+ [31m❯[39m tests/pages.test.tsx [2m([22m[2m14 tests[22m[2m | [22m[33m14 skipped[39m[2m)[22m[32m 32[2mms[22m[39m
+   [2m[90m↓[39m[22m pages render with real data [2m(14)[22m
+     [2m[90m↓[39m[22m agent center renders the mission composer and execution controls
+     [2m[90m↓[39m[22m overview
+     [2m[90m↓[39m[22m today: renders the unified daily workspace
+     [2m[90m↓[39m[22m tasks: list, create, complete
+     [2m[90m↓[39m[22m my work reads the unified-work API response and renders personal tasks
+     [2m[90m↓[39m[22m tasks: edit dialog saves
+     [2m[90m↓[39m[22m goals list and detail
+     [2m[90m↓[39m[22m calendar: switches views and prefills a selected hour
+     [2m[90m↓[39m[22m calendar: auto-schedule proposes and saves blocks
+     [2m[90m↓[39m[22m planner: wizard generates an editable draft
+     [2m[90m↓[39m[22m assistant: chat answers and conversations can be renamed and deleted
+     [2m[90m↓[39m[22m settings
+     [2m[90m↓[39m[22m forgot password: submits a privacy-preserving reset request
+     [2m[90m↓[39m[22m logged no React errors
+ [32m✓[39m tests/auth-client.test.tsx [2m([22m[2m1 test[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m tests/app-shell-accessibility.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[33m 890[2mms[22m[39m
+   [32m✓[39m workspace shell accessibility and navigation [2m(2)[22m
+     [33m[2m✓[22m[39m provides a skip link and a clear invite action[33m 404[2mms[22m[39m
+     [33m[2m✓[22m[39m shows primary destinations and exposes secondary workspace utilities[33m 477[2mms[22m[39m
+ [32m✓[39m tests/calendar-layout.test.tsx [2m([22m[2m5 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m tests/assistant-message.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 62[2mms[22m[39m
+ [32m✓[39m tests/nav-items.test.tsx [2m([22m[2m3 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Suites 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m tests/pages.test.tsx[2m [ tests/pages.test.tsx ][22m
+[31m[1mTypeError[22m: fetch failed[39m
+[36m [2m❯[22m call tests/pages.test.tsx:[2m43:15[22m[39m
+    [90m 41|[39m
+    [90m 42|[39m async function call<T>(token: string, method: string, path: string, bo…
+    [90m 43|[39m   const res = await realFetch(`${API}/api/v1${path}`, {
+    [90m   |[39m               [31m^[39m
+    [90m 44|[39m     method,
+    [90m 45|[39m     headers: { "content-type": "application/json", "x-nexora-client": …
+[90m [2m❯[22m tests/pages.test.tsx:[2m56:19[22m[39m
+
+{
+  stack: 'AggregateError: \n' +
+    '    at internalConnectMultiple (node:net:1134:18)\n' +
+    '    at afterConnectMultiple (node:net:1715:7)',
+  errors: [
+    {
+      stack: 'Error: connect ECONNREFUSED ::1:4000\n' +
+        '    at createConnectionError (node:net:1678:14)\n' +
+        '    at afterConnectMultiple (node:net:1708:16)',
+      message: 'connect ECONNREFUSED ::1:4000',
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '::1',
+      port: 4000,
+      constructor: 'Function<Error>',
+      name: 'Error',
+      toString: 'Function<toString>'
+    },
+    {
+      stack: 'Error: connect ECONNREFUSED 127.0.0.1:4000\n' +
+        '    at createConnectionError (node:net:1678:14)\n' +
+        '    at afterConnectMultiple (node:net:1708:16)',
+      message: 'connect ECONNREFUSED 127.0.0.1:4000',
+      errno: -111,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 4000,
+      constructor: 'Function<Error>',
+      name: 'Error',
+      toString: 'Function<toString>'
+    }
+  ],
+  code: 'ECONNREFUSED',
+  constructor: 'Function<AggregateError>',
+  name: 'Caused by: AggregateError',
+  message: '',
+  toString: 'Function<toString>',
+  stacks: []
+}
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22m[39m
+[31m[1mSerialized Error:[22m[39m [90m{ errors: [ { stack: 'Error: connect ECONNREFUSED ::1:4000
+    at createConnectionError (node:net:1678:14)
+    at afterConnectMultiple (node:net:1708:16)', message: 'connect ECONNREFUSED ::1:4000', errno: -111, code: 'ECONNREFUSED', syscall: 'connect', address: '::1', port: 4000, constructor: 'Function<Error>', name: 'Error', toString: 'Function<toString>' }, { stack: 'Error: connect ECONNREFUSED 127.0.0.1:4000
+    at createConnectionError (node:net:1678:14)
+    at afterConnectMultiple (node:net:1708:16)', message: 'connect ECONNREFUSED 127.0.0.1:4000', errno: -111, code: 'ECONNREFUSED', syscall: 'connect', address: '127.0.0.1', port: 4000, constructor: 'Function<Error>', name: 'Error', toString: 'Function<toString>' } ], code: 'ECONNREFUSED' }[39m
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m5 passed[39m[22m[90m (6)[39m
+[2m      Tests [22m [1m[32m14 passed[39m[22m[2m | [22m[33m14 skipped[39m[90m (28)[39m
+[2m   Start at [22m 15:48:29
+[2m   Duration [22m 10.53s[2m (environment 63%, tests 11%, setup 10%, import 10%, transform 4%, worker 2%)[22m
+
+[2mEnvironment [22m [33mjsdom was created 6 times[39m[2m · 5.85s total, 63% of tracked time[22m
+[2m            [22m [2mcreate it once per worker with [22m[33mpool: 'vmThreads'[39m[2m (keeps per-file isolation) or [22m[33misolate: false[39m[2m (shares it across files)[22m
+[2m            [22m [2mlearn more: https://vitest.dev/guide/improving-performance#test-environments[22m
+

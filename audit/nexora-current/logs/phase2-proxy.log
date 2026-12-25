@@ -1,0 +1,4 @@
+{"label":"proxy register","status":201,"ms":186,"ok":true}
+{"label":"proxy create conversation","status":201,"ms":34,"id":"01a2ae18-aec7-70a1-80fb-4905c18751ff"}
+{"label":"proxy greeting stream","status":200,"ms":223,"contentType":"text/event-stream; charset=utf-8","requestId":"e9390ab9-f08a-40d6-9be3-4548daab89ac","events":["delta","done"],"deltaChars":72,"streamComplete":true}
+PROXY_CHECK_DONE

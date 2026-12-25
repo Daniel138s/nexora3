@@ -1,0 +1,6 @@
+apps/api/src/modules/ai/dialogue-state.repository.ts
+apps/api/src/config/version.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_74_LEASE_RETRY_FIX_FA.md
+NEXORA_V18_74_CHANGED_FILES.txt

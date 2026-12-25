@@ -1,0 +1,15 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+ [32m✓[39m tests/integration/routines.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 32049[2mms[22m[39m
+   [32m✓[39m routines and habit occurrences [2m(4)[22m
+     [33m[2m✓[22m[39m creates a recurring routine, generates calendar blocks and records completion[33m 8487[2mms[22m[39m
+     [33m[2m✓[22m[39m requires at least one selected weekday for a weekly routine[33m 7492[2mms[22m[39m
+     [33m[2m✓[22m[39m isolates routines and their occurrences between users[33m 8098[2mms[22m[39m
+     [33m[2m✓[22m[39m archives a routine without deleting its historical check-ins[33m 7968[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+[2m   Start at [22m 16:36:39
+[2m   Duration [22m 33.12s[2m (tests 97%, import 2%, transform 1%)[22m
+

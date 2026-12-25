@@ -70,6 +70,14 @@ const envSchema = z
     AI_RATE_LIMIT_PER_HOUR: z.coerce.number().int().min(1).default(40),
     /** Durable per-user daily cap across API and Worker processes; each actual GapGPT request consumes one unit. */
     AI_USER_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(1).max(10000).default(100),
+    /**
+     * Platform-wide daily AI cost ceiling in USD (per user, UTC day). 0 disables the
+     * cost cap entirely; the plan-level cap (Plan.dailyAiCostMicrosUsd) may still apply.
+     * Cost caps are only enforced when ENFORCE_PLAN_LIMITS=true; recorded spend always counts.
+     */
+    AI_USER_DAILY_COST_BUDGET_USD: z.coerce.number().min(0).max(100000).default(0),
+    /** Percentage of the daily cost budget that triggers the near-limit warning. */
+    AI_COST_BUDGET_WARNING_PERCENT: z.coerce.number().int().min(1).max(100).default(80),
     /** Configure against the active provider/model pricing. Zero means cost reporting stays unpriced. */
     AI_INPUT_PRICE_PER_MILLION_USD: z.coerce.number().min(0).max(100000).default(0),
     AI_OUTPUT_PRICE_PER_MILLION_USD: z.coerce.number().min(0).max(100000).default(0),
@@ -86,7 +94,7 @@ const envSchema = z
     AI_PROVIDER_CIRCUIT_BREAKER_FAILURE_THRESHOLD: z.coerce.number().int().min(1).max(20).default(3),
     AI_PROVIDER_CIRCUIT_BREAKER_OPEN_MS: z.coerce.number().int().min(1000).max(300000).default(30000),
     /** Hard character cap over the serialized model input; avoids runaway context/cost. */
-    AI_MAX_INPUT_CHARS: z.coerce.number().int().min(8000).max(500000).default(80000),
+    AI_MAX_INPUT_CHARS: z.coerce.number().int().min(8000).max(500000).default(120000),
     AI_CHAT_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(128).max(8192).default(1200),
     AI_AGENT_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(128).max(8192).default(1024),
     AI_STRUCTURED_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(128).max(8192).default(3072),

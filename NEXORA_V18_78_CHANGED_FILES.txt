@@ -1,0 +1,7 @@
+apps/web/src/lib/api/client.ts
+apps/web/src/components/product/assistant-page.tsx
+apps/api/src/config/version.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_78_NETWORK_ERROR_FA.md
+NEXORA_V18_78_CHANGED_FILES.txt

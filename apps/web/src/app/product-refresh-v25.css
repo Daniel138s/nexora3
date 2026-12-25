@@ -1,0 +1,165 @@
+/* NEXORA v25 — Pro chat-first shell (v18.79).
+   Handoff tokens: near-monochrome palette, 76px icon rail, restrained
+   topbar. Colour beyond graphite is reserved for semantic status only.
+   Workspace switching stays in the topbar; secondary sections collapse
+   out of the rail (account avatar links to Settings). */
+
+:root {
+  --nexora-canvas: #fafafa;
+  --nexora-surface: #ffffff;
+  --nexora-surface-soft: #f6f7f8;
+  --nexora-ink: #242735;
+  --nexora-muted: #777e88;
+  --nexora-faint: #a0a5b2;
+  --nexora-line: #e8eaf0;
+  --nexora-sidebar: #ffffff;
+  --nexora-topbar: rgba(255, 255, 255, .92);
+  --sidebar-width: 76px;
+}
+:root[data-theme="dark"] {
+  --nexora-sidebar: #171717;
+}
+
+/* ---------- Icon rail ---------- */
+
+.app-sidebar {
+  background: #ffffff !important;
+  border-inline-end: 1px solid #e8eaf0 !important;
+  box-shadow: none;
+}
+:root[data-theme="dark"] .app-sidebar {
+  background: #171717 !important;
+  border-inline-end-color: rgba(255, 255, 255, .08) !important;
+}
+
+.sidebar-inner { padding: 16px 0 14px; align-items: center; overflow: visible; }
+.sidebar-brand { min-height: 40px; margin: 0 0 20px; padding: 0; justify-content: center; }
+.app-sidebar .nexora-logo-word { display: none; }
+.app-sidebar .nexora-logo-mark { width: 40px; height: 40px; border-radius: 12px; font-size: 19px; }
+
+.sidebar-navigation { width: 100%; padding: 0; overflow: visible; flex: none; }
+.sidebar-primary-nav { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.sidebar-primary-nav li { display: flex; justify-content: center; width: 100%; }
+
+.app-sidebar nav a.sidebar-link,
+.sidebar-link {
+  position: relative;
+  width: 44px; height: 44px; min-height: 44px;
+  justify-content: center; padding: 0;
+  border: 0; border-radius: 12px;
+  color: #5c6270; background: transparent;
+}
+.app-sidebar nav a.sidebar-link svg,
+.sidebar-link svg { width: 19px; height: 19px; color: #6e7482; }
+.app-sidebar nav a.sidebar-link:hover,
+.sidebar-link:hover { color: var(--nexora-ink); background: #f6f7f8; transform: none; }
+.app-sidebar nav a.sidebar-link:hover svg,
+.sidebar-link:hover svg { color: var(--nexora-ink); }
+.app-sidebar nav a.sidebar-link[aria-current="page"],
+.sidebar-link.is-active { color: var(--nexora-ink); background: #f1f2f4; font-weight: 600; }
+.app-sidebar nav a.sidebar-link[aria-current="page"] svg,
+.sidebar-link.is-active svg { color: #30353c; }
+
+/* Screen-reader-only labels (accessible names stay intact in the rail). */
+.app-sidebar .sidebar-link span {
+  position: absolute !important;
+  width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* Active indicator bar on the rail edge. */
+.sidebar-link.is-active::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -12px;
+  top: 50%; transform: translateY(-50%);
+  width: 3px; height: 20px; border-radius: 2px;
+  background: #30353c;
+}
+:root[data-theme="dark"] .sidebar-link.is-active::before { background: #ececec; }
+
+/* Secondary sections leave the rail (workspace switcher lives in the
+   topbar; Settings stays one click away via the account avatar). */
+.sidebar-workspaces,
+.sidebar-more { display: none; }
+
+.sidebar-bottom { width: 100%; margin-top: auto; border-top: 0; padding-top: 0; display: flex; justify-content: center; }
+.sidebar-account { justify-content: center; }
+.sidebar-account-copy,
+.sidebar-logout { display: none; }
+.sidebar-account-link { padding: 3px; border-radius: 999px; }
+.sidebar-account-link:hover { background: #f6f7f8; }
+.sidebar-avatar { width: 38px; height: 38px; font-size: 12px; }
+.sidebar-account-menu { inset-inline-start: calc(100% + 12px); inset-inline-end: auto; bottom: 0; }
+
+.app-sidebar a:focus-visible,
+.app-sidebar button:focus-visible { outline: 2px solid rgba(48, 53, 60, .45); outline-offset: 2px; }
+
+/* ---------- Topbar polish ---------- */
+
+.app-topbar { min-height: 70px; }
+.topbar-search { border-radius: 14px; border-color: #e8eaf0; background: #f6f7f8; }
+.topbar-search:focus-within { border-color: #c9ccd4; background: #ffffff; box-shadow: 0 0 0 2px rgba(48, 53, 60, .08); }
+.topbar-workspace-icon { background: #f1f2f4; color: #30353c; }
+:root[data-theme="dark"] .topbar-workspace-icon { background: #2f2f2f; color: #ececec; }
+:root[data-theme="dark"] .sidebar-link { color: #b4b4b4; }
+:root[data-theme="dark"] .sidebar-link svg { color: #9a9a9a; }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link:hover,
+:root[data-theme="dark"] .sidebar-link:hover { background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link[aria-current="page"],
+:root[data-theme="dark"] .sidebar-link.is-active { background: #2f2f2f; }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link[aria-current="page"] svg,
+:root[data-theme="dark"] .sidebar-link.is-active svg { color: #ececec; }
+:root[data-theme="dark"] .sidebar-account-link:hover { background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .app-sidebar a:focus-visible,
+:root[data-theme="dark"] .app-sidebar button:focus-visible { outline-color: rgba(255, 255, 255, .5); }
+
+/* v18.82: the edge indicator read as a stray dash; the selected
+   pill alone now carries the active state. */
+.sidebar-link.is-active::before { display: none; }
+
+/* ---------- v18.85: Expanded labeled sidebar (user preference) ----------
+   Reverses the v18.79 icon rail: full 248px sidebar with logo wordmark,
+   labeled nav rows (soft full-width active pill), Workspaces section,
+   invite row, More menu, and account copy + logout — the monochrome
+   v24 styling underneath is restored by undoing each rail override. */
+
+:root { --sidebar-width: 248px; }
+
+.sidebar-inner { padding: 20px 16px 18px; align-items: stretch; overflow: visible; }
+.sidebar-brand { justify-content: flex-start; min-height: 42px; margin: 0 0 16px; padding: 0 7px; }
+.app-sidebar .nexora-logo-word { display: block; }
+.app-sidebar .nexora-logo-mark { width: 34px; height: 34px; border-radius: 10px; font-size: 17px; }
+
+.sidebar-navigation { flex: 1; min-width: 0; overflow-x: hidden; overflow-y: auto; padding: 1px 0 0; }
+.sidebar-primary-nav { align-items: stretch; gap: 2px; }
+.sidebar-primary-nav li { justify-content: flex-start; }
+
+.app-sidebar nav a.sidebar-link,
+.sidebar-link {
+  width: 100%; height: auto; min-height: 40px;
+  justify-content: flex-start; padding: 0 12px; gap: 12px;
+  border-radius: 10px; font-size: 14px; font-weight: 500;
+}
+.app-sidebar nav a.sidebar-link svg,
+.sidebar-link svg { width: 18px; height: 18px; }
+.app-sidebar nav a.sidebar-link[aria-current="page"],
+.sidebar-link.is-active { background: #eceef1; }
+
+/* Labels are visible text again (rail sr-only rule undone). */
+.app-sidebar .sidebar-link span {
+  position: static !important;
+  width: auto; height: auto; margin: 0; padding: 0;
+  overflow: visible; clip: auto; white-space: normal; border: 0;
+}
+
+.sidebar-workspaces,
+.sidebar-more { display: block; }
+
+.sidebar-bottom { justify-content: flex-start; border-top: 1px solid var(--nexora-line); padding-top: 12px; }
+.sidebar-account { justify-content: flex-start; }
+.sidebar-account-copy { display: grid; }
+.sidebar-logout { display: grid; }
+.sidebar-account-link { padding: 6px 8px; border-radius: 10px; }
+.sidebar-avatar { width: 30px; height: 30px; font-size: 11px; }
+.sidebar-account-menu { inset-inline-start: auto; inset-inline-end: 0; bottom: calc(100% + 8px); }

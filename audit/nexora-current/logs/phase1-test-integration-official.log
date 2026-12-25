@@ -1,0 +1,7 @@
+
+> nexora-api@0.2.0 test:integration
+> prisma generate && vitest run --config ./vitest.config.ts tests/integration
+
+Loaded Prisma config from prisma.config.ts.
+
+Error: request to https://binaries.prisma.sh/all_commits/d1b3f377ca835d73fd50954a5e22128b9ebdd6b8/debian-openssl-3.0.x/schema-engine.gz.sha256 failed, reason: Client network socket disconnected before secure TLS connection was established

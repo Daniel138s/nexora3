@@ -1,5 +1,5 @@
 import { toLocalIsoDate } from "../../common/utils/time.js";
-import { prisma } from "../../infrastructure/prisma.js";
+import { prisma, type Prisma } from "../../infrastructure/prisma.js";
 import { getPersonalWorkspaceId } from "../workspaces/workspace-access.js";
 
 export type WorkspaceContextPreferences = {
@@ -69,7 +69,9 @@ export async function buildWorkspaceContext(
       select: { id: true, name: true, description: true, _count: { select: { tasks: true } } },
     }),
     options.includeCalendar === false
-      ? Promise.resolve([] as Awaited<ReturnType<typeof prisma.scheduleBlock.findMany>>)
+      ? Promise.resolve([] as Prisma.ScheduleBlockGetPayload<{
+        select: { title: true; startsAt: true; endsAt: true; status: true; task: { select: { title: true; status: true } } };
+      }>[])
       : prisma.scheduleBlock.findMany({
       where: {
         userId,
@@ -89,7 +91,9 @@ export async function buildWorkspaceContext(
       },
     }),
     options.includeCalendar === false
-      ? Promise.resolve([] as Awaited<ReturnType<typeof prisma.calendarExternalEvent.findMany>>)
+      ? Promise.resolve([] as Prisma.CalendarExternalEventGetPayload<{
+        select: { title: true; startAt: true; endAt: true; status: true; isAllDay: true; connection: { select: { provider: true } } };
+      }>[])
       : prisma.calendarExternalEvent.findMany({
       where: {
         connection: { userId, workspaceId, status: "active" },

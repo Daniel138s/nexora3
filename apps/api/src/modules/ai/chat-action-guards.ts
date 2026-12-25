@@ -32,10 +32,17 @@ export function shouldPrepareTaskCreationDeterministically(input: {
   taskAssignmentMissingTitle: boolean;
   createTaskToolAvailable: boolean;
   isTaskTitleClarification: boolean;
+  /** Agent-first gate (v18.91): the full catalog makes create_task almost
+   * always "available", so availability alone no longer proves this turn is
+   * a task creation. The deterministic path fires only when the turn's
+   * semantic intent (model understanding or classifier hint) is task-domain,
+   * or it is a title-clarification continuation of a task creation. */
+  isTaskCreationTurn: boolean;
 }): boolean {
   return !input.blocksUnconfirmedWrite
     && !input.hasPendingTaskAction
     && (!input.taskAssignmentNeedsVerifiedMember || input.taskAssignmentMissingTitle)
+    && (input.isTaskCreationTurn || input.isTaskTitleClarification)
     && (input.createTaskToolAvailable || input.isTaskTitleClarification);
 }
 

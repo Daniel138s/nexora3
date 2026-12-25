@@ -1,0 +1,33 @@
+(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:
+  - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` extension or set `"type": "module"` in the closest package.json
+Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/web[39m
+
+ [31m❯[39m tests/phase4-r62-head-audit.test.tsx [2m([22m[2m0 test[22m[2m)[22m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Suites 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m tests/phase4-r62-head-audit.test.tsx[2m [ tests/phase4-r62-head-audit.test.tsx ][22m
+[31m[1mError[22m: [vitest] There was an error when mocking a module. If you are using "vi.mock" factory, make sure there are no top level variables inside, since this call is hoisted to top of the file. Read more: https://vitest.dev/api/vi.html#vi-mock[39m
+[36m [2m❯[22m src/components/product/assistant-page.tsx:[2m41:1[22m[39m
+    [90m 39|[39m   Zap,
+    [90m 40|[39m } from "lucide-react";
+    [90m 41|[39m import {
+    [90m   |[39m [31m^[39m
+    [90m 42|[39m   useApproveAction,
+    [90m 43|[39m   useChat,
+
+[31m[1mCaused by: TypeError[22m: Cannot read properties of undefined (reading 'store')[39m
+[36m [2m❯[22m tests/phase4-r62-head-audit.test.tsx:[2m93:16[22m[39m
+[90m [2m❯[22m src/components/product/assistant-page.tsx:[2m41:1[22m[39m
+[90m [2m❯[22m tests/phase4-r62-head-audit.test.tsx:[2m25:1[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [2mno tests[22m
+[2m   Start at [22m 16:54:32
+[2m   Duration [22m 1.32s[2m (environment 84%, setup 13%, worker 2%, transform 1%)[22m
+

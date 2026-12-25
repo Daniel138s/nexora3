@@ -1,0 +1,22 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+ [32m✓[39m tests/integration/assistant-push.test.ts [2m([22m[2m8 tests[22m[2m)[22m[33m 61346[2mms[22m[39m
+   [32m✓[39m daily assistant [2m(3)[22m
+     [33m[2m✓[22m[39m builds a private overview from the user's task data[33m 8290[2mms[22m[39m
+     [33m[2m✓[22m[39m stores timezone-aware morning and evening briefing preferences[33m 7496[2mms[22m[39m
+     [33m[2m✓[22m[39m creates and marks a briefing as read without exposing another account's records[33m 7785[2mms[22m[39m
+   [32m✓[39m push subscriptions [2m(3)[22m
+     [33m[2m✓[22m[39m stores subscriptions scoped to an account and supports disconnect[33m 7664[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects arbitrary HTTPS endpoints to prevent server-side request forgery[33m 7498[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects insecure push endpoints[33m 7427[2mms[22m[39m
+   [32m✓[39m reminder delivery consistency [2m(1)[22m
+     [33m[2m✓[22m[39m removes an obsolete queued push when a reminder is snoozed[33m 7601[2mms[22m[39m
+   [32m✓[39m background focus completion [2m(1)[22m
+     [33m[2m✓[22m[39m completes an expired running session from the server clock[33m 7579[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m8 passed[39m[22m[90m (8)[39m
+[2m   Start at [22m 16:38:52
+[2m   Duration [22m 62.39s[2m (tests 99%, import 1%)[22m
+

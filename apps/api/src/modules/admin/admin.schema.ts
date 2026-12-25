@@ -22,6 +22,8 @@ export const createPlanSchema = z.object({
   billingInterval: z.enum(["month", "year", "lifetime"]),
   intervalCount: z.number().int().min(1).max(24).default(1),
   dailyAiRequests: z.number().int().min(0).max(100_000),
+  /** Daily AI cost budget in micro-USD; 0 = unlimited (INTEGER ceiling ≈ $2147.48/day). */
+  dailyAiCostMicrosUsd: z.number().int().min(0).max(2_147_483_647).default(0),
   maxActiveGoals: nonNegativeOrUnlimited,
   maxActiveProjects: nonNegativeOrUnlimited,
   maxActiveTasks: nonNegativeOrUnlimited,

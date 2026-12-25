@@ -1,0 +1,88 @@
+NEXORA v18.93.0 — Agent-first: the model understands, chooses and chains tools
+================================================================================
+
+Code
+----
+apps/api/src/modules/ai/chat/chat.core.ts
+  - Deterministic early-return paths removed (~4272 -> ~2660 lines): the
+    server no longer decides intent from regex/keyword cues before the model
+    sees the turn. Outcome guards remain (honest failure instead of
+    promise-only replies, legitimate-clarification exemption, executed
+    dedupe), driven by modelToolsUsed and the structured understanding.
+  - approve_pending_action / reject_pending_action execute directly in the
+    chat runtime (explicit-confirmation gate: confidence >= 0.72 + explicit
+    + referencesPreviousContext); queue/approve refuse those tool names.
+  - waitingWriteActionIds: only writes actually queued pending this turn
+    block a second write; a just-rejected action no longer blocks its
+    replacement in the same turn.
+  - create_task title grounding also accepts the understanding taskTitle
+    slot and titles present in prior tool results of this conversation.
+  - Residual audit: removed the task-recall-question regex, keyword-driven
+    calendar-attachment arg shaping (timed tasks always get a linked
+    calendarBlock via normalizeTimedTaskCall), and keyword gating of the
+    pending-task context segment (verified pending context is always
+    injected; the model judges relevance). Regex remains only for
+    validation/normalization/safety (relative-date normalization,
+    affirmative detection for date reuse, title grounding, stall promises).
+
+apps/api/src/modules/ai/ai.tools.ts
+  - Catalog 53 -> 55 tools (24 reads / 31 writes): approve_pending_action
+    and reject_pending_action added; list_pending_actions returns args.
+
+apps/api/src/modules/ai/chat-context-router.ts
+  - withFullToolCatalog always offers the full catalog (except
+    unconfirmed-write blocked turns, which keep core reads only).
+
+apps/api/src/modules/ai/conversation-router.ts
+  - Full catalog unless an unconfirmed write is blocked; no keyword-based
+    tool forcing for fully-specified actions.
+
+apps/api/src/modules/ai/conversation-understanding.ts
+  - Understanding runs on every substantive turn (except pure greetings);
+    cue-based skipping removed.
+
+apps/api/src/modules/ai/chat-prefetch.ts
+  - Cue-free broad seeding: open tasks (20), todo/in-progress, goals and
+    projects, members when an assignee is requested, team analytics
+    overview, routines, calendar -1d..+7d (limit 50), focus 30d, progress.
+
+apps/api/src/modules/my-work/scheduling.service.ts
+  - createMyWorkScheduleBlocks gains allowOutsideAvailability (default
+    false); manual exact-time task-linked blocks are explicit user choices
+    and are no longer rejected for falling outside default availability —
+    consistent with the standalone-block and task calendarBlock paths.
+
+Tests
+-----
+apps/api/tests/integration/ai.test.ts
+  - Rewritten agent-style (98 tests): scripted tool steps + structured
+    understanding entries (U / U_PLANNING), explicit directives assert
+    executed-in-turn, proposal lifecycles assert pending, clarifications
+    come from the understanding model. No forced tool_choice assertions.
+apps/api/tests/unit/ai-tools.test.ts
+  - Catalog counts 55 tools (24 reads / 31 writes).
+apps/api/tests/unit/chat-prefetch.test.ts / conversation-understanding.test.ts
+  - Updated for cue-free prefetch and always-on understanding.
+
+Version / docs
+--------------
+apps/api/src/config/version.ts        18.92.0 -> 18.93.0
+README.md                             v18.93 architecture note
+NEXORA_V18_93_AGENT_FIRST_FA.md
+NEXORA_V18_93_CHANGED_FILES.txt       (this file)
+
+Verification
+------------
+- API tsc clean. Full unit suite: 1272 passed / 3 pre-existing benchmark
+  failures (unchanged). Integration: ai.test.ts 98/98; schedule,
+  my-work-scheduling, my-work, routines, task-recurrence, agent-runs,
+  goals, focus-reminders, tasks, workflows green (sequential runs against
+  the sandbox PGlite; parallel multi-file runs contend on one socket and
+  are flaky independent of this change).
+- E2E (scripted transcript-good provider + real DB): user transcript
+  (habit ask -> time/duration -> name «ورزش32» -> «تایید میدم بذار تو
+  برنامم») asks time then name, queues create_routine, executes on
+  confirmation — exactly one daily 21:00 x 20min routine with calendar
+  blocks, no duplicates.
+- Web: typecheck + production build clean; pages.test.tsx keeps its 7
+  pre-existing seeded-data failures (untouched by this release).

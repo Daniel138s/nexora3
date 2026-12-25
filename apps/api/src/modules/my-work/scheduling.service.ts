@@ -844,6 +844,7 @@ export async function createMyWorkScheduleBlocks(
   blocks: BlockInput[],
   defaultWorkspaceId?: string,
   now = new Date(),
+  options: { allowOutsideAvailability?: boolean } = {},
 ) {
   if (blocks.length === 0 || blocks.length > 50) throw AppError.badRequest("Provide between 1 and 50 calendar blocks");
   const sorted = [...blocks].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
@@ -857,7 +858,9 @@ export async function createMyWorkScheduleBlocks(
   return prisma.$transaction(async (tx) => {
     await lockUserMutation(tx, userId);
     const policyContext = await loadSchedulePolicyContext(tx, userId, blocks);
-    assertScheduleBlocksWithinPolicy(blocks, policyContext, now);
+    assertScheduleBlocksWithinPolicy(blocks, policyContext, now, {
+      allowOutsideAvailability: options.allowOutsideAvailability === true,
+    });
 
     const memberships = await tx.workspaceMember.findMany({
       where: { userId },

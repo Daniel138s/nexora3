@@ -38,5 +38,17 @@ async function shutdown(signal: string) {
   });
 }
 
+// Safety nets (v18.80): a stray unhandled rejection/exception in a
+// background callback (lease heartbeat, timers, worker loops) must be
+// logged loudly instead of silently killing the API process — a dead
+// process makes the web proxy answer HTML 500s for every message.
+// Serving continues; the original error is always in the log.
+process.on("unhandledRejection", (reason) => {
+  logger.error({ err: reason }, "Unhandled promise rejection; API continues serving");
+});
+process.on("uncaughtException", (error) => {
+  logger.error({ err: error }, "Uncaught exception; API continues serving");
+});
+
 process.once("SIGTERM", () => void shutdown("SIGTERM"));
 process.once("SIGINT", () => void shutdown("SIGINT"));

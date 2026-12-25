@@ -28,7 +28,7 @@ export class MockProvider implements AiProvider {
           ],
         } };
       case "goal_plan":
-        return { value: buildGoalPlan(context) };
+        return { value: buildGoalPlan(context, request.prompt) };
       case "replan":
         return { value: buildReplan(context) };
       case "understand_conversation":
@@ -74,6 +74,12 @@ export class MockProvider implements AiProvider {
       };
     }
 
+    // Honor a forced tool choice exactly like a real provider honoring the
+    // tool_choice parameter; the gateway rejects text-only replies here.
+    if (request.toolChoice && request.tools.some((tool) => tool.name === request.toolChoice!.name)) {
+      return { text: "", toolCalls: [{ id: randomUUID(), name: request.toolChoice.name, input: {} }] };
+    }
+
     // Without tool schemas (e.g. server-side prefetched read-only requests) the model can only answer.
     if (request.tools.length === 0 && /list tasks|schedule|calendar|plan my day|available time|progress|goal|milestone|next steps|focus|task|workload|overdue|priorit/i.test(last?.role === "user" ? last.text : "")) {
       return { text: "Here is what I found.", toolCalls: [] };
@@ -117,12 +123,17 @@ function fromDayNumber(day: number): string {
   return new Date(day * 86_400_000).toISOString().slice(0, 10);
 }
 
-function buildGoalPlan(context: Record<string, unknown>) {
+function buildGoalPlan(context: Record<string, unknown>, prompt = "") {
   const goalText = String(context.goalText ?? "Goal").slice(0, 80);
   const today = String(context.today);
   const deadline = String(context.deadline);
   const span = Math.max(3, dayNumber(deadline) - dayNumber(today));
-  const names = ["Foundations", "Practice", "Mastery"];
+  // The draft service asks for an exact weekly-milestone count in the prompt;
+  // mirror it so validated drafts succeed offline.
+  const requestedWeeks = Number(/exactly (\d+) consecutive weekly milestones/.exec(prompt)?.[1] ?? 0);
+  const milestoneCount = requestedWeeks >= 1 && requestedWeeks <= 12 ? requestedWeeks : 3;
+  const stageNames = ["Foundations", "Practice", "Mastery"];
+  const names = Array.from({ length: milestoneCount }, (_, i) => milestoneCount === 3 ? stageNames[i]! : `Stage ${i + 1}`);
   const estimates = [45, 60, 90];
 
   return {

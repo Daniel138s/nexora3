@@ -1,0 +1,25 @@
+NEXORA v18.84.0 — Request IDs in chat errors (changed files)
+=============================================================
+
+Modified:
+- apps/web/src/lib/api/client.ts
+  (ApiError gains optional requestId; readBody captures envelope
+   error.requestId; SSE error events capture payload.requestId)
+- apps/api/src/modules/ai/ai.controller.ts
+  (chatStream SSE error events now include requestId: req.id)
+- apps/web/src/components/product/assistant-page.tsx
+  (unexpected-response message appends · <requestId> when present so UI
+   errors can be matched to API log lines)
+- README.md (v18.84.0 current entry)
+- NEXORA_AI_VERSION.txt (18.84.0)
+- apps/api/src/config/version.ts (18.84.0)
+
+Added:
+- NEXORA_V18_84_DIAGNOSIS_FA.md (reproduction report + operator steps, Persian)
+- NEXORA_V18_84_CHANGED_FILES.txt (this file)
+
+Verification: end-to-end reproduction on current code with a real
+migrated DB (PGlite, all 39 migrations) — chat turn 1 and turn 2 with
+the exact reported Persian sentence both returned HTTP 200 SSE with no
+server errors. Web typecheck + build pass; API tsc shows only the 4
+pre-existing errors. Repro processes/ports cleaned up afterwards.

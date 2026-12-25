@@ -131,7 +131,12 @@ const PERSONALIZED_WORKSPACE_ADVICE = /(?:\b(?:prioriti[sz]e|organize|manage|fin
 export function isInstructionalQuestion(text: string): boolean {
   const normalized = normalizeDialogueText(text);
   const personalized = /(?:\b(?:my|our|mine|for me|to me)\b|من|برای من|کارهای من|تسک من)/iu.test(normalized);
-  return (HOW_TO_QUESTION.test(normalized) || (GENERIC_DEFINITION_QUESTION.test(normalized) && !personalized && !SPECIFIC_WORKSPACE_FACT_QUESTION.test(normalized))) && !PERSONALIZED_WORKSPACE_ADVICE.test(normalized);
+  // Trailing "… باید چی کار کنم/بکنم؟" asks for guidance, not execution:
+  // "میخواهم برای زندگیم هدف بزارم و برنامه‌ریزی کنم، باید چی کار بکنم؟"
+  // must not be routed as a workspace change that demands a tool call.
+  const trailingWhatShouldIDo = /(?:چی\s*کار|چیکار|چه\s*کار(?:ی)?)\s+(?:کنم|بکنم)\s*[؟?]?$/iu.test(normalized)
+    && /(?:برنامه|هدف|(?:می\s*خواهم|می\s*خوام)|باید)/iu.test(normalized);
+  return (HOW_TO_QUESTION.test(normalized) || trailingWhatShouldIDo || (GENERIC_DEFINITION_QUESTION.test(normalized) && !personalized && !SPECIFIC_WORKSPACE_FACT_QUESTION.test(normalized))) && !PERSONALIZED_WORKSPACE_ADVICE.test(normalized);
 }
 
 const WORKSPACE_CHANGE = phrase(

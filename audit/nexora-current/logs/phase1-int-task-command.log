@@ -1,0 +1,13 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+ [32m✓[39m tests/integration/task-command.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 25096[2mms[22m[39m
+   [33m[2m✓[22m[39m serializes duplicate creates, rejects key reuse, and replays edits and deletes[33m 8689[2mms[22m[39m
+   [33m[2m✓[22m[39m allows only one writer at the same version[33m 8410[2mms[22m[39m
+   [33m[2m✓[22m[39m replays an AI task-plus-calendar command without duplicating either record[33m 7993[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m1 passed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m   Start at [22m 16:40:34
+[2m   Duration [22m 26.17s[2m (tests 96%, import 2%, transform 1%)[22m
+

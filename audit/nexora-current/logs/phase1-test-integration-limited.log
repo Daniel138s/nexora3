@@ -1,0 +1,289 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.5 [39m[90m/home/user/nexora3/apps/api[39m
+
+(node:61035) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ [32m✓[39m tests/integration/ai.test.ts [2m([22m[2m99 tests[22m[2m)[22m[33m 706053[2mms[22m[39m
+   [32m✓[39m goal planning flow [2m(13)[22m
+     [33m[2m✓[22m[39m asks clarifying questions[33m 6960[2mms[22m[39m
+     [33m[2m✓[22m[39m creates a reviewable draft without touching real data[33m 6804[2mms[22m[39m
+     [33m[2m✓[22m[39m applies an approved draft in one transaction and only once[33m 6438[2mms[22m[39m
+     [33m[2m✓[22m[39m creates AI-generated OKRs and tasks inside the selected team workspace[33m 6876[2mms[22m[39m
+     [33m[2m✓[22m[39m re-plans tasks attached to a team goal without relying on creator ownership[33m 6489[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces active-goal limits when applying an AI goal plan[33m 6552[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces active-task limits when applying an AI goal plan[33m 6528[2mms[22m[39m
+     [33m[2m✓[22m[39m re-validates a stored plan at apply time and does not apply expired drafts[33m 6334[2mms[22m[39m
+     [33m[2m✓[22m[39m does not create duplicates when applied concurrently[33m 6632[2mms[22m[39m
+     [33m[2m✓[22m[39m lets the user edit the plan, re-validating it[33m 6759[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects drafts and prevents applying them afterwards[33m 7385[2mms[22m[39m
+     [33m[2m✓[22m[39m refuses a deadline in the past[33m 7750[2mms[22m[39m
+     [33m[2m✓[22m[39m isolates drafts between users[33m 7283[2mms[22m[39m
+   [32m✓[39m untrusted model output [2m(5)[22m
+     [33m[2m✓[22m[39m retries once with feedback when the first answer is invalid[33m 7239[2mms[22m[39m
+     [33m[2m✓[22m[39m returns 502 and stores nothing when the model keeps failing[33m 7098[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects well-formed but unrealistic dates from the model[33m 6605[2mms[22m[39m
+     [33m[2m✓[22m[39m warns about unrealistic workloads but still lets the user decide[33m 6554[2mms[22m[39m
+     [33m[2m✓[22m[39m surfaces provider outages as safe errors[33m 6679[2mms[22m[39m
+   [32m✓[39m replanning [2m(3)[22m
+     [33m[2m✓[22m[39m proposes new dates for open tasks and applies them after approval[33m 7313[2mms[22m[39m
+     [33m[2m✓[22m[39m cannot replan another user's goal[33m 6752[2mms[22m[39m
+     [33m[2m✓[22m[39m refuses model adjustments for tasks outside the goal[33m 7316[2mms[22m[39m
+   [32m✓[39m Phase 59 chat context [2m(3)[22m
+     [33m[2m✓[22m[39m recalls a Persian name in a fresh conversation without leaking it to another account[33m 8081[2mms[22m[39m
+     [33m[2m✓[22m[39m retrieves the first user turn beyond the recent history window[33m 6925[2mms[22m[39m
+     [33m[2m✓[22m[39m refreshes open tasks for a colloquial project follow-up[33m 7275[2mms[22m[39m
+   [32m✓[39m long-term AI memory [2m(4)[22m
+     [33m[2m✓[22m[39m recalls relevant user excerpts from a different conversation without using provider-generated embeddings[33m 7152[2mms[22m[39m
+     [33m[2m✓[22m[39m creates, updates, lists and deletes only the authenticated user's memories[33m 7107[2mms[22m[39m
+     [33m[2m✓[22m[39m captures facts only when the user explicitly asks NEXORA to remember them[33m 7546[2mms[22m[39m
+     [33m[2m✓[22m[39m archives a recognized conflicting preference when the user explicitly saves its replacement[33m 7062[2mms[22m[39m
+   [32m✓[39m assistant chat and tools [2m(54)[22m
+     [33m[2m✓[22m[39m handles ordinary chat when the router selects no workspace tools[33m 7965[2mms[22m[39m
+     [33m[2m✓[22m[39m never stores or returns a blank assistant reply when a provider returns no text[33m 7346[2mms[22m[39m
+     [33m[2m✓[22m[39m read tools run immediately; explicit writes execute end-to-end (v18.93)[33m 7808[2mms[22m[39m
+     [33m[2m✓[22m[39m executes a natural Persian task-creation request through the approval lifecycle[33m 7267[2mms[22m[39m
+     [33m[2m✓[22m[39m retries a model refusal; the agent then calls create_task itself (v18.93)[33m 6617[2mms[22m[39m
+     [33m[2m✓[22m[39m understands and corrects an obvious Persian title typo before preparing the task[33m 7797[2mms[22m[39m
+     [33m[2m✓[22m[39m queues only one write action when the model emits duplicate create_task calls[33m 6987[2mms[22m[39m
+     [33m[2m✓[22m[39m deduplicates identical pending actions created by concurrent chat requests[33m 6702[2mms[22m[39m
+     [33m[2m✓[22m[39m approves the latest pending-action arguments when a follow-up update races with approval[33m 6533[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces the required task lookup and mutation tools when a provider ignores tool_choice[33m 7178[2mms[22m[39m
+     [33m[2m✓[22m[39m binds AI task-update approvals to the task version captured at proposal time[33m 6949[2mms[22m[39m
+     [33m[2m✓[22m[39m executes an approved AI task update with a stable command receipt[33m 6654[2mms[22m[39m
+     [33m[2m✓[22m[39m asks for a task title instead of claiming task creation is unavailable[33m 6746[2mms[22m[39m
+     [33m[2m✓[22m[39m asks for a title for an English task request that only says 'for me'[33m 6690[2mms[22m[39m
+     [33m[2m✓[22m[39m resolves an assigned task to the verified workspace member ID before approval[33m 7101[2mms[22m[39m
+     [33m[2m✓[22m[39m uses a short Persian title answer to finish the original task-creation request[33m 6725[2mms[22m[39m
+     [33m[2m✓[22m[39m understands a verb-light Persian request and normalizes spoken time only when the day-part is explicit[33m 7127[2mms[22m[39m
+     [33m[2m✓[22m[39m applies a natural-language title correction with tools without creating a duplicate (v18.93)[33m 7425[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects a model-invented task title when the user did not supply one[33m 6549[2mms[22m[39m
+     [33m[2m✓[22m[39m does not report a malformed write tool as successfully used[33m 6782[2mms[22m[39m
+     [33m[2m✓[22m[39m creates a task and linked calendar block for an exact time window after one approval[33m 7558[2mms[22m[39m
+     [33m[2m✓[22m[39m keeps exact-time task creation idempotent when the user asks to add it to the calendar again[33m 7378[2mms[22m[39m
+     [33m[2m✓[22m[39m prepares and commits a Persian task-plus-calendar request through the agent's tool call (v18.93)[33m 7768[2mms[22m[39m
+     [33m[2m✓[22m[39m cancels a pending task creation when the user says delete it (agent rejects it, v18.93)[33m 8505[2mms[22m[39m
+     [33m[2m✓[22m[39m updates the existing pending task time instead of creating another task action (v18.93)[33m 8723[2mms[22m[39m
+     [33m[2m✓[22m[39m reschedules the verified calendar block and linked task without creating a duplicate (v18.93)[33m 8416[2mms[22m[39m
+     [33m[2m✓[22m[39m deletes the verified task through lookup plus the delete tool (v18.93)[33m 7932[2mms[22m[39m
+     [33m[2m✓[22m[39m cancels a pending recurring routine without creating occurrences (v18.93)[33m 7257[2mms[22m[39m
+     [33m[2m✓[22m[39m creates a recurring study routine for the remaining days of this week (v18.93)[33m 8262[2mms[22m[39m
+     [33m[2m✓[22m[39m creates a recurring lunch routine and skips today's already-passed occurrence[33m 7559[2mms[22m[39m
+     [33m[2m✓[22m[39m does not reuse an older pending task while collecting fields for a new task (v18.93)[33m 7579[2mms[22m[39m
+     [33m[2m✓[22m[39m creates a second task at the previous time when the user says same time but supplies a new title (v18.93)[33m 7540[2mms[22m[39m
+     [33m[2m✓[22m[39m prepares standalone calendar blocks with an exact user-selected time (v18.93)[33m 6667[2mms[22m[39m
+     [33m[2m✓[22m[39m moves a referenced calendar block through deterministic lookup and natural-language approval[33m 7490[2mms[22m[39m
+     [33m[2m✓[22m[39m keeps a legacy 6–7 noon task pending until the saved 12–13 range is explicitly confirmed (v18.93)[33m 7257[2mms[22m[39m
+     [33m[2m✓[22m[39m repairs a previously created timed task when the user reports that its calendar block is missing[33m 7164[2mms[22m[39m
+     [33m[2m✓[22m[39m rolls back task creation when the linked calendar block conflicts[33m 7024[2mms[22m[39m
+     [33m[2m✓[22m[39m places a Persian exact-time task in the calendar after AM/PM clarification without requiring the word calendar (v18.93)[33m 7250[2mms[22m[39m
+     [33m[2m✓[22m[39m asks for an exact 24-hour time when a user says 6–7 noon (v18.93)[33m 7667[2mms[22m[39m
+     [33m[2m✓[22m[39m asks AM/PM before creating a task with an ambiguous 12-hour range (v18.93)[33m 6369[2mms[22m[39m
+     [33m[2m✓[22m[39m preserves a quoted task title while collecting AM/PM and creates one linked calendar block (v18.93)[33m 8104[2mms[22m[39m
+     [33m[2m✓[22m[39m resumes an ambiguous personal calendar request after the user clarifies the day-part (v18.93)[33m 7168[2mms[22m[39m
+     [33m[2m✓[22m[39m executes a Persian exact-time calendar request through calendar read, approval and persistence[33m 7341[2mms[22m[39m
+     [33m[2m✓[22m[39m marks a uniquely resolved task complete through the approval lifecycle[33m 6992[2mms[22m[39m
+     [33m[2m✓[22m[39m deletes a task only after exact-match lookup and explicit approval[33m 7198[2mms[22m[39m
+     [33m[2m✓[22m[39m rejecting an action executes nothing[33m 7215[2mms[22m[39m
+     [33m[2m✓[22m[39m a user cannot approve or see another user's actions[33m 7279[2mms[22m[39m
+     [33m[2m✓[22m[39m lists in-flight actions separately so the UI can recover its state after refresh[33m 6956[2mms[22m[39m
+     [33m[2m✓[22m[39m expired actions cannot be approved[33m 7008[2mms[22m[39m
+     [33m[2m✓[22m[39m a hijacked model cannot touch another user's data through tools[33m 7290[2mms[22m[39m
+     [33m[2m✓[22m[39m unknown tools and malformed arguments are reported back to the model, not executed[33m 6866[2mms[22m[39m
+     [33m[2m✓[22m[39m stops runaway tool loops at the bounded chat round limit[33m 6798[2mms[22m[39m
+     [33m[2m✓[22m[39m validates chat input[33m 6864[2mms[22m[39m
+     [33m[2m✓[22m[39m writes an audit trail for AI changes[33m 7273[2mms[22m[39m
+   [32m✓[39m persistent AI conversations [2m(10)[22m
+     [33m[2m✓[22m[39m creates a conversation, persists both messages, and continues its history[33m 7008[2mms[22m[39m
+     [33m[2m✓[22m[39m does not send stale workspace history to the model after a new-topic switch[33m 6733[2mms[22m[39m
+     [33m[2m✓[22m[39m persists structured dialogue state across a multi-turn Persian task creation (v18.93)[33m 6970[2mms[22m[39m
+     [33m[2m✓[22m[39m does not fail with AI_CONTEXT_TOO_LARGE when the persisted goal plan is huge (v18.94)[33m 6518[2mms[22m[39m
+     [33m[2m✓[22m[39m serializes concurrent turns for the same conversation with a durable lease[33m 6695[2mms[22m[39m
+     [33m[2m✓[22m[39m reclaims a stale dialogue lease from an interrupted turn (v18.73)[33m 6932[2mms[22m[39m
+     [33m[2m✓[22m[39m answers vague life-goal planning asks conversationally instead of a canned tool failure (v18.77)[33m 7202[2mms[22m[39m
+     [33m[2m✓[22m[39m restores pending approval cards when a saved conversation is reopened (v18.93)[33m 7708[2mms[22m[39m
+     [33m[2m✓[22m[39m isolates conversations and their messages between users[33m 7648[2mms[22m[39m
+     [33m[2m✓[22m[39m deletes a conversation and cascades its message history[33m 7216[2mms[22m[39m
+   [32m✓[39m AI usage metering [2m(4)[22m
+     [33m[2m✓[22m[39m returns only the authenticated user's durable daily usage after a model request[33m 6994[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces the daily model-request quota atomically for one user[33m 6594[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces the daily AI cost budget and reports it without consuming a request slot[33m 6802[2mms[22m[39m
+     [33m[2m✓[22m[39m prunes old detail events in bounded batches while retaining daily aggregates[33m 6571[2mms[22m[39m
+   [32m✓[39m streamed chat [2m(3)[22m
+     [33m[2m✓[22m[39m sends text as events, ends with the saved reply, and persists the conversation[33m 6773[2mms[22m[39m
+     [33m[2m✓[22m[39m falls back to one delta when the provider cannot stream[33m 6813[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects the history-only request shape with a normal error[33m 6710[2mms[22m[39m
+(node:61115) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ [32m✓[39m tests/integration/my-work-scheduling.test.ts [2m([22m[2m20 tests[22m[2m)[22m[33m 146243[2mms[22m[39m
+   [32m✓[39m opt-in automatic scheduling for new tasks [2m(4)[22m
+     [33m[2m✓[22m[39m schedules a new personal task only after the user enables the preference[33m 8066[2mms[22m[39m
+     [33m[2m✓[22m[39m leaves new tasks untouched when automatic scheduling is disabled[33m 6764[2mms[22m[39m
+     [33m[2m✓[22m[39m uses the assigned team member's preference rather than the task creator's preference[33m 8024[2mms[22m[39m
+     [33m[2m✓[22m[39m notifies the user and leaves the task unscheduled when no availability exists[33m 6706[2mms[22m[39m
+   [32m✓[39m unified My Work scheduling [2m(16)[22m
+     [33m[2m✓[22m[39m plans personal and assigned team tasks together and commits blocks to each task's source workspace[33m 7330[2mms[22m[39m
+     [33m[2m✓[22m[39m exposes task-level estimate evidence from the user's tracked completion history[33m 7072[2mms[22m[39m
+     [33m[2m✓[22m[39m builds AI situational awareness from personal and assigned team work[33m 6948[2mms[22m[39m
+     [33m[2m✓[22m[39m routes AI schedule proposals and commits through the unified My Work engine[33m 7549[2mms[22m[39m
+     [33m[2m✓[22m[39m proposes a cross-workspace recovery plan for missed and overdue work without writing automatically[33m 7978[2mms[22m[39m
+     [33m[2m✓[22m[39m exposes the adaptive rescheduler as an AI tool and preserves the approval flow[33m 7258[2mms[22m[39m
+     [33m[2m✓[22m[39m commits exact-time tasks across personal and team workspaces in one user-wide operation[33m 7067[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects exact-time task blocks that conflict with another workspace's calendar[33m 6707[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects an exact-time dependent task scheduled before its prerequisite[33m 7882[2mms[22m[39m
+     [33m[2m✓[22m[39m orders dependent tasks after their prerequisites in a unified My Work proposal[33m 6870[2mms[22m[39m
+     [33m[2m✓[22m[39m uses commitments from every workspace as busy time[33m 7158[2mms[22m[39m
+     [33m[2m✓[22m[39m expires a proposal when a new calendar commitment is added before commit[33m 7045[2mms[22m[39m
+     [33m[2m✓[22m[39m shows canonical schedule details in approval review and aligns the action expiry[33m 7367[2mms[22m[39m
+     [33m[2m✓[22m[39m marks abandoned expired proposals as expired in the cleanup worker[33m 7256[2mms[22m[39m
+     [33m[2m✓[22m[39m records a rejected proposal as behavioral feedback[33m 7494[2mms[22m[39m
+     [33m[2m✓[22m[39m does not reveal or schedule tasks outside the user's memberships[33m 7693[2mms[22m[39m
+ [32m✓[39m tests/integration/schedule.test.ts [2m([22m[2m20 tests[22m[2m)[22m[33m 149035[2mms[22m[39m
+   [32m✓[39m schedule blocks [2m(7)[22m
+     [33m[2m✓[22m[39m creates, lists, updates and deletes a block[33m 6996[2mms[22m[39m
+     [33m[2m✓[22m[39m detects overlapping blocks (409)[33m 7105[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects reactivating a cancelled block when its old time is now occupied[33m 7224[2mms[22m[39m
+     [33m[2m✓[22m[39m validates times[33m 7845[2mms[22m[39m
+     [33m[2m✓[22m[39m serialises concurrent bookings so a slot cannot be double-booked[33m 7415[2mms[22m[39m
+     [33m[2m✓[22m[39m does not schedule a task that has already been completed[33m 7376[2mms[22m[39m
+     [33m[2m✓[22m[39m isolates blocks between users and rejects foreign tasks[33m 7336[2mms[22m[39m
+   [32m✓[39m schedule proposal [2m(8)[22m
+     [33m[2m✓[22m[39m proposes blocks for open tasks without saving anything[33m 7817[2mms[22m[39m
+     [33m[2m✓[22m[39m commits a reviewed proposal and then excludes scheduled tasks[33m 7795[2mms[22m[39m
+     [33m[2m✓[22m[39m respects task prerequisites and rejects circular dependencies[33m 7804[2mms[22m[39m
+     [33m[2m✓[22m[39m serializes concurrent dependency edits so a cycle cannot be introduced[33m 7288[2mms[22m[39m
+     [33m[2m✓[22m[39m exposes the user's adaptive profile and applies learned time preferences[33m 6937[2mms[22m[39m
+     [33m[2m✓[22m[39m counts completed work earlier today against the daily capacity limit[33m 7281[2mms[22m[39m
+     [33m[2m✓[22m[39m uses each user's saved daily capacity and buffer settings[33m 7289[2mms[22m[39m
+     [33m[2m✓[22m[39m avoids existing blocks and finished tasks[33m 7309[2mms[22m[39m
+   [32m✓[39m missed blocks and cleanup [2m(4)[22m
+     [33m[2m✓[22m[39m sweeps past planned blocks into missed and reports their tasks[33m 7360[2mms[22m[39m
+     [33m[2m✓[22m[39m marks linked routine occurrences missed in the same sweep[33m 7271[2mms[22m[39m
+     [33m[2m✓[22m[39m records a completed focus block without implicitly completing its task[33m 8010[2mms[22m[39m
+     [33m[2m✓[22m[39m cancels future blocks when a task is completed[33m 7626[2mms[22m[39m
+   [32m✓[39m dashboard [2m(1)[22m
+     [33m[2m✓[22m[39m summarises tasks, goals and today's schedule[33m 7941[2mms[22m[39m
+ [32m✓[39m tests/integration/agent-runs.test.ts [2m([22m[2m11 tests[22m[2m)[22m[33m 99141[2mms[22m[39m
+   [32m✓[39m Agent Center runs [2m(11)[22m
+     [33m[2m✓[22m[39m prepares recurring lunch deterministically and skips today's passed slot[33m 10394[2mms[22m[39m
+     [33m[2m✓[22m[39m persists a mission and its tool/result timeline[33m 8945[2mms[22m[39m
+     [33m[2m✓[22m[39m pauses write tools for approval and resumes after the action resolves[33m 9679[2mms[22m[39m
+     [33m[2m✓[22m[39m persists a validated execution plan in the mission timeline[33m 8847[2mms[22m[39m
+     [33m[2m✓[22m[39m pauses for a clarification and resumes the same mission with the user's answer[33m 10860[2mms[22m[39m
+     [33m[2m✓[22m[39m queues only one write action per model round[33m 9641[2mms[22m[39m
+     [33m[2m✓[22m[39m allows a waiting-input mission to be cancelled and rejects a late answer[33m 8998[2mms[22m[39m
+     [33m[2m✓[22m[39m closes stale executing actions without replaying an ambiguous side effect[33m 7259[2mms[22m[39m
+     [33m[2m✓[22m[39m expires unresolved approval actions without executing their writes[33m 6928[2mms[22m[39m
+     [33m[2m✓[22m[39m keeps Agent Center requests compact and retrieves workspace facts through tools[33m 8931[2mms[22m[39m
+     [33m[2m✓[22m[39m does not expose another user's mission[33m 8655[2mms[22m[39m
+ [32m✓[39m tests/integration/workspaces.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 37321[2mms[22m[39m
+   [32m✓[39m multi-tenant workspaces [2m(5)[22m
+     [33m[2m✓[22m[39m creates personal workspaces automatically and lists team workspaces by membership[33m 7211[2mms[22m[39m
+     [33m[2m✓[22m[39m invites members, scopes tasks to a workspace and prevents cross-tenant access[33m 7950[2mms[22m[39m
+     [33m[2m✓[22m[39m cancels the previous assignee's future schedule blocks when a team task is reassigned[33m 7544[2mms[22m[39m
+     [33m[2m✓[22m[39m serializes team task completion against the assignee's calendar writes[33m 7368[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces guest read-only permissions and owner transfer before account deletion[33m 7242[2mms[22m[39m
+ [32m✓[39m tests/integration/tasks.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 105538[2mms[22m[39m
+   [32m✓[39m tasks CRUD [2m(6)[22m
+     [33m[2m✓[22m[39m creates a task with defaults and trims input[33m 7473[2mms[22m[39m
+     [33m[2m✓[22m[39m validates input[33m 6973[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects a task time window whose end is not later than its start[33m 8278[2mms[22m[39m
+     [33m[2m✓[22m[39m reads, updates and deletes[33m 7407[2mms[22m[39m
+     [33m[2m✓[22m[39m does not delete a prerequisite while open tasks still depend on it[33m 8359[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects unknown fields and malformed ids[33m 7761[2mms[22m[39m
+   [32m✓[39m task status rules [2m(2)[22m
+     [33m[2m✓[22m[39m sets and clears completedAt[33m 7291[2mms[22m[39m
+     [33m[2m✓[22m[39m blocks invalid transitions[33m 7386[2mms[22m[39m
+   [32m✓[39m data isolation [2m(3)[22m
+     [33m[2m✓[22m[39m never exposes or changes another user's tasks[33m 7226[2mms[22m[39m
+     [33m[2m✓[22m[39m keeps a task's milestone consistent when its goal changes[33m 7559[2mms[22m[39m
+     [33m[2m✓[22m[39m refuses to link a task to someone else's project, goal or milestone[33m 7484[2mms[22m[39m
+   [32m✓[39m listing [2m(1)[22m
+     [33m[2m✓[22m[39m filters, sorts and paginates[33m 7823[2mms[22m[39m
+   [32m✓[39m projects [2m(2)[22m
+     [33m[2m✓[22m[39m supports the full lifecycle and keeps tasks when deleted[33m 7269[2mms[22m[39m
+     [33m[2m✓[22m[39m isolates projects between users[33m 7237[2mms[22m[39m
+ [32m✓[39m tests/integration/auth.test.ts [2m([22m[2m17 tests[22m[2m)[22m[33m 128523[2mms[22m[39m
+   [32m✓[39m registration [2m(4)[22m
+     [33m[2m✓[22m[39m creates a user, returns a token and sets an HttpOnly refresh cookie[33m 7415[2mms[22m[39m
+     [33m[2m✓[22m[39m stores the password hashed, never in plain text[33m 7806[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects duplicate emails, weak passwords and bad input[33m 7589[2mms[22m[39m
+     [33m[2m✓[22m[39m creates default preferences[33m 7118[2mms[22m[39m
+   [32m✓[39m login [2m(2)[22m
+     [33m[2m✓[22m[39m logs in with correct credentials[33m 7433[2mms[22m[39m
+     [33m[2m✓[22m[39m gives the same answer for a wrong password and an unknown email[33m 7896[2mms[22m[39m
+   [32m✓[39m tokens [2m(8)[22m
+     [33m[2m✓[22m[39m returns the current user with a valid access token[33m 7367[2mms[22m[39m
+     [33m[2m✓[22m[39m rotates the refresh token and detects reuse of an old one[33m 7404[2mms[22m[39m
+     [33m[2m✓[22m[39m rotates a refresh token atomically under concurrent requests[33m 7697[2mms[22m[39m
+     [33m[2m✓[22m[39m stores only a hash of the refresh token[33m 7299[2mms[22m[39m
+     [33m[2m✓[22m[39m requires the client header on cookie endpoints (CSRF defence)[33m 7254[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects refresh without a cookie[33m 7094[2mms[22m[39m
+     [33m[2m✓[22m[39m logout immediately invalidates the device access token[33m 7496[2mms[22m[39m
+     [33m[2m✓[22m[39m logout-all revokes every session[33m 7655[2mms[22m[39m
+   [32m✓[39m account management [2m(3)[22m
+     [33m[2m✓[22m[39m changes the password and logs out other sessions[33m 8241[2mms[22m[39m
+     [33m[2m✓[22m[39m updates profile and preferences with validation[33m 7503[2mms[22m[39m
+     [33m[2m✓[22m[39m deletes the account and all its data[33m 8249[2mms[22m[39m
+ [31m❯[39m tests/integration/focus-reminders.test.ts [2m([22m[2m10 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 71208[2mms[22m[39m
+   [32m✓[39m reminders [2m(4)[22m
+     [33m[2m✓[22m[39m creates a reminder, exposes it when due, snoozes it and dismisses it[33m 8865[2mms[22m[39m
+     [33m[2m✓[22m[39m serializes reminder state changes without invalid transitions[33m 8184[2mms[22m[39m
+     [33m[2m✓[22m[39m does not allow a future reminder to be claimed as delivered[33m 7811[2mms[22m[39m
+     [33m[2m✓[22m[39m isolates reminders and validates linked task ownership[33m 7581[2mms[22m[39m
+   [31m❯[39m focus sessions [2m(6)[22m
+     [33m[2m✓[22m[39m starts, pauses, resumes and completes a persisted focus session[33m 7388[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces one running session per user at the database boundary[33m 7484[2mms[22m[39m
+[31m     [31m×[31m serializes competing focus transitions without invalid states[39m[32m 3[2mms[22m[39m
+     [33m[2m✓[22m[39m allows the background timer monitor to complete a session only after its duration[33m 7762[2mms[22m[39m
+     [33m[2m✓[22m[39m saves a focus-quality rating for adaptive planning[33m 8092[2mms[22m[39m
+     [33m[2m✓[22m[39m does not allow another user to read or mutate a session[33m 8033[2mms[22m[39m
+ [31m❯[39m tests/integration/goals.test.ts [2m([22m[2m11 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 79688[2mms[22m[39m
+   [31m❯[39m goals and milestones [2m(11)[22m
+     [33m[2m✓[22m[39m creates a goal with a deadline in the user's timezone[33m 7686[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects an impossible calendar date[33m 8061[2mms[22m[39m
+     [33m[2m✓[22m[39m manages milestones in order[33m 8212[2mms[22m[39m
+     [33m[2m✓[22m[39m computes progress from linked tasks[33m 8451[2mms[22m[39m
+     [33m[2m✓[22m[39m flags overdue tasks as at risk[33m 8730[2mms[22m[39m
+     [33m[2m✓[22m[39m completing a goal records completedAt; reopening clears it[33m 7997[2mms[22m[39m
+     [33m[2m✓[22m[39m deleting a goal keeps its tasks[33m 7833[2mms[22m[39m
+     [33m[2m✓[22m[39m isolates goals and milestones between users[33m 7423[2mms[22m[39m
+     [33m[2m✓[22m[39m supports workspace-scoped team OKRs, weighted progress history and task links[33m 7678[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects linking a task to a goal from a different workspace[33m 7605[2mms[22m[39m
+[31m     [31m×[31m prevents personal-level goals from leaking into shared team workspaces[39m[32m 4[2mms[22m[39m
+ [31m❯[39m tests/integration/billing-admin.test.ts [2m([22m[2m10 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 83161[2mms[22m[39m
+   [31m❯[39m commercial plans, entitlements and administration [2m(10)[22m
+     [33m[2m✓[22m[39m exposes active pricing plans publicly[33m 7221[2mms[22m[39m
+[31m     [31m×[31m provisions the free plan and exposes the current entitlement[39m[33m 7928[2mms[22m[39m
+     [33m[2m✓[22m[39m reports the configured daily AI cost budget in the billing overview[33m 7824[2mms[22m[39m
+     [33m[2m✓[22m[39m enforces active goal limits atomically under concurrent requests[33m 8155[2mms[22m[39m
+     [33m[2m✓[22m[39m prevents project-limit bypass by archiving and reactivating projects[33m 8225[2mms[22m[39m
+     [33m[2m✓[22m[39m expires a fixed-term subscription and falls back to the free entitlement[33m 7962[2mms[22m[39m
+     [33m[2m✓[22m[39m uses the assigned plan's AI allowance as the per-day model-call limit[33m 8255[2mms[22m[39m
+     [33m[2m✓[22m[39m protects admin endpoints and permits an administrator to create and grant a plan[33m 9292[2mms[22m[39m
+     [33m[2m✓[22m[39m blocks suspended users from protected API routes immediately[33m 9075[2mms[22m[39m
+     [33m[2m✓[22m[39m exposes filtered audit history only to administrators[33m 9220[2mms[22m[39m
+ [32m✓[39m tests/integration/auth-security.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 79702[2mms[22m[39m
+   [32m✓[39m email verification [2m(4)[22m
+     [33m[2m✓[22m[39m verifies an email once and rejects replay[33m 8279[2mms[22m[39m
+     [33m[2m✓[22m[39m stores verification tokens as hashes and keeps resend responses non-enumerating[33m 7716[2mms[22m[39m
+     [33m[2m✓[22m[39m allows only one concurrent use of a verification token[33m 7769[2mms[22m[39m
+     [33m[2m✓[22m[39m rejects an expired verification token[33m 7837[2mms[22m[39m
+   [32m✓[39m password recovery [2m(3)[22m
+     [33m[2m✓[22m[39m returns the same response for known and unknown email addresses[33m 8018[2mms[22m[39m
+     [33m[2m✓[22m[39m allows only one concurrent password reset with the same token[33m 7702[2mms[22m[39m
+     [33m[2m✓[22m[39m resets the password once and revokes every refresh session[33m 7826[2mms[22m[39m
+   [32m✓[39m device sessions [2m(2)[22m
+     [33m[2m✓[22m[39m lists active sessions and allows revoking one device without affecting another[33m 8082[2mms[22m[39m
+     [33m[2m✓[22m[39m does not allow one account to revoke another account session[33m 8081[2mms[22m[39m
+   [32m✓[39m transactional email outbox retention [2m(1)[22m
+     [33m[2m✓[22m[39m prunes old terminal messages but preserves pending deliveries[33m 8382[2mms[22m[39m
+(node:61303) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+ [32m✓[39m tests/integration/my-work.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 48246[2mms[22m[39m
+   [32m✓[39m Unified Work Engine [2m(6)[22m
+     [33m[2m✓[22m[39m aggregates personal tasks and assigned tasks from every joined team workspace[33m 8742[2mms[22m[39m
+     [33m[2m✓[22m[39m filters by source, workspace, status, priority, search and due date[33m 8315[2mms[22m[39m
+     [33m[2m✓[22m[39m returns a compact user-wide overview[33m 7999[2mms[22m[39m
+     [33m[2m✓[22m[39m does not reveal a workspace the user has not joined[33m 7731[2mms[22m[39m
+     [33m[2m✓[22m[39m exposes read-only capabilities for assigned guest tasks[33m 7887[2mms[22m[39m
+     [33m[2m✓[22m[39m supports stable pagination and deterministic ordering[33m 7568[2mms[22m[39m
