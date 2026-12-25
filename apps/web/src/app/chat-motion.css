@@ -1145,3 +1145,174 @@
     transition-duration: .01ms !important;
   }
 }
+
+/* ---------- v18.65: dictation + amplified motion ---------- */
+
+.nx-chat-main { isolation: isolate; }
+
+.nx-chat-main::before,
+.nx-chat-main::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  border-radius: 50%;
+  filter: blur(60px);
+  pointer-events: none;
+}
+
+.nx-chat-main::before {
+  width: 340px;
+  height: 340px;
+  top: -120px;
+  inset-inline-start: -80px;
+  background: radial-gradient(circle, rgba(124, 92, 240, .20), transparent 70%);
+  animation: nx-blob-float 14s ease-in-out infinite;
+}
+
+.nx-chat-main::after {
+  width: 300px;
+  height: 300px;
+  bottom: -120px;
+  inset-inline-end: -60px;
+  background: radial-gradient(circle, rgba(99, 102, 241, .18), transparent 70%);
+  animation: nx-blob-float 18s ease-in-out infinite reverse;
+}
+
+@keyframes nx-blob-float {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(30px, -24px) scale(1.12); }
+}
+
+.nx-chat-main > * { position: relative; z-index: 1; }
+
+.nx-welcome-orb::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 26px;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(124, 92, 240, .9) 60deg, transparent 130deg, rgba(99, 102, 241, .55) 220deg, transparent 300deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  animation: nx-orb-spin 7s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes nx-orb-spin { to { transform: rotate(360deg); } }
+
+.nx-welcome-orb > svg { position: relative; z-index: 1; }
+
+.nx-dots i { width: 7px; height: 7px; animation-duration: 1s; }
+
+@keyframes nx-dot-bounce {
+  0%, 60%, 100% { opacity: .35; transform: translateY(0) scale(1); }
+  30% { opacity: 1; transform: translateY(-6px) scale(1.25); }
+}
+
+.nx-bubble-user { transition: transform .18s var(--nx-ease-out); }
+.nx-bubble-user:hover { transform: scale(1.015); }
+
+.nx-chips { overflow-x: auto; overflow-y: hidden; }
+
+.nx-context-card { animation: nx-card-in .5s var(--nx-ease-out) both; }
+.nx-context-card:nth-of-type(2) { animation-delay: .06s; }
+.nx-context-card:nth-of-type(3) { animation-delay: .12s; }
+.nx-context-card:nth-of-type(4) { animation-delay: .18s; }
+
+@keyframes nx-card-in {
+  from { opacity: 0; transform: translateY(14px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Dictation controls */
+
+.nx-mic-btn {
+  position: relative;
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--nexora-line);
+  border-radius: 50%;
+  background: var(--nexora-surface-soft);
+  color: var(--nexora-muted);
+  transition: color .18s var(--nx-ease-out), background .18s var(--nx-ease-out), border-color .18s var(--nx-ease-out);
+}
+
+.nx-mic-btn:hover:not(:disabled) { border-color: rgba(98, 92, 245, .4); color: var(--nx-brand); }
+.nx-mic-btn:disabled { opacity: .5; }
+
+.nx-mic-btn.is-listening {
+  border-color: transparent;
+  background: linear-gradient(135deg, #f0516d, #e03e5c);
+  color: #fff;
+  animation: nx-mic-ring 1.4s ease-out infinite;
+}
+
+@keyframes nx-mic-ring {
+  0% { box-shadow: 0 0 0 0 rgba(224, 62, 92, .45); }
+  100% { box-shadow: 0 0 0 14px rgba(224, 62, 92, 0); }
+}
+
+.nx-mic-icon { display: grid; place-items: center; }
+
+.nx-dictation-chip {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding-inline: 11px;
+  border: 1px solid var(--nexora-line);
+  border-radius: 99px;
+  background: transparent;
+  color: var(--nexora-muted);
+  font-size: 11px;
+  font-weight: 700;
+  transition: border-color .16s var(--nx-ease-out), color .16s var(--nx-ease-out), background .16s var(--nx-ease-out);
+}
+
+.nx-dictation-chip:hover:not(:disabled) { border-color: rgba(98, 92, 245, .4); color: var(--nx-brand); }
+.nx-dictation-chip.is-on { border-color: rgba(98, 92, 245, .35); background: var(--nx-brand-soft); color: var(--nx-brand-strong); }
+.nx-dictation-chip:disabled { opacity: .5; }
+
+.nx-dictation-level {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 3px;
+  height: 22px;
+  flex: 0 0 auto;
+}
+
+.nx-dictation-level span {
+  width: 3.5px;
+  height: 16px;
+  border-radius: 99px;
+  background: linear-gradient(180deg, #f0627f, #e03e5c);
+  transform-origin: center;
+  transition: transform .09s linear;
+}
+
+.nx-dictation-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: min(100%, 780px);
+  margin-inline: auto;
+  padding: 9px 14px;
+  border: 1px solid rgba(224, 62, 92, .25);
+  border-radius: 14px;
+  background: rgba(224, 62, 92, .07);
+  color: var(--nexora-ink);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.nx-dictation-error { color: #c04545; font-weight: 600; }
+
+.nx-dictation-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #e03e5c;
+  animation: nx-status-blink .9s ease-in-out infinite;
+}

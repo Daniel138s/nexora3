@@ -1,0 +1,8 @@
+apps/web/src/features/assistant/use-speech-recognition.ts
+apps/web/src/components/product/assistant-page.tsx
+apps/web/src/app/chat-motion.css
+apps/api/src/config/version.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_65_CHAT_VOICE_MOTION_FA.md
+NEXORA_V18_65_CHANGED_FILES.txt

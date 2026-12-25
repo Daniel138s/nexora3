@@ -1,4 +1,8 @@
-## Current frontend — v18.64.0 / Chat Motion Redesign
+## Current frontend — v18.65.0 / Chat Voice Dictation + Amplified Motion
+
+Voice dictation from the v18.62 assistant branch was ported into the redesigned chat: a mic button in the composer with a pulsing recording ring, live loudness bars, a Persian-first language switch (persisted), optional auto-send, an interim-transcript status line, and localized error messages (the button only appears in secure contexts with Web Speech support). Motion was also amplified: bouncy spring entrances with overshoot for messages and cards, a rotating conic ring and float loop on the welcome orb, animated ambient gradient blobs, staggered context cards, and prompt chips that collapse with an animated height transition once typing starts. See `NEXORA_V18_65_CHAT_VOICE_MOTION_FA.md`.
+
+## Previous frontend — v18.64.0 / Chat Motion Redesign
 
 The assistant chat page (`/assistant`) was fully redesigned with motion-driven micro-interactions: spring-animated message entrances, staggered welcome prompt cards, an animated conversation switch indicator, a floating glass composer with focus glow, a sliding workspace-context panel, and a pulsing streaming orb. A new scoped stylesheet (`apps/web/src/app/chat-motion.css`, namespace `.nx-chat-*`) replaces the layered legacy overrides for this page, with full RTL support, dark-theme variants, responsive layouts, and `prefers-reduced-motion` handling. No data logic changed — sending, streaming, history, rename/delete, regeneration, and action approval all behave exactly as before. See `NEXORA_V18_64_CHAT_REDESIGN_FA.md`.
 

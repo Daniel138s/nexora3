@@ -18,6 +18,8 @@ import {
   History,
   ListChecks,
   LoaderCircle,
+  Mic,
+  MicOff,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -43,6 +45,7 @@ import {
   useRejectAction,
   useRenameConversation,
 } from "@/features/ai/queries";
+import { useSpeechRecognition } from "@/features/assistant/use-speech-recognition";
 import { api } from "@/lib/api/client";
 import type { PendingAction, Project, StoredChatMessage } from "@/lib/api/types";
 import { useLanguage } from "@/components/i18n/language-provider";
@@ -189,7 +192,18 @@ function toolDisplayLabel(tool: string, t: (fa: string, en: string) => string): 
   return labels[tool] ?? tool.replace(/_/g, " ");
 }
 
+function dictationErrorMessage(code: string, t: (fa: string, en: string) => string): string {
+  if (code === "not-allowed" || code === "service-not-allowed") {
+    return t("دسترسی میکروفن رد شد. از تنظیمات مرورگر اجازهٔ میکروفن را بده.", "Microphone access was blocked. Allow the microphone in your browser settings.");
+  }
+  if (code === "no-speech") return t("صدایی شنیده نشد؛ دوباره تلاش کن.", "No speech was detected. Try again.");
+  if (code === "network") return t("اتصال سرویس تشخیص قطع شد.", "The speech service connection failed.");
+  if (code === "audio-capture") return t("میکروفنی پیدا نشد.", "No microphone was found.");
+  return t("دیکته در دسترس نیست؛ متن را تایپ کن.", "Dictation is unavailable; please type instead.");
+}
+
 const nxSpring = { type: "spring", stiffness: 320, damping: 30 } as const;
+const nxSpringBouncy = { type: "spring", stiffness: 260, damping: 20 } as const;
 
 const nxStagger: Variants = {
   hidden: {},
@@ -411,9 +425,9 @@ export function AssistantProductPage() {
     }
   }
 
-  async function submit(event?: FormEvent) {
+  async function submit(event?: FormEvent, override?: string) {
     event?.preventDefault();
-    const value = message.trim();
+    const value = (override ?? message).trim();
     if (!value || chat.isPending || createConversation.isPending) return;
 
     const controller = new AbortController();
@@ -616,16 +630,46 @@ export function AssistantProductPage() {
     }
   }
 
+  // Browser-native dictation (ported from the v18.62 assistant branch): the transcript
+  // is appended to the draft — never sent automatically unless the user opted in.
+  const messageRef = useRef(message);
+  messageRef.current = message;
+  const chatPendingRef = useRef(chat.isPending);
+  chatPendingRef.current = chat.isPending;
+  const createPendingRef = useRef(createConversation.isPending);
+  createPendingRef.current = createConversation.isPending;
+  const [embeddedPreview] = useState(() => typeof window !== "undefined" && window.self !== window.top);
+  const [autoSendDictation, setAutoSendDictation] = useState(false);
+  const autoSendRef = useRef(autoSendDictation);
+  autoSendRef.current = autoSendDictation;
+  // Dictation language is explicit and Persian-first: the UI locale defaults to "en", so
+  // deriving the recogniser language from it made Persian speech transcribe as gibberish.
+  const [dictationLang, setDictationLang] = useState<"fa-IR" | "en-US">(() => {
+    if (typeof window === "undefined") return "fa-IR";
+    return window.localStorage.getItem("nexora-dictation-lang") === "en-US" ? "en-US" : "fa-IR";
+  });
+  useEffect(() => {
+    window.localStorage.setItem("nexora-dictation-lang", dictationLang);
+  }, [dictationLang]);
+  const dictation = useSpeechRecognition({
+    lang: dictationLang,
+    onText: (text) => {
+      const next = messageRef.current.trim() ? `${messageRef.current.trim()} ${text}` : text;
+      setMessage(next);
+      if (autoSendRef.current && !chatPendingRef.current && !createPendingRef.current) void submit(undefined, next);
+    },
+  });
+
   const busy = chat.isPending || createConversation.isPending;
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="nx-chat-page">
-        <div className={`nx-chat-shell ${contextOpen ? "has-context" : ""}`}>
+        <motion.div className={`nx-chat-shell ${contextOpen ? "has-context" : ""}`} initial={{ opacity: 0, y: 18, scale: 0.992 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...nxSpringBouncy, delay: 0.04 }}>
           <aside id="assistant-conversation-sidebar" className="nx-chat-sidebar" aria-label={t("گفتگوهای قبلی", "Conversation history")}>
             <div className="nx-side-top">
               <label className="nx-search"><Search size={15} /><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
-              <motion.button type="button" className="nx-new-chat" disabled={busy} onClick={newChat} whileTap={{ scale: 0.97 }}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</motion.button>
+              <motion.button type="button" className="nx-new-chat" disabled={busy} onClick={newChat} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={nxSpring}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</motion.button>
             </div>
             <div className="nx-conv-list">
               {conversations.isPending ? <p className="nx-side-empty"><LoaderCircle size={15} className="assistant-spin" />{t("در حال بارگذاری…", "Loading conversations…")}</p> : conversations.isError ? <div className="nx-side-empty"><p>{t("تاریخچه بارگذاری نشد.", "Could not load history.")}</p><button type="button" onClick={() => void conversations.refetch()}>{t("تلاش دوباره", "Try again")}</button></div> : conversationGroups.length ? conversationGroups.map((group) => (
@@ -655,7 +699,7 @@ export function AssistantProductPage() {
           <section className="nx-chat-main">
             <div className="nx-chat-head">
               <div className="nx-head-id">
-                <span className="nx-orb nx-orb-sm"><Sparkles size={17} /></span>
+                <motion.span className="nx-orb nx-orb-sm" whileHover={{ rotate: 10, scale: 1.08 }} whileTap={{ scale: 0.94 }} transition={nxSpring}><Sparkles size={17} /></motion.span>
                 <div className="nx-head-copy"><h1>NEXORA AI Assistant</h1><p>{t("دستیار شخصی تو برای برنامه‌ریزی و پیش‌بردن کارها.", "Your personal productivity partner.")}</p></div>
               </div>
               <div className="nx-head-tools">
@@ -676,13 +720,13 @@ export function AssistantProductPage() {
                 <AnimatePresence mode="wait">
                   {!conversationId && !pendingQuestion && (
                     <motion.div key="nx-welcome" className="nx-welcome" initial="hidden" animate="show" exit={{ opacity: 0, y: -10, transition: { duration: 0.18 } }} variants={nxStagger}>
-                      <motion.span className="nx-welcome-orb" variants={nxFadeUp} animate={{ y: [0, -6, 0] }} transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}><Sparkles size={27} /></motion.span>
+                      <motion.span variants={nxFadeUp}><motion.span className="nx-welcome-orb" animate={{ y: [0, -8, 0], rotate: [0, 3, 0] }} transition={{ duration: 4.5, repeat: Infinity, ease: "easeInOut" }}><Sparkles size={27} /></motion.span></motion.span>
                       <motion.p className="nx-eyebrow" variants={nxFadeUp}>NEXORA INTELLIGENCE</motion.p>
                       <motion.h2 className="nx-welcome-title" variants={nxFadeUp}>{t("از کجا شروع کنیم؟", "What would you like to work on?")}</motion.h2>
                       <motion.p className="nx-welcome-copy" variants={nxFadeUp}>{t("درباره وظایف، پروژه‌ها یا برنامه‌ات بپرس. NEXORA فقط از اطلاعاتی استفاده می‌کند که در فضای کاری به آن دسترسی دارد.", "Ask about your tasks, projects or schedule. NEXORA uses only the workspace information it can access.")}</motion.p>
                       <motion.div className="nx-prompt-grid" variants={nxStagger}>
                         {promptSuggestions.map((suggestion) => (
-                          <motion.button key={suggestion.label} type="button" className="nx-prompt-card" disabled={busy} variants={nxFadeUp} whileHover={{ y: -3 }} whileTap={{ scale: 0.98 }} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}>
+                          <motion.button key={suggestion.label} type="button" className="nx-prompt-card" disabled={busy} variants={nxFadeUp} whileHover={{ y: -4, scale: 1.02 }} transition={nxSpringBouncy} whileTap={{ scale: 0.98 }} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}>
                             <span className="nx-prompt-icon">{suggestion.icon}</span><strong>{suggestion.label}</strong><ArrowRight size={14} className="nx-prompt-arrow" />
                           </motion.button>
                         ))}
@@ -692,8 +736,8 @@ export function AssistantProductPage() {
                 </AnimatePresence>
 
                 {(messages.data ?? []).filter((item) => item.id !== regeneratingMessageId).map((item, index) => (
-                  <motion.div key={item.id} className={`nx-row ${item.role === "user" ? "is-user" : "is-assistant"}`} initial={{ opacity: 0, y: 14, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...nxSpring, delay: Math.min(index * 0.02, 0.25) }}>
-                    {item.role === "assistant" && <span className="nx-orb"><Sparkles size={16} /></span>}
+                  <motion.div key={item.id} className={`nx-row ${item.role === "user" ? "is-user" : "is-assistant"}`} initial={{ opacity: 0, y: 18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...nxSpringBouncy, delay: Math.min(index * 0.03, 0.3) }}>
+                    {item.role === "assistant" && <motion.span className="nx-orb" whileHover={{ scale: 1.12, rotate: -6 }} transition={nxSpringBouncy}><Sparkles size={16} /></motion.span>}
                     <div className="nx-msg">
                       <div className="nx-meta">
                         <strong>{item.role === "assistant" ? "NEXORA" : user?.name ?? t("شما", "You")}</strong>
@@ -709,7 +753,7 @@ export function AssistantProductPage() {
                 ))}
 
                 {pendingQuestion && (
-                  <motion.div key="nx-pending-user" className="nx-row is-user" initial={{ opacity: 0, y: 14, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpring}>
+                  <motion.div key="nx-pending-user" className="nx-row is-user" initial={{ opacity: 0, y: 18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
                     <div className="nx-msg">
                       <div className="nx-meta"><strong>{user?.name ?? t("شما", "You")}</strong><time>{t("اکنون", "Just now")}</time></div>
                       <div className="nx-bubble-user"><p dir="auto">{pendingQuestion}</p></div>
@@ -718,7 +762,7 @@ export function AssistantProductPage() {
                 )}
 
                 {(streamedAnswer || chat.isPending) && (
-                  <motion.div key="nx-streaming" className="nx-row is-assistant" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={nxSpring}>
+                  <motion.div key="nx-streaming" className="nx-row is-assistant" initial={{ opacity: 0, y: 14, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
                     <span className="nx-orb nx-orb-live"><Sparkles size={16} /></span>
                     <div className="nx-msg">
                       <div className="nx-meta"><strong>NEXORA</strong><time>{t("اکنون", "Just now")}</time></div>
@@ -754,7 +798,7 @@ export function AssistantProductPage() {
                       const details = actionDetailRows(action.args, action.preview, locale, timezone);
                       const isReviewing = reviewActionId === action.id;
                       return (
-                        <motion.article className="nx-action-card" key={action.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={nxSpring}>
+                        <motion.article className="nx-action-card" key={action.id} initial={{ opacity: 0, y: 16, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
                           <div className="nx-action-copy">
                             <div className="nx-action-title-row"><strong>{action.summary}</strong><ProductBadge tone={action.status === "executing" ? "blue" : "amber"}>{action.status === "executing" ? t("در حال اجرا", "Executing") : t("نیازمند تأیید", "Needs approval")}</ProductBadge></div>
                             <p>{t("پیشنهاد آماده شده؛ قبل از اجرا جزئیات را مرور کن.", "Prepared proposal. Review the details before applying it.")}</p>
@@ -784,25 +828,63 @@ export function AssistantProductPage() {
             </div>
 
             <div className="nx-composer-area">
-              <div className="nx-chips">
-                {promptSuggestions.map((suggestion) => (
-                  <motion.button key={suggestion.label} type="button" className="nx-chip" disabled={busy} whileTap={{ scale: 0.96 }} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}>
-                    <span>{suggestion.icon}</span>{suggestion.label}
-                  </motion.button>
-                ))}
-              </div>
-              <motion.form className="nx-composer" onSubmit={(event) => void submit(event)} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ ...nxSpring, delay: 0.08 }}>
+              <AnimatePresence initial={false}>
+                {!message.trim() && (
+                  <motion.div key="nx-chips" className="nx-chips" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.3, ease: [0.4, 0, 0.2, 1] }}>
+                    {promptSuggestions.map((suggestion) => (
+                      <motion.button key={suggestion.label} type="button" className="nx-chip" disabled={busy} whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.96 }} transition={nxSpring} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}>
+                        <span>{suggestion.icon}</span>{suggestion.label}
+                      </motion.button>
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <motion.form className="nx-composer" onSubmit={(event) => void submit(event)} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...nxSpringBouncy, delay: 0.08 }}>
                 <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={busy} />
+                {dictation.supported && dictation.listening && (
+                  <span className="nx-dictation-level" aria-hidden="true">
+                    {[0.45, 1, 0.7].map((factor, index) => (
+                      <span key={index} style={{ transform: `scaleY(${Math.max(0.12, dictation.level * factor)})` }} />
+                    ))}
+                  </span>
+                )}
+                {dictation.supported && (
+                  <button type="button" className="nx-dictation-chip" onClick={() => setDictationLang((current) => (current === "fa-IR" ? "en-US" : "fa-IR"))} disabled={busy || dictation.listening} aria-label={t("زبان دیکته", "Dictation language")} title={t("زبان دیکته", "Dictation language")}>{dictationLang === "fa-IR" ? "فارسی" : "EN"}</button>
+                )}
+                {dictation.supported && (
+                  <button type="button" className={`nx-dictation-chip${autoSendDictation ? " is-on" : ""}`} onClick={() => setAutoSendDictation((current) => !current)} disabled={busy} aria-pressed={autoSendDictation} aria-label={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")} title={t("ارسال خودکار پس از دیکته", "Auto-send after dictation")}>{autoSendDictation ? t("خودکار", "Auto") : t("دستی", "Manual")}</button>
+                )}
+                {dictation.supported && (
+                  <motion.button type="button" className={`nx-mic-btn${dictation.listening ? " is-listening" : ""}`} onClick={dictation.toggle} disabled={busy && !dictation.listening} whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.9 }} transition={nxSpring} aria-label={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")} aria-pressed={dictation.listening} title={dictation.listening ? t("پایان دیکته", "Stop dictation") : t("دیکته صوتی", "Voice dictation")}>
+                    <AnimatePresence mode="wait" initial={false}>
+                      {dictation.listening ? <motion.span key="mic-off" className="nx-mic-icon" initial={{ opacity: 0, scale: 0.5, rotate: -25 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.5 }}><MicOff size={17} /></motion.span> : <motion.span key="mic" className="nx-mic-icon" initial={{ opacity: 0, scale: 0.5, rotate: 25 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.5 }}><Mic size={17} /></motion.span>}
+                    </AnimatePresence>
+                  </motion.button>
+                )}
                 {chat.isPending ? (
                   <motion.button type="button" className="nx-send is-stop" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")} whileTap={{ scale: 0.88 }}><Square size={14} fill="currentColor" /></motion.button>
                 ) : (
-                  <motion.button type="submit" className="nx-send" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")} whileHover={{ scale: 1.07 }} whileTap={{ scale: 0.88 }} transition={nxSpring}>
+                  <motion.button type="submit" className="nx-send" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")} whileHover={{ scale: 1.12 }} whileTap={{ scale: 0.88 }} transition={nxSpringBouncy}>
                     <AnimatePresence mode="wait" initial={false}>
                       {createConversation.isPending ? <motion.span key="loading" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }}><LoaderCircle size={17} className="assistant-spin" /></motion.span> : <motion.span key="send" initial={{ opacity: 0, scale: 0.6, rotate: -30 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.6 }}><ArrowUp size={17} /></motion.span>}
                     </AnimatePresence>
                   </motion.button>
                 )}
               </motion.form>
+              <AnimatePresence initial={false}>
+                {(dictation.listening || dictation.interim || dictation.error) && (
+                  <motion.div key="nx-dictation-status" className="nx-dictation-status" role="status" aria-live="polite" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={nxSpring}>
+                    {dictation.error ? (
+                      <span className="nx-dictation-error" role="alert">{dictationErrorMessage(dictation.error, t)}{embeddedPreview ? t(" — این صفحه داخل قاب پیش‌نمایش است؛ میکروفن در تب جدید بهتر کار می‌کند.", " — this page is inside a preview frame; the microphone works better in a new tab.") : ""}</span>
+                    ) : (
+                      <>
+                        <span className="nx-dictation-dot" aria-hidden="true" />
+                        <span>{dictation.interim || t("در حال شنیدن… صحبت کن", "Listening… speak now")}</span>
+                      </>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
               <div className="nx-composer-caption">
                 <span>{t("Enter برای ارسال · Shift + Enter برای خط جدید", "Enter to send · Shift + Enter for a new line")}</span>
                 <span><Sparkles size={13} />{t("تغییرات فقط با تأیید تو اجرا می‌شوند", "Actions require your approval")}</span>
@@ -850,7 +932,7 @@ export function AssistantProductPage() {
               </motion.aside>
             )}
           </AnimatePresence>
-        </div>
+        </motion.div>
       <Dialog open={Boolean(renameConversationId)} onClose={() => { setRenameConversationId(null); setDialogError(null); }} title={t("تغییر نام گفتگو", "Rename conversation")} description={t("یک عنوان کوتاه و قابل تشخیص انتخاب کن.", "Choose a short, recognizable title.")} size="sm" footer={<><button type="button" className="product-btn" onClick={() => { setRenameConversationId(null); setDialogError(null); }}>{t("انصراف", "Cancel")}</button><button type="submit" form="assistant-rename-form" className="product-btn primary" disabled={!renameTitle.trim() || renameConversation.isPending}>{renameConversation.isPending ? t("در حال ذخیره…", "Saving…") : t("ذخیره عنوان", "Save title")}</button></>}>
         <form id="assistant-rename-form" onSubmit={(event) => void saveConversationName(event)} className="assistant-rename-form"><label htmlFor="assistant-rename-title">{t("عنوان گفتگو", "Conversation title")}</label><input id="assistant-rename-title" value={renameTitle} maxLength={120} onChange={(event) => setRenameTitle(event.target.value)} autoFocus /><small>{renameTarget?.messageCount ?? 0} {t("پیام در این گفتگو", "messages in this conversation")}</small>{dialogError && <p className="assistant-dialog-error-v14" role="alert">{dialogError}</p>}</form>
       </Dialog>
