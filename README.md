@@ -1,4 +1,8 @@
-## Current backend fix — v18.71.0 / Today-Summary False-Empty Fix
+## Current frontend — v18.72.0 / Chat Spacing Fixes
+
+Spacing pass from the v18.71 screenshot review: the composer caption is now one centred line (hint with dictation tools adjacent) instead of hint pinned left / tools pinned right across the full 768px column; turn rhythm tightened (28px gaps, more air under the header); the conversation list ends cleanly with bottom padding, a soft fade at the viewport edge and a solid footer rows tuck under; the app rail gained scroll-end breathing room so expanded More items never kiss the account divider, with slightly tighter section spacing. See `NEXORA_V18_72_SPACING_FA.md`.
+
+## Previous backend fix — v18.71.0 / Today-Summary False-Empty Fix
 
 Fixed a bug where "Summarize my most important tasks for today based on due dates and priority" made the assistant claim it had no access to an empty task list. The deterministic chat prefetch treated ranking wording ("most important", "based on priority") as a `priority=high` filter; with no high-priority tasks the injected slice was empty. Prefetch now filters by priority only on explicit wording ("high-priority"/"urgent"), fetches a wider unfiltered candidate set for ranking/summary requests, and retries any empty priority-filtered task slice without the filter (with an explanatory note) so a filtered-empty result can never be reported as an empty or inaccessible list. Regression tests cover the exact reported sentence in English and Persian. See `NEXORA_V18_71_TODAY_SUMMARY_FIX_FA.md`.
 

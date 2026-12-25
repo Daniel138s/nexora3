@@ -160,3 +160,12 @@
 :root[data-theme="dark"] .sidebar-account-menu button:hover { background: rgba(255, 255, 255, .06); }
 :root[data-theme="dark"] .app-sidebar a:focus-visible,
 :root[data-theme="dark"] .app-sidebar button:focus-visible { outline-color: rgba(255, 255, 255, .45); }
+
+/* ---------- v18.72: rail spacing fixes ---------- */
+
+/* Scroll-end breathing room so the last nav item never kisses the
+   account divider when the More section is expanded. */
+.sidebar-navigation { padding-bottom: 14px; }
+.sidebar-workspaces { margin-top: 16px; }
+.sidebar-more { margin-top: 10px; }
+.sidebar-section-heading { min-height: 24px; }
