@@ -3,7 +3,7 @@ import { logger } from "../../infrastructure/logger.js";
 import { toLocalIsoDateTime } from "../../common/utils/time.js";
 import { aiGateway } from "./gateway.js";
 import { normalizeDialogueText, type DialogueMessage, type DialogueFrame } from "./dialogue-intelligence.js";
-import { isConservativeSpellingCorrection } from "./intent-typo-detection.js";
+import { hasNearMissIntentCue, isConservativeSpellingCorrection } from "./intent-typo-detection.js";
 import type { DialogueState } from "./dialogue-state.js";
 import type { SemanticIntentFrame } from "./semantic-intent.js";
 
@@ -50,7 +50,7 @@ export const conversationUnderstandingSchema = z.object({
 export type ConversationUnderstanding = z.infer<typeof conversationUnderstandingSchema>;
 
 /** Hard latency cap for the interpretation call: on timeout the turn fails open to deterministic routing. */
-export const UNDERSTANDING_TIMEOUT_MS = 4_000;
+export const UNDERSTANDING_TIMEOUT_MS = 3_000;
 
 export type ConversationUnderstandingInput = {
   userId: string;
@@ -198,6 +198,26 @@ export function shouldUseConversationUnderstanding(input: {
     && !input.frame.referencesPreviousContext
     && !input.frame.assistantAskedQuestion;
   if (purelyConversational) return false;
+  // Fully unresolved hints (general route, unknown action, no concrete
+  // domain, no temporal reference) give interpretation nothing to gate: the
+  // agent-first fallback (broad prefetch + catalog + model-chosen tools)
+  // already handles these turns. Measured on the deployed model, the
+  // structured understanding call never returns usable output within budget
+  // (repeated timeouts / invalid outputs in production logs), so escalating
+  // here is pure latency. Temporal fragments, unparsed entity cues and
+  // clarification chains still escalate below, as do near-miss spellings in
+  // short fragment-like messages (where a typo may be the whole intent
+  // signal; in longer messages the chat model reads through typos anyway).
+  const nearMissBlocksSkip = latest.split(/\s+/).filter(Boolean).length <= 8
+    && hasNearMissIntentCue(latest);
+  const unresolvedHint = hint.route === "general_assistance"
+    && hint.action === "unknown"
+    && hint.domains.length === 0
+    && !hint.hasTemporalReference
+    && !input.frame.assistantAskedQuestion
+    && !input.hasUnparsedEntityCue
+    && !nearMissBlocksSkip;
+  if (unresolvedHint) return false;
   // Confidently resolved requests (deterministic hint at high confidence
   // with a concrete route) gain little from interpretation: slots/gating
   // fall back to the deterministic extractors — the same proven path used

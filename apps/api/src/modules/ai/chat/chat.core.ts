@@ -81,6 +81,23 @@ import {
 
 const MAX_TOOL_ROUNDS = 5;
 const MAX_TOOL_RESULT_CHARS = 4500;
+/** Schemas (beyond prefetched reads) loaded up front in progressive mode so
+ * common planning/construction turns reach their tools in round one instead
+ * of spending a whole model round-trip on load_tools. Loading a schema
+ * grants nothing: the model still chooses, and Zod/approval still gate
+ * execution. */
+const CORE_TOOL_PRELOAD = [
+  "search_workspace",
+  "get_my_work_next_actions",
+  "propose_goal_plan",
+  "goal_intelligence",
+  "propose_schedule",
+  "create_task",
+  "update_task",
+  "create_routine",
+  "create_goal",
+  "list_notifications",
+] as const;
 /**
  * Reserve for tool rounds that append capped tool results (and short
  * repair suffixes) after the initial prompt is fitted: the fitted first
@@ -1198,9 +1215,15 @@ async function completeChat(
     // Schemas for tools whose results are already prefetched into context are
     // loaded up front: the model commonly chains from those ids, and this
     // keeps the common read/grounding flow at a single round-trip instead of
-    // spending one on load_tools first. All other tools still load on demand.
+    // spending one on load_tools first. A core set of planning/construction
+    // schemas is preloaded for the same reason (production turns repeatedly
+    // burned a full round-trip loading exactly those). All other tools still
+    // load on demand; the model still chooses every call.
     for (const item of prefetched) {
       if (item.ok && allowedToolNames.has(String(item.tool))) loadedToolNames.add(String(item.tool));
+    }
+    for (const name of CORE_TOOL_PRELOAD) {
+      if (allowedToolNames.has(name)) loadedToolNames.add(name);
     }
   }
   const today = toLocalIsoDate(now, user.timezone);
