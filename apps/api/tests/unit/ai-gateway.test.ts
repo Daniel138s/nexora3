@@ -250,6 +250,22 @@ describe("AiGateway", () => {
     expect(quotaLedger.recordFailure).not.toHaveBeenCalled();
   });
 
+  it("does not call a provider after the durable daily cost budget is exhausted", async () => {
+    const fake = makeProvider();
+    const budgetLedger = {
+      reserve: vi.fn(async () => { throw new AppError("cost budget", 429, { code: "AI_DAILY_COST_BUDGET_EXCEEDED" }); }),
+      recordSuccess: vi.fn(async () => undefined),
+      recordFailure: vi.fn(async () => undefined),
+    };
+    const gateway = new AiGateway({ resolveProvider: () => fake.provider, concurrencyGate: new AiConcurrencyGate(1), usageLedger: budgetLedger });
+
+    await expect(gateway.converse(USER_ID, "chat", {
+      system: "system", messages: [{ role: "user", text: "hello" }], tools: [],
+    })).rejects.toMatchObject({ statusCode: 429, code: "AI_DAILY_COST_BUDGET_EXCEEDED" });
+    expect(fake.converse).not.toHaveBeenCalled();
+    expect(budgetLedger.recordFailure).not.toHaveBeenCalled();
+  });
+
   it("converts unexpected provider errors to a safe application error", async () => {
     const fake = makeProvider();
     fake.converse.mockRejectedValueOnce(new Error("private provider response body"));

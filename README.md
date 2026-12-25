@@ -1,4 +1,8 @@
-## Current backend — v18.60.0 / Phase 60.1
+## Current backend — v18.63.0 / AI Daily Cost Budget Cap
+
+Each subscription plan can now cap a user's recorded AI spend per day (UTC) via `Plan.dailyAiCostMicrosUsd` (micro-USD; `0` = unlimited), optionally tightened by the platform ceiling `AI_USER_DAILY_COST_BUDGET_USD` (default `0` = off). When plan limits are enforced (`ENFORCE_PLAN_LIMITS=true`), the effective cap is the smallest positive value and is checked atomically at reservation time against already-recorded spend; exceeding it returns `429 AI_DAILY_COST_BUDGET_EXCEEDED` without consuming a request slot. Because spend is recorded after each provider call completes, one in-flight request may overshoot the cap by its own cost. Crossing `AI_COST_BUDGET_WARNING_PERCENT` (default 80) logs an `ai.cost_budget.warning` event, and `GET /billing/me` reports `usage.aiCostBudget` (`capMicrosUsd`, `percentUsed`, `warning`, `warningPercent`, `enforced`; `null` when no cap applies). Apply migration `20261224120000_plan_daily_ai_cost_cap` before deployment. See `NEXORA_V18_63_AI_COST_BUDGET_FA.md`.
+
+## Previous backend — v18.60.0 / Phase 60.1
 
 Agent Center model calls are now correlated to their durable `AgentRun` mission id. The AI cost baseline reports mission counts, pricing coverage and average recorded cost per completed mission. This is an observability-only change: model routing, prompts, tools, memory and execution behavior are unchanged. Apply migration `20261218100000_agent_run_ai_usage_correlation` before deployment. See `NEXORA_V18_60_PHASE60_BRAIN_FOUNDATION_FA.md`.
 

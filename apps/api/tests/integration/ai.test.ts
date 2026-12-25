@@ -2582,6 +2582,51 @@ describe("AI usage metering", () => {
     expect(daily.successCount).toBe(1);
   });
 
+  it("enforces the daily AI cost budget and reports it without consuming a request slot", async () => {
+    const { token, user } = await signUp();
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+
+    const subscription = await prisma.subscription.findFirstOrThrow({
+      where: { userId: user.id, status: { in: ["active", "trialing"] } },
+      include: { plan: { select: { id: true } } },
+    });
+    // $0.01/day plan cap: the seeded spend below already sits exactly at the cap.
+    await prisma.plan.update({ where: { id: subscription.plan.id }, data: { dailyAiCostMicrosUsd: 10_000 } });
+    try {
+      await prisma.aiUsageDaily.create({
+        data: { userId: user.id, day: today, costMicrosUsd: 10_000n },
+      });
+
+      const denied = await request(app)
+        .post(`${API}/ai/goals/clarify`)
+        .set(bearer(token))
+        .send({ goal: "This request must be rejected by the cost budget" });
+      expect(denied.status).toBe(429);
+      expect(denied.body.error?.code ?? denied.body.code).toBe("AI_DAILY_COST_BUDGET_EXCEEDED");
+
+      // A budget denial must not consume a request slot or change recorded spend.
+      const daily = await prisma.aiUsageDaily.findUniqueOrThrow({
+        where: { userId_day: { userId: user.id, day: today } },
+      });
+      expect(daily.requestCount).toBe(0);
+      expect(daily.costMicrosUsd).toBe(10_000n);
+
+      const summary = await request(app).get(`${API}/ai/usage`).set(bearer(token));
+      expect(summary.status).toBe(200);
+      expect(summary.body.data.limits).toMatchObject({
+        dailyCostBudgetMicrosUsd: "10000",
+        costBudgetEnforced: true,
+      });
+      expect(summary.body.data.today).toMatchObject({
+        costBudgetPercentUsed: 100,
+        costBudgetWarning: true,
+      });
+    } finally {
+      await prisma.plan.update({ where: { id: subscription.plan.id }, data: { dailyAiCostMicrosUsd: 0 } });
+    }
+  });
+
   it("prunes old detail events in bounded batches while retaining daily aggregates", async () => {
     const { user } = await signUp();
     const today = new Date();

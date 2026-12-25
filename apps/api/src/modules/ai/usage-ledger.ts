@@ -5,6 +5,12 @@ import { prisma } from "../../infrastructure/prisma.js";
 import { getEntitledPlan } from "../billing/entitlements.js";
 import { getAiProviders } from "./providers/index.js";
 import { calculateCostMicrosUsd, resolveAiModelPricing } from "./model-pricing.js";
+import {
+  costBudgetPercentUsed,
+  effectiveDailyCostBudgetMicros,
+  isCostBudgetWarning,
+  shouldWarnCostBudgetCrossing,
+} from "./cost-budget.js";
 
 export type AiUsageCorrelation = {
   gatewayRequestId?: string;
@@ -23,6 +29,8 @@ export type AiUsageReservation = {
   agentRunId?: string;
   routingProfile?: "fast" | "balanced" | "reasoning";
   attemptNumber?: number;
+  /** Effective daily cost cap resolved at reservation time; null = no cost cap configured. */
+  dailyCostBudgetMicrosUsd?: number | null;
 };
 
 export type AiUsagePricing = {
@@ -81,6 +89,14 @@ function toSafeUsd(micros: bigint): string {
  * per-user quota/accounting across API and worker processes. Redis is not used
  * for durable billing counters: database commits must remain authoritative.
  */
+function costBudgetExceededError(): AppError {
+  return new AppError(
+    "You have reached today's AI cost budget. AI requests resume tomorrow (UTC).",
+    429,
+    { code: "AI_DAILY_COST_BUDGET_EXCEEDED" },
+  );
+}
+
 export class AiUsageLedger {
   async reserve(userId: string, requestId: string, correlation: AiUsageCorrelation = {}): Promise<AiUsageReservation> {
     const day = utcDay();
@@ -105,21 +121,55 @@ export class AiUsageLedger {
     const plan = await getEntitledPlan(userId);
     // The platform setting is a hard safety ceiling; the user's plan may be lower.
     const dailyLimit = Math.min(env.AI_USER_DAILY_REQUEST_LIMIT, plan.dailyAiRequests);
+    // Same pattern for cost: the smallest positive platform/plan cap wins; null = no cost cap.
+    const costBudgetMicros = effectiveDailyCostBudgetMicros(plan.dailyAiCostMicrosUsd);
 
-    // One atomic UPSERT enforces the plan-aware daily cap across all replicas/processes.
+    // Cost is recorded after each request finishes, so the cap is checked against
+    // already-recorded spend; a single in-flight request may overshoot slightly.
+    if (costBudgetMicros !== null) {
+      const current = await prisma.aiUsageDaily.findUnique({
+        where: { userId_day: { userId, day } },
+        select: { costMicrosUsd: true },
+      });
+      if (current && current.costMicrosUsd >= BigInt(costBudgetMicros)) {
+        throw costBudgetExceededError();
+      }
+    }
+
+    // One atomic UPSERT enforces the plan-aware daily caps across all replicas/processes.
     // Each provider round is a billable model invocation and consumes one unit.
-    const reserved = await prisma.$queryRaw<Array<{ userId: string }>>`
-      INSERT INTO "AiUsageDaily" ("userId", "day", "requestCount", "successCount", "failedCount", "inputTokens", "outputTokens", "costMicrosUsd", "createdAt", "updatedAt")
-      SELECT ${userId}::uuid, ${day}::date, 1, 0, 0, 0, 0, 0, NOW(), NOW()
-      WHERE 1 <= ${dailyLimit}
-      ON CONFLICT ("userId", "day") DO UPDATE
-      SET "requestCount" = "AiUsageDaily"."requestCount" + 1,
-          "updatedAt" = NOW()
-      WHERE "AiUsageDaily"."requestCount" < ${dailyLimit}
-      RETURNING "userId"
-    `;
+    const reserved = costBudgetMicros === null
+      ? await prisma.$queryRaw<Array<{ userId: string }>>`
+        INSERT INTO "AiUsageDaily" ("userId", "day", "requestCount", "successCount", "failedCount", "inputTokens", "outputTokens", "costMicrosUsd", "createdAt", "updatedAt")
+        SELECT ${userId}::uuid, ${day}::date, 1, 0, 0, 0, 0, 0, NOW(), NOW()
+        WHERE 1 <= ${dailyLimit}
+        ON CONFLICT ("userId", "day") DO UPDATE
+        SET "requestCount" = "AiUsageDaily"."requestCount" + 1,
+            "updatedAt" = NOW()
+        WHERE "AiUsageDaily"."requestCount" < ${dailyLimit}
+        RETURNING "userId"
+      `
+      : await prisma.$queryRaw<Array<{ userId: string }>>`
+        INSERT INTO "AiUsageDaily" ("userId", "day", "requestCount", "successCount", "failedCount", "inputTokens", "outputTokens", "costMicrosUsd", "createdAt", "updatedAt")
+        SELECT ${userId}::uuid, ${day}::date, 1, 0, 0, 0, 0, 0, NOW(), NOW()
+        WHERE 1 <= ${dailyLimit}
+        ON CONFLICT ("userId", "day") DO UPDATE
+        SET "requestCount" = "AiUsageDaily"."requestCount" + 1,
+            "updatedAt" = NOW()
+        WHERE "AiUsageDaily"."requestCount" < ${dailyLimit}
+          AND "AiUsageDaily"."costMicrosUsd" < ${BigInt(costBudgetMicros)}
+        RETURNING "userId"
+      `;
 
     if (reserved.length === 0) {
+      // Distinguish which cap denied the reservation so the caller sees the right code.
+      const current = await prisma.aiUsageDaily.findUnique({
+        where: { userId_day: { userId, day } },
+        select: { costMicrosUsd: true },
+      });
+      if (costBudgetMicros !== null && current && current.costMicrosUsd >= BigInt(costBudgetMicros)) {
+        throw costBudgetExceededError();
+      }
       throw new AppError(
         "You have reached today's AI usage allowance. Please try again tomorrow.",
         429,
@@ -127,7 +177,7 @@ export class AiUsageLedger {
       );
     }
 
-    return { userId, requestId, day, ...metadata };
+    return { userId, requestId, day, dailyCostBudgetMicrosUsd: costBudgetMicros, ...metadata };
   }
 
   async recordSuccess(reservation: AiUsageReservation, result: AiUsageResult): Promise<void> {
@@ -138,6 +188,12 @@ export class AiUsageLedger {
     } as const;
     const cost = calculateCostMicrosUsd(result.inputTokens, result.outputTokens, pricing);
     await prisma.$transaction(async (tx) => {
+      // Read the previous cost inside the same transaction so the near-limit
+      // warning fires only on the request that crosses the threshold.
+      const previous = await tx.aiUsageDaily.findUnique({
+        where: { userId_day: { userId: reservation.userId, day: reservation.day } },
+        select: { costMicrosUsd: true },
+      });
       await tx.aiUsageDaily.update({
         where: { userId_day: { userId: reservation.userId, day: reservation.day } },
         data: {
@@ -147,6 +203,21 @@ export class AiUsageLedger {
           costMicrosUsd: { increment: cost },
         },
       });
+      const budgetMicros = reservation.dailyCostBudgetMicrosUsd ?? null;
+      const beforeCost = previous?.costMicrosUsd ?? 0n;
+      if (shouldWarnCostBudgetCrossing(beforeCost, beforeCost + cost, budgetMicros, env.AI_COST_BUDGET_WARNING_PERCENT)) {
+        logger.warn(
+          {
+            event: "ai.cost_budget.warning",
+            userId: reservation.userId,
+            day: reservation.day.toISOString().slice(0, 10),
+            costMicrosUsd: (beforeCost + cost).toString(),
+            budgetMicrosUsd: budgetMicros,
+            warningPercent: env.AI_COST_BUDGET_WARNING_PERCENT,
+          },
+          "AI daily cost budget warning threshold reached",
+        );
+      }
       await tx.aiUsageEvent.create({
         data: {
           requestId: reservation.requestId,
@@ -285,10 +356,17 @@ export class AiUsageLedger {
     const costMicrosUsd = current?.costMicrosUsd ?? 0n;
     const plan = await getEntitledPlan(userId);
     const effectiveDailyLimit = Math.min(env.AI_USER_DAILY_REQUEST_LIMIT, plan.dailyAiRequests);
+    const costBudgetMicros = effectiveDailyCostBudgetMicros(plan.dailyAiCostMicrosUsd);
 
     return {
       period: { day: today.toISOString().slice(0, 10), timezone: "UTC" },
-      limits: { dailyModelRequests: effectiveDailyLimit, planCode: plan.code },
+      limits: {
+        dailyModelRequests: effectiveDailyLimit,
+        planCode: plan.code,
+        dailyCostBudgetMicrosUsd: costBudgetMicros === null ? null : String(costBudgetMicros),
+        costBudgetWarningPercent: env.AI_COST_BUDGET_WARNING_PERCENT,
+        costBudgetEnforced: env.ENFORCE_PLAN_LIMITS && costBudgetMicros !== null,
+      },
       today: {
         requests: current?.requestCount ?? 0,
         successfulRequests: current?.successCount ?? 0,
@@ -298,6 +376,10 @@ export class AiUsageLedger {
         outputTokens: outputTokens.toString(),
         totalTokens: (inputTokens + outputTokens).toString(),
         costUsd: toSafeUsd(costMicrosUsd),
+        costBudgetPercentUsed: costBudgetMicros === null ? null : costBudgetPercentUsed(costMicrosUsd, costBudgetMicros),
+        costBudgetWarning: costBudgetMicros === null
+          ? null
+          : isCostBudgetWarning(costMicrosUsd, costBudgetMicros, env.AI_COST_BUDGET_WARNING_PERCENT),
         // Call the daily cost total fully configured only when every active chat and Agent Center profile has a rate.
         costConfigured: (["fast", "balanced", "reasoning"] as const).every((profile) =>
           (["chat", "agent"] as const).every((purpose) =>
