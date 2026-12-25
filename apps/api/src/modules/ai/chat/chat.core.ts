@@ -87,6 +87,8 @@ const MAX_TOOL_RESULT_CHARS = 4500;
  * request must leave room for every later round of the same turn.
  */
 const CHAT_CONTEXT_FIT_RESERVE_CHARS = MAX_TOOL_ROUNDS * MAX_TOOL_RESULT_CHARS + 5000;
+/** Headroom for schemas loaded mid-turn under progressive disclosure, so budget fitting does not need to reserve the whole catalog. */
+const TOOL_SCHEMA_GROWTH_RESERVE_CHARS = 16_000;
 const ACTION_TTL_MS = 24 * 60 * 60 * 1000;
 const TASK_ACTION_EXECUTION_LEASE_MS = 2 * 60 * 1000;
 const VERSIONED_TASK_ACTIONS = new Set(["update_task", "delete_task"]);
@@ -1035,6 +1037,7 @@ async function completeChat(
         semanticHint: deterministicSemanticIntent,
         state: dialogueStateForUnderstanding,
         conversationTurnId,
+        signal,
       })
     : null;
   if (turnAnalysis) turnAnalysis.conversationUnderstanding = conversationUnderstanding;
@@ -1194,7 +1197,7 @@ async function completeChat(
   const modelRouting = chooseChatModelProfile({
     intent,
     text: latestTurnText,
-    toolCount: names.length,
+    toolCount: progressiveLoading ? 1 : names.length,
     historyMessages: baseModelHistory.length,
     hasContinuity: dialogueFrame.referencesPreviousContext,
     domainCount: currentTurnSemanticIntent.domains.length,
@@ -1363,16 +1366,17 @@ async function completeChat(
   // memories and workspace snapshots can grow with user data; optional
   // evidence is dropped first and the base prompt is always kept. The
   // reserve covers capped tool results appended by later rounds.
+  const fitTools = progressiveLoading ? [loadToolsDefinition()] : tools;
   const preliminaryAttribution = buildPromptAttribution({
     system,
     segments: systemSegments,
     messages: conversation,
-    tools,
+    tools: fitTools,
   });
   const promptFit = fitChatPromptToBudget({
     segments: systemSegments,
     nonSystemChars: preliminaryAttribution.historyChars + preliminaryAttribution.toolSchemaChars,
-    maxInputChars: env.AI_MAX_INPUT_CHARS - CHAT_CONTEXT_FIT_RESERVE_CHARS,
+    maxInputChars: env.AI_MAX_INPUT_CHARS - CHAT_CONTEXT_FIT_RESERVE_CHARS - (progressiveLoading ? TOOL_SCHEMA_GROWTH_RESERVE_CHARS : 0),
   });
   if (promptFit.fitted) {
     systemSegments = promptFit.segments;
@@ -1389,7 +1393,7 @@ async function completeChat(
     system,
     segments: systemSegments,
     messages: conversation,
-    tools,
+    tools: fitTools,
   });
   const pendingActionIds: string[] = [];
   // Writes queued this turn that are genuinely waiting for approval.

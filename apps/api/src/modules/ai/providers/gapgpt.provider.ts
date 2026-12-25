@@ -91,7 +91,7 @@ export class GapGptProvider implements AiProvider {
       tool_choice: { type: "function", function: { name: request.name } },
       parallel_tool_calls: false,
       ...this.reasoningParams(),
-    });
+    }, request.signal);
 
     const call = firstChoice(response).message?.tool_calls?.find(
       (item) => item.function?.name === request.name,

@@ -214,6 +214,13 @@ describe("model-assisted conversational understanding", () => {
     expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state })).toBe(true);
   });
 
+  it("skips understanding for greeting-headed conversational questions (latency fast path)", () => {
+    const messages = [{ role: "user" as const, content: "سلام چی هستی" }];
+    const frame = buildDialogueFrame(messages);
+    const semanticHint = classifySemanticIntent(messages[0]!.content);
+    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(false);
+  });
+
   it("escalates a verb-less, time-bearing phrase instead of silently treating it as casual chat", () => {
     const messages = [{ role: "user" as const, content: "فردا فیزیک ۴ ساعت ۶ تا ۸" }];
     const frame = buildDialogueFrame(messages);

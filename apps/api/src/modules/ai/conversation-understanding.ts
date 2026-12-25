@@ -49,6 +49,9 @@ export const conversationUnderstandingSchema = z.object({
 
 export type ConversationUnderstanding = z.infer<typeof conversationUnderstandingSchema>;
 
+/** Hard latency cap for the interpretation call: on timeout the turn fails open to deterministic routing. */
+export const UNDERSTANDING_TIMEOUT_MS = 6_000;
+
 export type ConversationUnderstandingInput = {
   userId: string;
   messages: DialogueMessage[];
@@ -59,6 +62,7 @@ export type ConversationUnderstandingInput = {
   semanticHint: SemanticIntentFrame;
   state: DialogueState | null;
   conversationTurnId?: string;
+  signal?: AbortSignal | undefined;
 };
 
 const ACTIVE_DIALOGUE_STATUSES = new Set(["processing", "collecting", "ready_for_execution", "awaiting_approval", "needs_retry"]);
@@ -176,6 +180,24 @@ export function shouldUseConversationUnderstanding(input: {
   const latest = normalizeDialogueText(input.messages.at(-1)?.content ?? "");
   if (!latest || latest.length < 2) return false;
   if (input.frame.turnKind === "greeting") return false;
+  // Purely conversational turns (deterministic frame + hint both agree:
+  // general assistance, no action, no concrete domain, no continuity state)
+  // have nothing for the interpretation layer to gate or ground. Skipping
+  // saves a full structured model round-trip (measured at 9-19s with
+  // frequent invalid outputs on small models); the chat model itself can
+  // still load and call any tool from the catalog.
+  const hint = input.semanticHint;
+  const greetingHead = latest.startsWith("سلام") || /^(hi|hello|hey|salam)(\s|$)/i.test(latest);
+  const purelyConversational = greetingHead
+    && input.frame.intentHint === "general_assistance"
+    && hint.route === "general_assistance"
+    && hint.action === "unknown"
+    && hint.domains.length === 0
+    && !hint.hasTemporalReference
+    && !input.state
+    && !input.frame.referencesPreviousContext
+    && !input.frame.assistantAskedQuestion;
+  if (purelyConversational) return false;
   return true;
 }
 export function conversationUnderstandingRoute(
@@ -416,7 +438,10 @@ export async function understandConversation(input: ConversationUnderstandingInp
   ].join(" ");
 
   try {
+    const timeoutSignal = AbortSignal.timeout(UNDERSTANDING_TIMEOUT_MS);
+    const understandingSignal = input.signal ? AbortSignal.any([input.signal, timeoutSignal]) : timeoutSignal;
     const raw = await aiGateway.generateStructured(input.userId, "chat", {
+      signal: understandingSignal,
       name: "understand_conversation",
       description: "Interpret one natural-language turn using bounded conversation context and return grounded intent and entity slots.",
       system,
