@@ -1159,3 +1159,39 @@
   background: transparent;
 }
 .nx-welcome .nx-suggest-row { margin-top: 16px; }
+
+/* ---------- v18.70: professional conversation rail ---------- */
+
+.nx-chat-sidebar { padding: 12px 8px 8px; }
+.nx-side-top { gap: 2px; }
+.nx-search { min-height: 34px; border-radius: 8px; }
+.nx-search input { font-size: 13px; }
+.nx-new-chat {
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.nx-conv-list {
+  padding: 12px 2px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.nx-conv-list:hover { scrollbar-color: rgba(13, 13, 13, .18) transparent; }
+:root[data-theme="dark"] .nx-conv-list:hover { scrollbar-color: rgba(255, 255, 255, .22) transparent; }
+.nx-conv-group h3 {
+  margin: 16px 10px 5px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.nx-conv-group:first-child h3 { margin-top: 2px; }
+.nx-conv-select { padding: 7px 10px; border-radius: 8px; font-size: 13.5px; }
+.nx-conv-row.is-selected .nx-conv-select { background: #e9e9e9; }
+:root[data-theme="dark"] .nx-conv-row.is-selected .nx-conv-select { background: #2f2f2f; }
+.nx-conv-menu-btn { width: 26px; height: 26px; border-radius: 7px; }
+.nx-side-foot {
+  margin-top: 4px;
+  padding: 10px 10px 6px;
+  border-top: 1px solid var(--nx-line);
+}

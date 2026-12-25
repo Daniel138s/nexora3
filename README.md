@@ -1,4 +1,8 @@
-## Current frontend — v18.69.0 / ChatGPT-Exact Empty State
+## Current frontend — v18.70.0 / Professional Sidebars
+
+Both sidebars were redesigned to a calm monochrome standard (new `product-refresh-v24.css` layer plus a conversation-rail polish in `chat-motion.css`): the app rail is now soft `#f9f9f9` with 36px rows, neutral-grey selection instead of lavender, a black brand mark, ghost invite/workspace rows without boxes or multi-colour chips, a rotating More chevron, and scrollbars that stay invisible until hover (the stray horizontal scrollbar is gone). The conversation rail got tighter rows, cleaner group headings, a hairline footer divider, and the same invisible-until-hover scrollbar. Dark mode mirrors everything on `#171717`. See `NEXORA_V18_70_SIDEBARS_FA.md`.
+
+## Previous frontend — v18.69.0 / ChatGPT-Exact Empty State
 
 The empty-chat layout was rebuilt properly: instead of absolutely positioning the composer over the welcome screen (which overlapped the suggestion pills), the composer now lives in the normal flow — heading, composer, then suggestion pills below it, grouped and centred exactly like ChatGPT's new-chat screen; once a conversation starts it returns to the bottom via a conditional render (with refocus). Full-bleed was also hardened by resetting `.app-content` width caps (`max-width: none`) under `.app-main:has(.nx-chat-page)`, removing the remaining framed-card margins. See `NEXORA_V18_69_CHAT_EXACT_FA.md`.
 

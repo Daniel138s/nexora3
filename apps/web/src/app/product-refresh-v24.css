@@ -1,0 +1,162 @@
+/* NEXORA v24 — professional sidebars (v18.70).
+   Calm monochrome rails in the ChatGPT/Linear tradition: soft grey rail,
+   36px rows, neutral-grey selection instead of lavender, ghost actions,
+   and scrollbars that only appear on hover. Colour lives in the brand
+   mark only; everything else stays ink-on-grey. */
+
+/* ---------- App rail ---------- */
+
+.app-sidebar {
+  background: #f9f9f9 !important;
+  border-inline-end: 1px solid rgba(13, 13, 13, .07) !important;
+  box-shadow: none;
+}
+:root[data-theme="dark"] .app-sidebar {
+  background: #171717 !important;
+  border-inline-end-color: rgba(255, 255, 255, .08) !important;
+}
+
+.sidebar-inner { padding: 14px 12px 12px; overflow-x: hidden; }
+
+.sidebar-brand { min-height: 36px; margin: 2px 0 14px; padding-inline: 10px; }
+.nexora-logo { gap: 9px; }
+.nexora-logo-mark {
+  width: 30px; height: 30px; border: 0; border-radius: 9px;
+  color: #fff; background: linear-gradient(180deg, #2b2b2b, #0d0d0d);
+  box-shadow: none; font-size: 15px; font-weight: 700;
+}
+.nexora-logo-word { color: var(--nexora-ink); font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
+
+.sidebar-navigation {
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.sidebar-navigation:hover { scrollbar-color: rgba(13, 13, 13, .18) transparent; }
+.sidebar-navigation::-webkit-scrollbar { width: 10px; }
+.sidebar-navigation::-webkit-scrollbar-thumb {
+  border: 3px solid transparent; border-radius: 99px;
+  background: transparent; background-clip: content-box;
+}
+.sidebar-navigation:hover::-webkit-scrollbar-thumb {
+  background: rgba(13, 13, 13, .16); background-clip: content-box;
+}
+.sidebar-navigation ul { gap: 2px; }
+
+.app-sidebar nav a.sidebar-link,
+.sidebar-link {
+  min-height: 36px; gap: 10px; padding: 0 10px;
+  border: 0; border-radius: 8px;
+  color: #3f3f46; font-size: 13.5px; font-weight: 500;
+}
+.sidebar-link svg { width: 17px; height: 17px; color: #6e6e78; }
+.app-sidebar nav a.sidebar-link:hover,
+.sidebar-link:hover {
+  color: var(--nexora-ink); background: rgba(13, 13, 13, .05);
+  transform: none;
+}
+.app-sidebar nav a.sidebar-link[aria-current="page"],
+.sidebar-link.is-active {
+  border: 0; color: var(--nexora-ink); background: #e9e9e9; font-weight: 600;
+}
+.app-sidebar nav a.sidebar-link[aria-current="page"] svg,
+.sidebar-link.is-active svg { color: var(--nexora-ink); }
+
+/* ---------- Sections, workspaces, invite ---------- */
+
+.sidebar-workspaces { margin-top: 18px; border-top: 0; padding-top: 0; }
+.sidebar-section-heading {
+  min-height: 26px; padding: 0 10px;
+  color: #8e8e96; font-size: 11px; font-weight: 600;
+  letter-spacing: .01em; text-transform: none;
+}
+.sidebar-section-heading button { width: 24px; height: 24px; border-radius: 7px; color: #8e8e96; }
+.sidebar-section-heading button:hover { color: var(--nexora-ink); background: rgba(13, 13, 13, .05); }
+.sidebar-more-toggle > svg { transition: transform .18s ease; }
+.sidebar-more.is-open .sidebar-more-toggle > svg { transform: rotate(180deg); }
+
+.sidebar-workspace-list { gap: 2px; margin-top: 6px; }
+.sidebar-workspace-item {
+  min-height: 34px; gap: 9px; padding: 0 10px;
+  border: 0; border-radius: 8px;
+  color: #55565f; font-size: 13px; font-weight: 500;
+}
+.sidebar-workspace-item:hover { color: var(--nexora-ink); background: rgba(13, 13, 13, .05); }
+.sidebar-workspace-item.is-selected { color: var(--nexora-ink); background: #e9e9e9; font-weight: 600; }
+.sidebar-workspace-mark.tone-0,
+.sidebar-workspace-mark.tone-1,
+.sidebar-workspace-mark.tone-2,
+.sidebar-workspace-mark.tone-3 {
+  width: 22px; height: 22px; border-radius: 6px;
+  color: #4a4a52; background: #dedede; font-size: 10px; font-weight: 700;
+}
+.sidebar-workspace-check { color: #8e8e96; }
+
+.sidebar-invite-link {
+  min-height: 34px; gap: 9px; margin: 6px 0 0; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent;
+  color: #55565f; font-size: 13px; font-weight: 500;
+}
+.sidebar-invite-link:hover { color: var(--nexora-ink); background: rgba(13, 13, 13, .05); }
+.sidebar-invite-link svg { color: #6e6e78; }
+
+.sidebar-more { margin-top: 16px; }
+.sidebar-more ul { gap: 2px; margin-top: 2px; }
+
+/* ---------- Account ---------- */
+
+.sidebar-bottom { margin-top: auto; border-top: 1px solid rgba(13, 13, 13, .07); padding-top: 10px; }
+.sidebar-account { margin: 0; border: 0; padding: 0; gap: 4px; }
+.sidebar-account-link { gap: 9px; padding: 6px 8px; border-radius: 8px; }
+.sidebar-account-link:hover { background: rgba(13, 13, 13, .05); }
+.sidebar-avatar {
+  width: 29px; height: 29px; border: 0;
+  color: #3f3f46; background: #dedede; font-size: 10px; font-weight: 700;
+}
+.sidebar-account-copy strong { font-size: 12.5px; font-weight: 600; }
+.sidebar-account-copy small { color: #8e8e96; font-size: 11px; }
+.sidebar-logout { width: 28px; height: 28px; border-radius: 8px; color: #8e8e96; }
+.sidebar-logout:hover { color: var(--nexora-ink); background: rgba(13, 13, 13, .05); }
+.sidebar-account-menu { border-radius: 12px; box-shadow: 0 12px 32px -12px rgba(13, 13, 13, .22); }
+.sidebar-account-menu a,
+.sidebar-account-menu button { border-radius: 8px; padding: 8px 10px; font-size: 12.5px; }
+.sidebar-account-menu a:hover,
+.sidebar-account-menu button:hover { background: rgba(13, 13, 13, .05); }
+
+.app-sidebar a:focus-visible,
+.app-sidebar button:focus-visible { outline: 2px solid rgba(13, 13, 13, .35); outline-offset: -2px; }
+
+/* ---------- Dark rail ---------- */
+
+:root[data-theme="dark"] .sidebar-navigation:hover { scrollbar-color: rgba(255, 255, 255, .22) transparent; }
+:root[data-theme="dark"] .sidebar-navigation:hover::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .2); }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link,
+:root[data-theme="dark"] .sidebar-link { color: #b4b4b4; }
+:root[data-theme="dark"] .sidebar-link svg { color: #8e8e8e; }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link:hover,
+:root[data-theme="dark"] .sidebar-link:hover { color: #ececec; background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link[aria-current="page"],
+:root[data-theme="dark"] .sidebar-link.is-active { color: #ececec; background: #2f2f2f; }
+:root[data-theme="dark"] .app-sidebar nav a.sidebar-link[aria-current="page"] svg,
+:root[data-theme="dark"] .sidebar-link.is-active svg { color: #ececec; }
+:root[data-theme="dark"] .sidebar-section-heading { color: #7a7a7a; }
+:root[data-theme="dark"] .sidebar-section-heading button:hover { color: #ececec; background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .sidebar-workspace-item { color: #a3a3a3; }
+:root[data-theme="dark"] .sidebar-workspace-item:hover { color: #ececec; background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .sidebar-workspace-item.is-selected { color: #ececec; background: #2f2f2f; }
+:root[data-theme="dark"] .sidebar-workspace-mark.tone-0,
+:root[data-theme="dark"] .sidebar-workspace-mark.tone-1,
+:root[data-theme="dark"] .sidebar-workspace-mark.tone-2,
+:root[data-theme="dark"] .sidebar-workspace-mark.tone-3 { color: #d4d4d4; background: #2f2f2f; }
+:root[data-theme="dark"] .sidebar-invite-link { color: #a3a3a3; }
+:root[data-theme="dark"] .sidebar-invite-link:hover { color: #ececec; background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .sidebar-invite-link svg { color: #8e8e8e; }
+:root[data-theme="dark"] .sidebar-bottom { border-top-color: rgba(255, 255, 255, .08); }
+:root[data-theme="dark"] .sidebar-account-link:hover { background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .sidebar-avatar { color: #ececec; background: #2f2f2f; }
+:root[data-theme="dark"] .sidebar-account-copy small { color: #7a7a7a; }
+:root[data-theme="dark"] .sidebar-logout:hover { color: #ececec; background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .sidebar-account-menu a:hover,
+:root[data-theme="dark"] .sidebar-account-menu button:hover { background: rgba(255, 255, 255, .06); }
+:root[data-theme="dark"] .app-sidebar a:focus-visible,
+:root[data-theme="dark"] .app-sidebar button:focus-visible { outline-color: rgba(255, 255, 255, .45); }
