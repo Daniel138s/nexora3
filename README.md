@@ -1,4 +1,8 @@
-## Current frontend — v18.68.0 / Chat Full-Bleed Polish
+## Current frontend — v18.69.0 / ChatGPT-Exact Empty State
+
+The empty-chat layout was rebuilt properly: instead of absolutely positioning the composer over the welcome screen (which overlapped the suggestion pills), the composer now lives in the normal flow — heading, composer, then suggestion pills below it, grouped and centred exactly like ChatGPT's new-chat screen; once a conversation starts it returns to the bottom via a conditional render (with refocus). Full-bleed was also hardened by resetting `.app-content` width caps (`max-width: none`) under `.app-main:has(.nx-chat-page)`, removing the remaining framed-card margins. See `NEXORA_V18_69_CHAT_EXACT_FA.md`.
+
+## Previous frontend — v18.68.0 / Chat Full-Bleed Polish
 
 The chat page no longer renders as a floating card inside the app padding: it now fills the main area edge-to-edge (height from the topbar to the viewport bottom, radius/shadow removed) exactly like ChatGPT. Dictation options in the caption row became subtle ghost text buttons instead of loose pills, scrollbars are invisible until hovered, the selected conversation is clearly differentiated, and the header title gained a selector-style chevron. See `NEXORA_V18_68_CHAT_FULLBLEED_FA.md`.
 
