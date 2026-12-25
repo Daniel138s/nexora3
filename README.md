@@ -1,4 +1,8 @@
-## Current backend — v18.63.0 / AI Daily Cost Budget Cap
+## Current frontend — v18.64.0 / Chat Motion Redesign
+
+The assistant chat page (`/assistant`) was fully redesigned with motion-driven micro-interactions: spring-animated message entrances, staggered welcome prompt cards, an animated conversation switch indicator, a floating glass composer with focus glow, a sliding workspace-context panel, and a pulsing streaming orb. A new scoped stylesheet (`apps/web/src/app/chat-motion.css`, namespace `.nx-chat-*`) replaces the layered legacy overrides for this page, with full RTL support, dark-theme variants, responsive layouts, and `prefers-reduced-motion` handling. No data logic changed — sending, streaming, history, rename/delete, regeneration, and action approval all behave exactly as before. See `NEXORA_V18_64_CHAT_REDESIGN_FA.md`.
+
+## Previous backend — v18.63.0 / AI Daily Cost Budget Cap
 
 Each subscription plan can now cap a user's recorded AI spend per day (UTC) via `Plan.dailyAiCostMicrosUsd` (micro-USD; `0` = unlimited), optionally tightened by the platform ceiling `AI_USER_DAILY_COST_BUDGET_USD` (default `0` = off). When plan limits are enforced (`ENFORCE_PLAN_LIMITS=true`), the effective cap is the smallest positive value and is checked atomically at reservation time against already-recorded spend; exceeding it returns `429 AI_DAILY_COST_BUDGET_EXCEEDED` without consuming a request slot. Because spend is recorded after each provider call completes, one in-flight request may overshoot the cap by its own cost. Crossing `AI_COST_BUDGET_WARNING_PERCENT` (default 80) logs an `ai.cost_budget.warning` event, and `GET /billing/me` reports `usage.aiCostBudget` (`capMicrosUsd`, `percentUsed`, `warning`, `warningPercent`, `enforced`; `null` when no cap applies). Apply migration `20261224120000_plan_daily_ai_cost_cap` before deployment. See `NEXORA_V18_63_AI_COST_BUDGET_FA.md`.
 

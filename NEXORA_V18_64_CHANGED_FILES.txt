@@ -1,0 +1,10 @@
+apps/web/package.json
+apps/web/package-lock.json
+apps/web/src/app/chat-motion.css
+apps/web/src/app/layout.tsx
+apps/web/src/components/product/assistant-page.tsx
+apps/api/src/config/version.ts
+README.md
+NEXORA_AI_VERSION.txt
+NEXORA_V18_64_CHAT_REDESIGN_FA.md
+NEXORA_V18_64_CHANGED_FILES.txt

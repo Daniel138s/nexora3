@@ -1,1 +1,1 @@
-export const NEXORA_AI_VERSION = "18.63.0";
+export const NEXORA_AI_VERSION = "18.64.0";
