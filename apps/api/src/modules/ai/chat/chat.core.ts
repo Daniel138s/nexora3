@@ -1684,15 +1684,20 @@ async function completeChat(
       assertChatActive(signal);
       // v18.92: auto-executed actions are returned in pendingActions too;
       // the "waiting for approval" canned text must only replace the reply
-      // when something is genuinely still pending.
+      // when something is genuinely still pending. An executed action means
+      // the change WAS applied: an earlier tool error in the same turn (e.g.
+      // a failed calendar read before a successful create) must never
+      // override that with failure text below.
       const safeReply = pending.some((action) => action.status === "pending")
         ? chatLocale === "fa"
           ? "تغییر موردنظر آماده شده و در «مرکز بررسی تغییرات» منتظر تأیید توست. هنوز در تقویم یا اطلاعات فضای کاری اعمال نشده است. برای ثبت نهایی، «تأیید و اجرا» را بزن."
           : "The requested change is prepared and waiting for your approval in Action review. It has not been applied to your calendar or workspace yet. Select Approve & apply to finish."
-        : pending.some((action) => action.status === "executed") && !result.text.trim()
-          ? chatLocale === "fa"
-            ? "تغییر با موفقیت اعمال شد."
-            : "The change was applied successfully."
+        : pending.some((action) => action.status === "executed")
+          ? result.text.trim()
+            ? result.text
+            : chatLocale === "fa"
+              ? "تغییر با موفقیت اعمال شد."
+              : "The change was applied successfully."
         : stallRetryUsed && modelToolsUsed.length === 0 && !turnLegitimatelyAsksClarification
           ? chatLocale === "fa"
             ? "متأسفانه این بار کاری انجام نشد و پاسخی آماده نشد؛ هیچ تغییری ثبت نشده است. لطفاً یک بار دیگر تلاش کن."
