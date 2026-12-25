@@ -144,7 +144,7 @@ function buildDialogueScopedMessages(messages: ChatMessage[], state: DialogueSta
 function isClarifyingQuestion(text: string): boolean {
   const value = text.trim();
   if (!value) return false;
-  if (/[؟?]\s*$/.test(value)) return true;
+  if (/[؟?]/.test(value)) return true;
   return /(?:\b(?:which task|what task|what title|what time|when should|how long should|which project|who should)\b|چه (?:تسکی|کاری|عنوانی|ساعتی|زمانی|پروژه ای|پروژه‌ای)|کدام (?:تسک|وظیفه|کار|پروژه)|برای چه کاری)/iu.test(value);
 }
 
@@ -2927,7 +2927,6 @@ async function completeChat(
     ? (delta: string) => { streamedChars += delta.length; onTextDelta(delta); }
     : undefined;
   const writableTools = tools.filter((definition) => getTool(definition.name)?.mode === "write");
-  const hasExplicitActionIntent = writableTools.length > 0 && (intent === "workspace_change" || intent === "planning");
   let actionRetryUsed = false;
   let hadToolErrors = false;
   let systemForModel = system;
@@ -2947,6 +2946,14 @@ async function completeChat(
           : goalExecutionRequest && names.includes("get_my_work_calendar") && !turnHasCalendarRead
             ? "get_my_work_calendar"
             : requiredToolForChatTurn(intent, routingContextText, names, conversation);
+    // Explicit-action handling (bounded retry, then the canned failure) must
+    // not swallow legitimate conversational replies. It applies to workspace
+    // changes, and to planning turns where one specific tool is required this
+    // round. Open-ended planning asks ("I want to set a life goal and plan —
+    // what should I do?") have no required tool and usually no critical
+    // detail yet (which goal, by when); guiding the user conversationally is
+    // the correct reply there, not a tool failure (v18.77).
+    const hasExplicitActionIntent = writableTools.length > 0 && (intent === "workspace_change" || Boolean(requiredToolName));
     const modelSystem = requiredToolName
       ? `${systemForModel}\n\nFor this response, call exactly the required registered tool \"${requiredToolName}\". Do not answer conversationally before making this tool call.`
       : systemForModel;

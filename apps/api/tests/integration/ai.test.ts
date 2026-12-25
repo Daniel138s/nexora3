@@ -2475,6 +2475,20 @@ describe("persistent AI conversations", () => {
     expect(resumed.status).toBe(200);
   });
 
+  it("answers vague life-goal planning asks conversationally instead of a canned tool failure (v18.77)", async () => {
+    const { token } = await signUp();
+    const guidance = "برای شروع، مهم‌ترین هدفت را در یک جمله مشخص کن و بگو تا چه تاریخی می‌خواهی به آن برسی؛ مثلاً یادگیری زبان تا پایان تابستان؟ بعد آن را به قدم‌های هفتگی تبدیل می‌کنیم.";
+    setAiProviderForTests(new ScriptedProvider([], [
+      { text: guidance, toolCalls: [] },
+      { text: guidance, toolCalls: [] },
+    ]));
+    const res = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      message: "من میخواهم برای زندگیم هدف بزارم و برنامه ریزی بکنم باید چی کار بکنم",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.data.reply).toBe(guidance);
+  });
+
   it("restores pending approval cards when a saved conversation is reopened", async () => {
     const { token } = await signUp();
     setAiProviderForTests(new ScriptedProvider([], [

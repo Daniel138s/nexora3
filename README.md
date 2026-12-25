@@ -1,4 +1,8 @@
-## Current backend fix — v18.76.0 / Whole-Day Today Summaries
+## Current backend fix — v18.77.0 / Planning Asks Answered Conversationally
+
+Fixed open-ended life-goal planning questions ("I want to set a goal for my life and plan — what should I do?") being replaced by the canned "the execution tool did not return a valid action" failure. Explicit-action handling (bounded retry + canned failure) now applies to planning turns only when a specific tool is required that round (`requiredToolName`); vague planning asks with no goal/deadline details yet keep the model's conversational guidance. `isClarifyingQuestion` also accepts a question anywhere in the reply, not only at the end. Regression integration test covers the exact Persian sentence. See `NEXORA_V18_77_PLANNING_REPLY_FIX_FA.md`.
+
+## Previous backend fix — v18.76.0 / Whole-Day Today Summaries
 
 "Summarize my most important tasks for today…" now covers the whole day: personal today+task requests also read My Work calendar (today's classes, blocks and routine occurrences), the calendar prefetch window for today requests spans from yesterday (timezone-safe start-of-day stand-in) to +2 days instead of now→+7d, and the lite system prompt instructs the model to group overdue tasks separately and never label them "upcoming". The reported date follows the account timezone (e.g. Asia/Tehran), which remains a profile setting. See `NEXORA_V18_76_TODAY_SUMMARY_FA.md`.
 
