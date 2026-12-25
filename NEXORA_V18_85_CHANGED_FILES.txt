@@ -1,0 +1,25 @@
+NEXORA v18.85.0 — Expanded labeled sidebar (changed files)
+===========================================================
+
+Modified:
+- apps/web/src/app/product-refresh-v25.css
+  (v18.85 section appended reversing every v18.79 rail override:
+   --sidebar-width back to 248px; sidebar-inner padding/alignment
+   restored; wordmark visible; nav rows full-width labeled with soft
+   active pill; sr-only label rule undone; Workspaces + More sections
+   visible again; account copy + logout visible; account menu anchored
+   above the account row; avatar back to 30px)
+- apps/web/src/app/chat-motion.css
+  (history drawer inset-inline-start 76px -> 248px to align with the
+   restored sidebar width; <=1100px overlay behaviour unchanged)
+- README.md (v18.85.0 current entry)
+- NEXORA_AI_VERSION.txt (18.85.0)
+- apps/api/src/config/version.ts (18.85.0)
+
+Added:
+- NEXORA_V18_85_SIDEBAR_FA.md (release notes, Persian)
+- NEXORA_V18_85_CHANGED_FILES.txt (this file)
+
+Verified: production build passes; live preview restarted. Backend
+untouched; accessible names unchanged (shell a11y test expectations
+preserved).

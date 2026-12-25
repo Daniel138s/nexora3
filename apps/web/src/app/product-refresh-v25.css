@@ -117,3 +117,49 @@
 /* v18.82: the edge indicator read as a stray dash; the selected
    pill alone now carries the active state. */
 .sidebar-link.is-active::before { display: none; }
+
+/* ---------- v18.85: Expanded labeled sidebar (user preference) ----------
+   Reverses the v18.79 icon rail: full 248px sidebar with logo wordmark,
+   labeled nav rows (soft full-width active pill), Workspaces section,
+   invite row, More menu, and account copy + logout — the monochrome
+   v24 styling underneath is restored by undoing each rail override. */
+
+:root { --sidebar-width: 248px; }
+
+.sidebar-inner { padding: 20px 16px 18px; align-items: stretch; overflow: visible; }
+.sidebar-brand { justify-content: flex-start; min-height: 42px; margin: 0 0 16px; padding: 0 7px; }
+.app-sidebar .nexora-logo-word { display: block; }
+.app-sidebar .nexora-logo-mark { width: 34px; height: 34px; border-radius: 10px; font-size: 17px; }
+
+.sidebar-navigation { flex: 1; min-width: 0; overflow-x: hidden; overflow-y: auto; padding: 1px 0 0; }
+.sidebar-primary-nav { align-items: stretch; gap: 2px; }
+.sidebar-primary-nav li { justify-content: flex-start; }
+
+.app-sidebar nav a.sidebar-link,
+.sidebar-link {
+  width: 100%; height: auto; min-height: 40px;
+  justify-content: flex-start; padding: 0 12px; gap: 12px;
+  border-radius: 10px; font-size: 14px; font-weight: 500;
+}
+.app-sidebar nav a.sidebar-link svg,
+.sidebar-link svg { width: 18px; height: 18px; }
+.app-sidebar nav a.sidebar-link[aria-current="page"],
+.sidebar-link.is-active { background: #eceef1; }
+
+/* Labels are visible text again (rail sr-only rule undone). */
+.app-sidebar .sidebar-link span {
+  position: static !important;
+  width: auto; height: auto; margin: 0; padding: 0;
+  overflow: visible; clip: auto; white-space: normal; border: 0;
+}
+
+.sidebar-workspaces,
+.sidebar-more { display: block; }
+
+.sidebar-bottom { justify-content: flex-start; border-top: 1px solid var(--nexora-line); padding-top: 12px; }
+.sidebar-account { justify-content: flex-start; }
+.sidebar-account-copy { display: grid; }
+.sidebar-logout { display: grid; }
+.sidebar-account-link { padding: 6px 8px; border-radius: 10px; }
+.sidebar-avatar { width: 30px; height: 30px; font-size: 11px; }
+.sidebar-account-menu { inset-inline-start: auto; inset-inline-end: 0; bottom: calc(100% + 8px); }

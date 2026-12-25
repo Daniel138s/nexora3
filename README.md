@@ -1,4 +1,8 @@
-## Current diagnostic — v18.84.0 / Request IDs in Chat Errors
+## Current frontend — v18.85.0 / Expanded Labeled Sidebar
+
+Per user preference (screenshot supplied), the v18.79 76px icon rail is reverted to a full 248px labeled sidebar: NEXORA wordmark, labeled navigation rows with a soft full-width active pill, the Workspaces section with the selected workspace check, Invite teammates row, the More menu, and the account row with name/email copy and logout — restoring the monochrome v24 styling underneath by undoing each v25 rail override in a new v18.85 section of `product-refresh-v25.css`. The chat history drawer offset was realigned from 76px to the 248px sidebar width (it already drops to 0 at ≤1100px). Topbar (workspace switcher, ⌘K search) and all v18.80–v18.84 backend/frontend robustness fixes are unchanged; accessible names are preserved (visible labels now match the aria-labels). See `NEXORA_V18_85_SIDEBAR_FA.md`.
+
+## Previous diagnostic — v18.84.0 / Request IDs in Chat Errors
 
 Reproduced the reported Persian planning sentence end-to-end on the current code (real migrated DB, mock provider): turn 1 and turn 2 in the same conversation both complete with HTTP 200 SSE — no 500 anywhere in the pure pipeline or the DB-backed chat flow. The remaining explanation for a persistent "unexpected response (HTTP 500)" in the UI is a stale API process serving pre-v18.80 code (envelope `INTERNAL_ERROR` on turn-2-sensitive paths), which the new frontend maps to that message. To make this self-diagnosing: `ApiError` now carries the server `requestId` (from the error envelope and from SSE error events), and the unexpected-response message appends it (`· <requestId>`) so it can be matched against the API log line `"requestId"`/`"Unhandled error"`. The API boot log line already prints `applicationVersion` via `runtimeInfo()` — after restarting the API it must read the current version. See `NEXORA_V18_84_DIAGNOSIS_FA.md`.
 
