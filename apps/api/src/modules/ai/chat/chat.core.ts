@@ -12,6 +12,7 @@ import { aiGateway } from "../gateway.js";
 import { env } from "../../../config/env.js";
 import type { ProviderMessage } from "../provider.js";
 import { captureTaskVersionForAction, getTool, toolDefinitions } from "../ai.tools.js";
+import { buildToolCatalog, LOAD_TOOLS_NAME, loadToolsDefinition, resolveToolLoadRequest, shouldUseProgressiveLoading } from "../tool-loading.js";
 import { isRetryingPendingTurn, selectAdaptiveModelHistory, trimConversation } from "../conversation.js";
 import { buildWorkspaceSummary } from "../workspace-context.js";
 import { inferCalendarMutationTargetDate } from "../calendar-mutation.js";
@@ -1180,6 +1181,9 @@ async function completeChat(
   // Prefetch only seeds context; it never removes a tool from the agent.
   const names: string[] = [...new Set(selectedNames)];
   const allowedToolNames: ReadonlySet<string> = new Set<string>(names);
+  const allowedToolDefinitions = toolDefinitions(names);
+  const progressiveLoading = shouldUseProgressiveLoading(allowedToolDefinitions.length);
+  const loadedToolNames = new Set<string>();
   const today = toLocalIsoDate(now, user.timezone);
   const hasModelTools = names.length > 0;
   const formattedPrefetch = usePrefetch ? formatPrefetch(prefetched, prefetchBudget.prefetchMaxChars) : null;
@@ -1255,6 +1259,12 @@ async function completeChat(
         ? CHAT_SYSTEM(promptOptions)
         : CHAT_SYSTEM_LITE({ ...promptOptions, prefetched: usePrefetch, situation: Boolean(situation) });
   addSystemSegment("base_system_prompt", baseSystemPrompt);
+  if (progressiveLoading) {
+    addSystemSegment("tool_catalog", buildToolCatalog(
+      allowedToolDefinitions,
+      new Map(allowedToolDefinitions.map((definition) => [definition.name, getTool(definition.name)?.mode ?? "read"])),
+    ));
+  }
   if (explicitFact(latestTurnText)) addSystemSegment("memory_status", turnAnalysis?.memorySaved
     ? turnAnalysis.memorySupersededCount > 0
       ? `The latest explicitly requested fact was saved and replaced ${turnAnalysis.memorySupersededCount} older contradictory preference memory item(s). Confirm that the newer preference is now in effect.`
@@ -1347,7 +1357,7 @@ async function completeChat(
       ? { role: "user", text: message.content }
       : { role: "assistant", text: message.content },
   );
-  const tools = toolDefinitions(names);
+  const tools = allowedToolDefinitions;
   // v18.94: fit the assembled prompt to the gateway input ceiling instead of
   // failing the turn with AI_CONTEXT_TOO_LARGE. Persisted dialogue state,
   // memories and workspace snapshots can grow with user data; optional
@@ -1487,8 +1497,9 @@ async function completeChat(
   let stallRetryUsed = false;
   let hadToolErrors = false;
   let systemForModel = system;
+  const maxRounds = MAX_TOOL_ROUNDS + (progressiveLoading ? 1 : 0);
 
-  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+  for (let round = 0; round < maxRounds; round++) {
     assertChatActive(signal);
     const turnHasCalendarRead = conversation.some((message) => message.role === "tool"
       && message.results.some((result) => result.name === "get_my_work_calendar" && !result.isError));
@@ -1540,18 +1551,22 @@ async function completeChat(
     const modelSystem = requiredToolName
       ? `${systemForModel}\n\nFor this response, call exactly the required registered tool \"${requiredToolName}\". Do not answer conversationally before making this tool call.`
       : systemForModel;
+    if (progressiveLoading && requiredToolName) loadedToolNames.add(requiredToolName);
+    const roundTools = progressiveLoading
+      ? [loadToolsDefinition(), ...allowedToolDefinitions.filter((definition) => loadedToolNames.has(definition.name))]
+      : tools;
     const roundAttribution = buildPromptAttribution({
       system: modelSystem,
       segments: systemSegments,
       messages: conversation,
-      tools,
+      tools: roundTools,
       ...(requiredToolName ? { toolChoiceName: requiredToolName } : {}),
     });
     const requestInputChars = roundAttribution.inputChars;
     const result = await aiGateway.converse(userId, "chat", {
       system: modelSystem,
       messages: conversation,
-      tools,
+      tools: roundTools,
       ...(requiredToolName ? { toolChoice: { name: requiredToolName } } : {}),
       maxOutputTokens: chatOutputBudgetForProfile(modelRouting.profile, intent, env.AI_CHAT_MAX_OUTPUT_TOKENS, routingContextText),
       ...(streamDelta ? { onTextDelta: streamDelta } : {}),
@@ -1689,6 +1704,21 @@ async function completeChat(
           isError: true,
         };
       }
+      if (call.name === LOAD_TOOLS_NAME) {
+        const resolution = resolveToolLoadRequest(call.input, allowedToolDefinitions, loadedToolNames);
+        for (const loadedName of resolution.loadedNow) loadedToolNames.add(loadedName);
+        return {
+          callId: call.id,
+          name: call.name,
+          content: JSON.stringify({
+            loaded: resolution.loadedNow,
+            alreadyLoaded: resolution.alreadyLoaded,
+            unavailable: resolution.unavailable,
+            note: "The loaded tools' full definitions are now in your tool list; call them directly. Loading executes nothing.",
+          }),
+          isError: false,
+        };
+      }
       if (!allowedToolNames.has(call.name)) {
         return {
           callId: call.id,
@@ -1764,13 +1794,13 @@ async function completeChat(
     // Only show tools that completed successfully (read result or pending
     // action queued). Invalid schemas and runtime failures are not successes.
     for (const item of results) {
-      if (!item.isError && !toolsUsed.includes(item.name)) toolsUsed.push(item.name);
-      if (!item.isError && !modelToolsUsed.includes(item.name)) modelToolsUsed.push(item.name);
+      if (!item.isError && item.name !== LOAD_TOOLS_NAME && !toolsUsed.includes(item.name)) toolsUsed.push(item.name);
+      if (!item.isError && item.name !== LOAD_TOOLS_NAME && !modelToolsUsed.includes(item.name)) modelToolsUsed.push(item.name);
     }
     conversation.push({ role: "tool", results });
   }
 
-  logWorkflow(MAX_TOOL_ROUNDS);
+  logWorkflow(maxRounds);
   const pending = await loadActions(userId, pendingActionIds, workspaceId);
   return {
     reply: pending.length > 0
