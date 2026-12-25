@@ -219,6 +219,19 @@ const nxFadeUp: Variants = {
   show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 28 } },
 };
 
+type ChatRunRecord = {
+  runId: string;
+  scopeKey: string;
+  kind: "send" | "regenerate";
+  status: "creating" | "streaming";
+  conversationId: string | null;
+  slotKey: string;
+  launchFreshSlotId: string | null;
+  userText: string;
+  streamed: string;
+  controller: AbortController;
+};
+
 export function AssistantProductPage() {
   const { t, locale } = useLanguage();
   const { user } = useAuth();
@@ -241,9 +254,8 @@ export function AssistantProductPage() {
   const [reviewActionId, setReviewActionId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [startFresh, setStartFresh] = useState(false);
+  const [freshSlotId, setFreshSlotId] = useState("fresh-0");
   const [message, setMessage] = useState("");
-  const [streamedAnswer, setStreamedAnswer] = useState("");
-  const [pendingQuestion, setPendingQuestion] = useState("");
   const [chatFeedback, setChatFeedback] = useState<{ kind: "info" | "error"; message: string; retryable?: boolean } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [headMenuOpen, setHeadMenuOpen] = useState(false);
@@ -265,15 +277,66 @@ export function AssistantProductPage() {
   const sideDrawerRef = useRef<HTMLElement>(null);
   const headMenuWrapRef = useRef<HTMLDivElement>(null);
   const historySearchRef = useRef<HTMLInputElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
-  // Synchronous double-submit guard (v18.75): chat.isPending only flips on a
-  // later render, so two invocations in the same tick (Enter + click, the
-  // welcome/bottom composer swap, a double click) could both pass the state
-  // checks and send twice — creating duplicate conversations/messages. A ref
-  // locks immediately and independently of render timing.
-  const submitInFlightRef = useRef(false);
   const previousWorkspaceIdRef = useRef<string | null>(null);
+  const previousUserIdRef = useRef<string | null>(null);
+  const freshSlotSeqRef = useRef(0);
+  // Per-conversation run store (R6.2 continuity, page-local): each
+  // send/regenerate registers its own run (stable runId + dedicated
+  // AbortController) in this ref map before any await; the viewed
+  // conversation derives its pending/streamed display from its own run only.
+  // The ref map doubles as the synchronous per-slot double-submit guard
+  // (v18.75 semantics, now per conversation instead of one global page lock).
+  const runsRef = useRef<Map<string, ChatRunRecord>>(new Map());
+  const [runsVersion, setRunsVersion] = useState(0);
+  const runSeqRef = useRef(0);
+  const bumpRuns = () => setRunsVersion((version) => version + 1);
+  const scopeKey = `${user?.id ?? ""}:${activeWorkspace?.id ?? ""}`;
+  const scopeKeyRef = useRef(scopeKey);
+  scopeKeyRef.current = scopeKey;
+  const conversationIdRef = useRef<string | null>(null);
+  conversationIdRef.current = conversationId;
+  const freshSlotIdRef = useRef(freshSlotId);
+  freshSlotIdRef.current = freshSlotId;
   const messages = useConversationMessages(conversationId);
+
+  const viewSlotKey = conversationId ?? `fresh:${freshSlotId}`;
+  const activeRuns = useMemo(
+    () => [...runsRef.current.values()].filter((run) => run.scopeKey === scopeKey),
+    // runsRef is the source of truth; runsVersion (bumped on every run
+    // mutation) is the recompute trigger.
+    [runsVersion, scopeKey],
+  );
+  const creating = activeRuns.some((run) => run.status === "creating");
+  const viewedRun = activeRuns.find((run) => run.slotKey === viewSlotKey);
+  const pendingQuestion = viewedRun?.kind === "send" ? viewedRun.userText : "";
+  const streamedAnswer = viewedRun?.streamed ?? "";
+  const busy = creating || Boolean(viewedRun);
+
+  function currentViewSlotKey() {
+    return conversationIdRef.current ?? `fresh:${freshSlotIdRef.current}`;
+  }
+  function findRunBySlot(slotKey: string) {
+    for (const run of runsRef.current.values()) {
+      if (run.scopeKey === scopeKeyRef.current && run.slotKey === slotKey) return run;
+    }
+    return undefined;
+  }
+  function anyCreating() {
+    for (const run of runsRef.current.values()) {
+      if (run.scopeKey === scopeKeyRef.current && run.status === "creating") return true;
+    }
+    return false;
+  }
+  function dropRuns(predicate: (run: ChatRunRecord) => boolean) {
+    let changed = false;
+    for (const run of [...runsRef.current.values()]) {
+      if (!predicate(run)) continue;
+      runsRef.current.delete(run.runId);
+      run.controller.abort();
+      changed = true;
+    }
+    if (changed) bumpRuns();
+  }
 
   const tasksContext = useQuery({
     queryKey: ["tasks", "assistant-context", activeWorkspace?.id],
@@ -321,11 +384,11 @@ export function AssistantProductPage() {
     const workspaceId = activeWorkspace?.id;
     if (!workspaceId) return;
     if (previousWorkspaceIdRef.current && previousWorkspaceIdRef.current !== workspaceId) {
-      abortControllerRef.current?.abort();
+      // Previous-scope runs are dropped (aborted + unregistered): their late
+      // deltas/errors can no longer reach this scope's view, draft or feedback.
+      dropRuns((run) => run.scopeKey !== scopeKeyRef.current);
       setConversationId(null);
       setStartFresh(false);
-      setPendingQuestion("");
-      setStreamedAnswer("");
       setMessage("");
       setChatFeedback(null);
       setActionFeedback(null);
@@ -342,9 +405,33 @@ export function AssistantProductPage() {
     previousWorkspaceIdRef.current = workspaceId;
   }, [activeWorkspace?.id]);
 
+  // Owner switch (even inside the same workspace): the previous user's runs,
+  // draft and feedback must never leak into the new owner's view.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: chat.isPending ? "smooth" : "auto", block: "end" });
-  }, [messages.data, streamedAnswer, pendingQuestion, chat.isPending, chatFeedback]);
+    const userId = user?.id ?? null;
+    if (previousUserIdRef.current && userId && previousUserIdRef.current !== userId) {
+      dropRuns((run) => run.scopeKey !== scopeKeyRef.current);
+      setConversationId(null);
+      setStartFresh(false);
+      setMessage("");
+      setChatFeedback(null);
+      setActionFeedback(null);
+      setReviewActionId(null);
+      setRegeneratingMessageId(null);
+      setCopiedMessageId(null);
+      setHistoryOpen(false);
+      setHistoryQuery("");
+      setConversationMenuId(null);
+      setRenameConversationId(null);
+      setDeleteConversationId(null);
+      setDialogError(null);
+    }
+    if (userId) previousUserIdRef.current = userId;
+  }, [user?.id]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: viewedRun ? "smooth" : "auto", block: "end" });
+  }, [messages.data, streamedAnswer, pendingQuestion, viewedRun, chatFeedback]);
 
   useEffect(() => {
     const composer = composerRef.current;
@@ -381,7 +468,10 @@ export function AssistantProductPage() {
     };
   }, [historyOpen, headMenuOpen]);
 
-  useEffect(() => () => abortControllerRef.current?.abort(), []);
+  // No abort-on-unmount: an in-flight run's promise chain (create -> stream)
+  // continues while the page is unmounted, so returning to the same scope
+  // never resends. The store is page-local, so a remount starts clean (no
+  // phantom partial); the settled answer arrives via persisted history.
 
   const selectedConversation = conversations.data?.find((item) => item.id === conversationId);
   const latestStoredMessage = messages.data?.at(-1);
@@ -476,117 +566,157 @@ export function AssistantProductPage() {
     return error instanceof Error ? error.message : t("پاسخ دستیار دریافت نشد.", "The assistant could not complete the reply.");
   }
 
-  async function submit(event?: FormEvent, override?: string, isAutoRetry = false) {
-    event?.preventDefault();
-    const value = (override ?? message).trim();
-    if (!value || chat.isPending || createConversation.isPending || submitInFlightRef.current) return;
-    submitInFlightRef.current = true;
+  type StartRunTarget = {
+    conversationId: string | null;
+    freshSlotId: string | null;
+    slotKey: string;
+    kind: "send" | "regenerate";
+    userText: string;
+    isAutoRetry?: boolean;
+    regeneratingId?: string;
+  };
 
+  async function startRun(target: StartRunTarget): Promise<void> {
+    const runId = `run-${++runSeqRef.current}`;
     const controller = new AbortController();
-    abortControllerRef.current = controller;
-    let id = conversationId;
-    setMessage("");
-    setChatFeedback(null);
-    setStreamedAnswer("");
-    setPendingQuestion(value);
+    const run: ChatRunRecord = {
+      runId,
+      scopeKey: scopeKeyRef.current,
+      kind: target.kind,
+      status: target.conversationId ? "streaming" : "creating",
+      conversationId: target.conversationId,
+      slotKey: target.slotKey,
+      launchFreshSlotId: target.freshSlotId,
+      userText: target.userText,
+      streamed: "",
+      controller,
+    };
+    runsRef.current.set(runId, run);
+    bumpRuns();
+    const viewingThisRun = () => currentViewSlotKey() === run.slotKey;
+    if (viewingThisRun()) {
+      setMessage("");
+      setChatFeedback(null);
+    }
     try {
+      let id = run.conversationId;
       if (!id) {
-        const created = await createConversation.mutateAsync(value.slice(0, 70));
+        const created = await createConversation.mutateAsync(run.userText.slice(0, 70));
+        // Scope switch dropped this run while creation was in flight: the
+        // late creation must not select a conversation or start a stream in
+        // the new scope.
+        if (!runsRef.current.has(runId)) return;
         id = created.id;
-        setConversationId(id);
-        setStartFresh(false);
+        run.conversationId = id;
+        run.slotKey = id;
+        run.status = "streaming";
+        if (currentViewSlotKey() === `fresh:${run.launchFreshSlotId}`) {
+          setConversationId(id);
+          setStartFresh(false);
+        }
+        bumpRuns();
       }
       if (controller.signal.aborted) throw new DOMException("The request was cancelled.", "AbortError");
-      await chat.mutateAsync({
-        conversationId: id,
-        message: value,
-        signal: controller.signal,
-        onDelta: (delta) => setStreamedAnswer((current) => current + delta),
-      });
-      setPendingQuestion("");
-      setStreamedAnswer("");
+      if (!runsRef.current.has(runId)) return;
+      const onDelta = (delta: string) => {
+        const live = runsRef.current.get(runId);
+        if (!live) return;
+        live.streamed += delta;
+        bumpRuns();
+      };
+      if (run.kind === "regenerate") {
+        await chat.mutateAsync({ conversationId: id, regenerate: true, message: run.userText, signal: controller.signal, onDelta });
+      } else {
+        await chat.mutateAsync({ conversationId: id, message: run.userText, signal: controller.signal, onDelta });
+      }
+      runsRef.current.delete(runId);
+      bumpRuns();
+      if (target.regeneratingId) setRegeneratingMessageId((current) => (current === target.regeneratingId ? null : current));
     } catch (error) {
-      setPendingQuestion("");
-      setStreamedAnswer("");
-      const saved = Boolean(id && await checkSavedReply(id, value));
+      const live = runsRef.current.get(runId);
+      // Dropped by a scope switch: stay silent — no draft restore, feedback
+      // or selection may leak into the new scope.
+      if (!live) return;
+      runsRef.current.delete(runId);
+      bumpRuns();
+      if (target.regeneratingId) setRegeneratingMessageId((current) => (current === target.regeneratingId ? null : current));
+      // Settled in the background while another conversation is viewed:
+      // never touch the viewed slot's draft or feedback.
+      if (!viewingThisRun()) return;
+      const saved = Boolean(run.conversationId && (await checkSavedReply(run.conversationId, run.userText)));
+      if (scopeKeyRef.current !== run.scopeKey || !viewingThisRun()) return;
       if (saved) {
         setMessage("");
-        setChatFeedback({ kind: "info", message: t("پاسخ در گفتگو ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The reply was saved to this conversation; history has been refreshed.") });
+        setChatFeedback({ kind: "info", message: run.kind === "regenerate"
+          ? t("پاسخ جدید ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The regenerated reply was saved; history has been refreshed.")
+          : t("پاسخ در گفتگو ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The reply was saved to this conversation; history has been refreshed.") });
       } else {
-        setMessage(value);
+        setMessage(run.userText);
         if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-          setChatFeedback({ kind: "info", retryable: true, message: t("پاسخ متوقف شد. برای ادامه، دوباره ارسال کن.", "Response stopped. Send again to continue this turn.") });
-        } else if (!isAutoRetry && error instanceof ApiError && error.status >= 500 && (error.code === "UNKNOWN" || error.code === "INTERNAL_ERROR")) {
+          setChatFeedback({ kind: "info", retryable: true, message: run.kind === "regenerate"
+            ? t("تولید دوباره متوقف شد. برای ادامه، دوباره ارسال کن.", "Regeneration stopped. Send again to continue this turn.")
+            : t("پاسخ متوقف شد. برای ادامه، دوباره ارسال کن.", "Response stopped. Send again to continue this turn.") });
+        } else if (!target.isAutoRetry && error instanceof ApiError && error.status >= 500 && (error.code === "UNKNOWN" || error.code === "INTERNAL_ERROR")) {
           // Transient proxy 500 (API process restarting/unreachable for a
           // moment; the response never came from the API — no requestId).
           // The user row is already persisted server-side and the backend
           // dedupes pending-turn retries, so one delayed retry is safe.
           setChatFeedback({ kind: "info", message: t("اتصال لحظه‌ای سرور قطع شد؛ در حال تلاش مجدد…", "The server connection hiccuped; retrying…") });
-          submitInFlightRef.current = false;
           await new Promise((resolve) => setTimeout(resolve, 1500));
-          await submit(undefined, value, true);
+          if (scopeKeyRef.current !== run.scopeKey) return;
+          if (findRunBySlot(run.slotKey)) return;
+          await startRun({ conversationId: run.conversationId, freshSlotId: run.launchFreshSlotId, slotKey: run.slotKey, kind: run.kind, userText: run.userText, isAutoRetry: true, regeneratingId: target.regeneratingId });
           return;
         } else {
           setChatFeedback({ kind: "error", retryable: true, message: chatFailureMessage(error) });
         }
       }
-    } finally {
-      submitInFlightRef.current = false;
-      if (abortControllerRef.current === controller) abortControllerRef.current = null;
     }
+  }
+
+  async function submit(event?: FormEvent, override?: string) {
+    event?.preventDefault();
+    const value = (override ?? message).trim();
+    if (!value) return;
+    const targetSlotKey = conversationId ?? `fresh:${freshSlotId}`;
+    // Per-slot in-flight guard (synchronous via runsRef): a second submit to
+    // the SAME conversation/fresh slot is dropped; other conversations stay
+    // sendable while this one streams.
+    if (findRunBySlot(targetSlotKey)) return;
+    await startRun({
+      conversationId,
+      freshSlotId: conversationId ? null : freshSlotId,
+      slotKey: targetSlotKey,
+      kind: "send",
+      userText: value,
+    });
   }
 
   function stopResponse() {
-    abortControllerRef.current?.abort();
+    findRunBySlot(currentViewSlotKey())?.controller.abort();
   }
 
   async function regenerateLastResponse() {
-    if (!conversationId || !canRegenerateLastReply || !latestStoredMessage || !previousStoredMessage || busy || submitInFlightRef.current) return;
-    submitInFlightRef.current = true;
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
+    if (!conversationId || !canRegenerateLastReply || !latestStoredMessage || !previousStoredMessage) return;
+    if (findRunBySlot(conversationId) || anyCreating()) return;
     setRegeneratingMessageId(latestStoredMessage.id);
-    setStreamedAnswer("");
-    setChatFeedback(null);
-    const prompt = previousStoredMessage.content;
-    try {
-      await chat.mutateAsync({
-        conversationId,
-        regenerate: true,
-        message: prompt,
-        signal: controller.signal,
-        onDelta: (delta) => setStreamedAnswer((current) => current + delta),
-      });
-      setStreamedAnswer("");
-      setRegeneratingMessageId(null);
-    } catch (error) {
-      setStreamedAnswer("");
-      setRegeneratingMessageId(null);
-      const saved = await checkSavedReply(conversationId, prompt);
-      if (saved) {
-        setMessage("");
-        setChatFeedback({ kind: "info", message: t("پاسخ جدید ذخیره شده است؛ تاریخچه به‌روزرسانی شد.", "The regenerated reply was saved; history has been refreshed.") });
-      } else {
-        setMessage(prompt);
-        if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
-          setChatFeedback({ kind: "info", retryable: true, message: t("تولید دوباره متوقف شد. برای ادامه، دوباره ارسال کن.", "Regeneration stopped. Send again to continue this turn.") });
-        } else {
-          setChatFeedback({ kind: "error", retryable: true, message: chatFailureMessage(error) });
-        }
-      }
-    } finally {
-      submitInFlightRef.current = false;
-      if (abortControllerRef.current === controller) abortControllerRef.current = null;
-    }
+    await startRun({
+      conversationId,
+      freshSlotId: null,
+      slotKey: conversationId,
+      kind: "regenerate",
+      userText: previousStoredMessage.content,
+      regeneratingId: latestStoredMessage.id,
+    });
   }
 
   function newChat() {
-    if (chat.isPending || createConversation.isPending) return;
+    if (anyCreating()) return;
+    freshSlotSeqRef.current += 1;
+    setFreshSlotId(`fresh-${freshSlotSeqRef.current}`);
     setConversationId(null);
     setStartFresh(true);
     setMessage("");
-    setPendingQuestion("");
-    setStreamedAnswer("");
     setChatFeedback(null);
     setActionFeedback(null);
     setReviewActionId(null);
@@ -597,11 +727,10 @@ export function AssistantProductPage() {
   }
 
   function chooseConversation(id: string) {
-    if (chat.isPending || createConversation.isPending) return;
+    if (anyCreating()) return;
     setConversationId(id);
     setStartFresh(false);
-    setPendingQuestion("");
-    setStreamedAnswer("");
+    setMessage("");
     setChatFeedback(null);
     setActionFeedback(null);
     setReviewActionId(null);
@@ -652,11 +781,15 @@ export function AssistantProductPage() {
     const id = deleteConversationId;
     try {
       await deleteConversation.mutateAsync(id);
+      const orphanRun = [...runsRef.current.values()].find((run) => run.conversationId === id || run.slotKey === id);
+      if (orphanRun) {
+        runsRef.current.delete(orphanRun.runId);
+        orphanRun.controller.abort();
+        bumpRuns();
+      }
       if (conversationId === id) {
         setConversationId(null);
         setStartFresh(true);
-        setPendingQuestion("");
-        setStreamedAnswer("");
         setMessage("");
       }
       setDeleteConversationId(null);
@@ -699,10 +832,8 @@ export function AssistantProductPage() {
   // is appended to the draft — never sent automatically unless the user opted in.
   const messageRef = useRef(message);
   messageRef.current = message;
-  const chatPendingRef = useRef(chat.isPending);
-  chatPendingRef.current = chat.isPending;
-  const createPendingRef = useRef(createConversation.isPending);
-  createPendingRef.current = createConversation.isPending;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
   const [embeddedPreview] = useState(() => typeof window !== "undefined" && window.self !== window.top);
   const [autoSendDictation, setAutoSendDictation] = useState(false);
   const autoSendRef = useRef(autoSendDictation);
@@ -721,24 +852,22 @@ export function AssistantProductPage() {
     onText: (text) => {
       const next = messageRef.current.trim() ? `${messageRef.current.trim()} ${text}` : text;
       setMessage(next);
-      if (autoSendRef.current && !chatPendingRef.current && !createPendingRef.current) void submit(undefined, next);
+      if (autoSendRef.current && !busyRef.current) void submit(undefined, next);
     },
   });
 
   useEffect(() => {
-    if (conversationId && !chat.isPending && !createConversation.isPending) {
+    if (conversationId && !viewedRun && !creating) {
       composerRef.current?.focus({ preventScroll: true });
     }
-  }, [conversationId, chat.isPending, createConversation.isPending]);
-
-  const busy = chat.isPending || createConversation.isPending;
+  }, [conversationId, viewedRun, creating]);
 
   const isEmptyChat = !conversationId && !pendingQuestion;
 
   const composerArea = (
             <div className="nx-composer-area">
 <motion.form className="nx-composer" onSubmit={(event) => void submit(event)} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...nxSpringBouncy, delay: 0.08 }}>
-                <motion.button type="button" className="nx-plus-btn" onClick={newChat} disabled={busy} whileTap={{ scale: 0.9 }} transition={nxSpring} aria-label={t("گفتگوی جدید", "New chat")} title={t("گفتگوی جدید", "New chat")}><Plus size={19} /></motion.button>
+                <motion.button type="button" className="nx-plus-btn" onClick={newChat} disabled={creating} whileTap={{ scale: 0.9 }} transition={nxSpring} aria-label={t("گفتگوی جدید", "New chat")} title={t("گفتگوی جدید", "New chat")}><Plus size={19} /></motion.button>
                 <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={busy} />
                 <div className="nx-composer-tools">
                 <button type="button" className={`nx-context-pill${contextOpen ? " is-active" : ""}`} aria-pressed={contextOpen} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} onClick={() => setContextOpen((open) => !open)}><Sparkles size={13} />NEXORA AI<ChevronDown size={13} className="nx-context-pill-chevron" /></button>
@@ -757,12 +886,12 @@ export function AssistantProductPage() {
                     </AnimatePresence>
                   </motion.button>
                 )}
-                {chat.isPending ? (
+                {viewedRun?.status === "streaming" ? (
                   <motion.button type="button" className="nx-send is-stop" onClick={stopResponse} aria-label={t("توقف پاسخ", "Stop response")} title={t("توقف پاسخ", "Stop response")} whileTap={{ scale: 0.88 }}><Square size={14} fill="currentColor" /></motion.button>
                 ) : (
-                  <motion.button type="submit" className="nx-send" disabled={!message.trim() || createConversation.isPending} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")} whileHover={{ scale: 1.12 }} whileTap={{ scale: 0.88 }} transition={nxSpringBouncy}>
+                  <motion.button type="submit" className="nx-send" disabled={!message.trim() || creating} aria-label={t("ارسال پیام", "Send message")} title={t("ارسال پیام", "Send message")} whileHover={{ scale: 1.12 }} whileTap={{ scale: 0.88 }} transition={nxSpringBouncy}>
                     <AnimatePresence mode="wait" initial={false}>
-                      {createConversation.isPending ? <motion.span key="loading" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }}><LoaderCircle size={17} className="assistant-spin" /></motion.span> : <motion.span key="send" initial={{ opacity: 0, scale: 0.6, rotate: -30 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.6 }}><ArrowUp size={17} /></motion.span>}
+                      {viewedRun?.status === "creating" ? <motion.span key="loading" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }}><LoaderCircle size={17} className="assistant-spin" /></motion.span> : <motion.span key="send" initial={{ opacity: 0, scale: 0.6, rotate: -30 }} animate={{ opacity: 1, scale: 1, rotate: 0 }} exit={{ opacity: 0, scale: 0.6 }}><ArrowUp size={17} /></motion.span>}
                     </AnimatePresence>
                   </motion.button>
                 )}
@@ -808,7 +937,7 @@ export function AssistantProductPage() {
             <div className="nx-side-top">
               <button type="button" className="nx-side-close" aria-label={t("بستن تاریخچه", "Close history")} onClick={() => setHistoryOpen(false)}><X size={16} /></button>
               <label className="nx-search"><Search size={15} /><input ref={historySearchRef} value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
-              <motion.button type="button" className="nx-new-chat" disabled={busy} onClick={newChat} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={nxSpring}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</motion.button>
+              <motion.button type="button" className="nx-new-chat" disabled={creating} onClick={newChat} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={nxSpring}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</motion.button>
             </div>
             <div className="nx-conv-list">
               {conversations.isPending ? <p className="nx-side-empty"><LoaderCircle size={15} className="assistant-spin" />{t("در حال بارگذاری…", "Loading conversations…")}</p> : conversations.isError ? <div className="nx-side-empty"><p>{t("تاریخچه بارگذاری نشد.", "Could not load history.")}</p><button type="button" onClick={() => void conversations.refetch()}>{t("تلاش دوباره", "Try again")}</button></div> : conversationGroups.length ? conversationGroups.map((group) => (
@@ -816,7 +945,7 @@ export function AssistantProductPage() {
                   <h3>{group.label}</h3>
                   {group.items.map((conversation) => (
                     <motion.div key={conversation.id} className={`nx-conv-row ${conversation.id === conversationId ? "is-selected" : ""}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={nxSpring}>
-                      <button type="button" className="nx-conv-select" disabled={busy} onClick={() => chooseConversation(conversation.id)}>
+                      <button type="button" className="nx-conv-select" disabled={creating} onClick={() => chooseConversation(conversation.id)}>
                         <span className="nx-conv-icon"><Sparkles size={15} /></span>
                         <span className="nx-conv-copy"><strong>{conversation.title}</strong><small>{conversation.preview || t("گفتگوی جدید", "New conversation")}</small></span>
                         <time>{formatMessageTime(conversation.lastMessageAt, locale, timezone)}</time>
@@ -844,7 +973,7 @@ export function AssistantProductPage() {
               </div>
               <div className="nx-head-tools">
                 <div className="nx-history-wrap" ref={historyWrapRef}>
-                  <button type="button" className="nx-history-btn" aria-label={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={busy} onClick={() => setHistoryOpen(true)}><History size={15} />{t("تاریخچه", "History")}</button>
+                  <button type="button" className="nx-history-btn" aria-label={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={creating} onClick={() => setHistoryOpen(true)}><History size={15} />{t("تاریخچه", "History")}</button>
                 </div>
                 <button type="button" className={`nx-icon-btn is-bordered ${contextOpen ? "is-active" : ""}`} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} aria-expanded={contextOpen} onClick={() => setContextOpen((open) => !open)}><SlidersHorizontal size={16} /></button>
                 <div className="nx-head-menu-wrap" ref={headMenuWrapRef}>
@@ -852,7 +981,7 @@ export function AssistantProductPage() {
                   {headMenuOpen && (
                     <div className="nx-head-menu" role="menu">
                       <Link href="/agent" role="menuitem" onClick={() => setHeadMenuOpen(false)}><WandSparkles size={15} />{t("اجرای مأموریت", "Run a mission")}</Link>
-                      <button type="button" role="menuitem" disabled={busy} onClick={() => { setHeadMenuOpen(false); newChat(); }}><Plus size={15} />{t("گفتگوی جدید", "New chat")}</button>
+                      <button type="button" role="menuitem" disabled={creating} onClick={() => { setHeadMenuOpen(false); newChat(); }}><Plus size={15} />{t("گفتگوی جدید", "New chat")}</button>
                     </div>
                   )}
                 </div>
@@ -904,8 +1033,8 @@ export function AssistantProductPage() {
                   </motion.div>
                 ))}
 
-                {pendingQuestion && (
-                  <motion.div key="nx-pending-user" className="nx-row is-user" initial={{ opacity: 0, y: 18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
+                {pendingQuestion && viewedRun && (
+                  <motion.div key={`nx-pending-user-${viewedRun.runId}`} data-run-id={viewedRun.runId} className="nx-row is-user" initial={{ opacity: 0, y: 18, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
                     <div className="nx-msg">
                       
                       <div className="nx-bubble-user"><p dir="auto">{pendingQuestion}</p></div>
@@ -913,8 +1042,8 @@ export function AssistantProductPage() {
                   </motion.div>
                 )}
 
-                {(streamedAnswer || chat.isPending) && (
-                  <motion.div key="nx-streaming" className="nx-row is-assistant" initial={{ opacity: 0, y: 14, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
+                {viewedRun && (streamedAnswer || viewedRun.status === "streaming") && (
+                  <motion.div key={`nx-streaming-${viewedRun.runId}`} data-run-id={viewedRun.runId} className="nx-row is-assistant" initial={{ opacity: 0, y: 14, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={nxSpringBouncy}>
                     <div className="nx-msg">
                       
                       <div className="nx-bubble-ai">
