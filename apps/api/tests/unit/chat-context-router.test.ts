@@ -402,6 +402,12 @@ describe("chat context routing", () => {
     expect(priorityCount).toContain("list_my_work_tasks");
     expect(priorityCount).not.toContain("get_progress");
 
+    // v18.71 regression: a today-summary ranked by due date/priority must
+    // stay a My Work read, with no priority-filtered empty slice.
+    const summary = "Summarize my most important tasks for today based on due dates and priority.";
+    expect(route([{ role: "user", content: summary }])).toBe("workspace_insight");
+    expect(selectChatToolNames("workspace_insight", summary)).toContain("list_my_work_tasks");
+
     expect(route([{ role: "user", content: "How many projects do I have?" }])).toBe("workspace_insight");
     expect(selectChatToolNames("workspace_insight", "How many projects do I have?")).toContain("list_projects");
     expect(route([{ role: "user", content: "چند عضو تیم دارم؟" }])).toBe("workspace_insight");

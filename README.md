@@ -1,4 +1,8 @@
-## Current frontend — v18.70.0 / Professional Sidebars
+## Current backend fix — v18.71.0 / Today-Summary False-Empty Fix
+
+Fixed a bug where "Summarize my most important tasks for today based on due dates and priority" made the assistant claim it had no access to an empty task list. The deterministic chat prefetch treated ranking wording ("most important", "based on priority") as a `priority=high` filter; with no high-priority tasks the injected slice was empty. Prefetch now filters by priority only on explicit wording ("high-priority"/"urgent"), fetches a wider unfiltered candidate set for ranking/summary requests, and retries any empty priority-filtered task slice without the filter (with an explanatory note) so a filtered-empty result can never be reported as an empty or inaccessible list. Regression tests cover the exact reported sentence in English and Persian. See `NEXORA_V18_71_TODAY_SUMMARY_FIX_FA.md`.
+
+## Previous frontend — v18.70.0 / Professional Sidebars
 
 Both sidebars were redesigned to a calm monochrome standard (new `product-refresh-v24.css` layer plus a conversation-rail polish in `chat-motion.css`): the app rail is now soft `#f9f9f9` with 36px rows, neutral-grey selection instead of lavender, a black brand mark, ghost invite/workspace rows without boxes or multi-colour chips, a rotating More chevron, and scrollbars that stay invisible until hover (the stray horizontal scrollbar is gone). The conversation rail got tighter rows, cleaner group headings, a hairline footer divider, and the same invisible-until-hover scrollbar. Dark mode mirrors everything on `#171717`. See `NEXORA_V18_70_SIDEBARS_FA.md`.
 

@@ -13,7 +13,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const OVERDUE_CUE = /(?:\boverdue\b|\bpast due\b|عقب.?افتاده|دیرکرد|موعد(?:شان|ش)? گذشته)/iu;
 const COMPLETED_CUE = /(?:\bcompleted\b|\bdone tasks?\b|\bfinished tasks?\b|تکمیل.?شده|انجام.?شده|تمام.?شده)/iu;
 const IN_PROGRESS_CUE = /(?:\bin progress\b|\bcurrently working\b|در حال انجام|در.?جریان)/iu;
-const HIGH_PRIORITY_CUE = /(?:\bhigh[- ]priority\b|\bimportant tasks?\b|\bpriority tasks?\b|کارهای? مهم|تسک(?:[\s\u200c]*های)?[\s\u200c]*مهم)/iu;
+// Only an explicit "high-priority" phrase is a filter. Wording such as
+// "most important tasks" or "based on priority" is a ranking request over
+// the whole open list; filtering it to priority=high returned an empty
+// slice and the model wrongly reported an empty task list (v18.71).
+const HIGH_PRIORITY_CUE = /\bhigh[- ]priority\b|اولویت بالا|با اولویت بالا|اولویتش بالا/iu;
+const TASK_RANKING_CUE = /\bmost important\b|\btop tasks?\b|\btop priorities\b|\bpriorit(?:y|ize|ise|isation|ization)\b|\bbased on\b.{0,40}\b(?:priority|due dates?|deadlines?)\b|\bby (?:due dates?|priority|deadline)\b|\bsummar(?:ize|ise)\b.{0,40}\btasks?\b|مهم.?ترین|بر اساس اولویت|براساس اولویت|اولویت.?بندی/iu;
 const URGENT_CUE = /(?:\burgent\b|\bcritical tasks?\b|فوری|اضطراری)/iu;
 const CAPACITY_REQUEST_CUE = /(?:\bcapacity\b|\bworkload\b|team load|ظرفیت|بار کاری|حجم کار|مشغولیت)/iu;
 const ARCHIVED_CUE = /(?:\barchived\b|\barchive\b|بایگانی|آرشیو)/iu;
@@ -32,17 +37,19 @@ export function planPrefetch(names: readonly string[], now: Date, queryText = ""
     switch (name) {
       case "list_my_work_tasks": {
         const priority = URGENT_CUE.test(queryText) ? "urgent" : HIGH_PRIORITY_CUE.test(queryText) ? "high" : undefined;
+        const ranking = !priority && TASK_RANKING_CUE.test(queryText);
         const extra = priority ? { priority } : {};
         if (OVERDUE_CUE.test(queryText)) calls.push({ tool: name, input: { overdue: true, limit: 10, ...extra } });
         else if (COMPLETED_CUE.test(queryText)) calls.push({ tool: name, input: { status: "done", limit: 8, ...extra } });
         else if (IN_PROGRESS_CUE.test(queryText)) calls.push({ tool: name, input: { status: "in_progress", limit: 10, ...extra } });
         else if (COUNT_CUE.test(queryText)) calls.push({ tool: name, input: { status: ALL_ITEMS_CUE.test(queryText) ? "all" : "open", limit: 1, ...extra } });
         else if (ALL_ITEMS_CUE.test(queryText)) calls.push({ tool: name, input: { status: "all", limit: 14, ...extra } });
-        else calls.push({ tool: name, input: { status: "open", limit: 14, ...extra } });
+        else calls.push({ tool: name, input: { status: "open", limit: ranking ? 20 : 14, ...extra } });
         break;
       }
       case "list_tasks": {
         const priority = URGENT_CUE.test(queryText) ? "urgent" : HIGH_PRIORITY_CUE.test(queryText) ? "high" : undefined;
+        const ranking = !priority && TASK_RANKING_CUE.test(queryText);
         const extra = priority ? { priority } : {};
         if (OVERDUE_CUE.test(queryText)) {
           calls.push({ tool: name, input: { overdue: true, limit: 10, ...extra } });
@@ -53,8 +60,8 @@ export function planPrefetch(names: readonly string[], now: Date, queryText = ""
         } else if (ALL_ITEMS_CUE.test(queryText)) {
           calls.push({ tool: name, input: { limit: 14, ...extra } });
         } else {
-          calls.push({ tool: name, input: { status: "todo", limit: 8, ...extra } });
-          calls.push({ tool: name, input: { status: "in_progress", limit: 6, ...extra } });
+          calls.push({ tool: name, input: { status: "todo", limit: ranking ? 10 : 8, ...extra } });
+          calls.push({ tool: name, input: { status: "in_progress", limit: ranking ? 8 : 6, ...extra } });
         }
         break;
       }
@@ -276,6 +283,23 @@ export function compactPrefetchValue(tool: string, value: unknown): unknown {
   }
 }
 
+/** Input copy without the priority filter, or null when no filter was applied. */
+export function priorityFallbackInput(input: Record<string, unknown>): Record<string, unknown> | null {
+  if (typeof input.priority !== "string") return null;
+  const { priority: _priority, ...rest } = input;
+  return rest;
+}
+
+/** True when a compacted task slice reports zero matching rows. */
+export function isEmptyTaskSlice(content: string): boolean {
+  try {
+    const value = JSON.parse(content) as unknown;
+    return isRecord(value) && value.total === 0 && Array.isArray(value.items) && value.items.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Runs read tools through normal validation and stores only compact, bounded results. */
 export async function runPrefetch(
   userId: string,
@@ -283,7 +307,7 @@ export async function runPrefetch(
   maxCharsPerResult: number,
   workspaceId?: string,
 ): Promise<PrefetchResult[]> {
-  return Promise.all(calls.map(async (call): Promise<PrefetchResult> => {
+  const execute = async (call: PrefetchCall): Promise<PrefetchResult> => {
     const tool = getTool(call.tool);
     if (!tool || tool.mode !== "read") return { tool: call.tool, ok: false, content: "Tool unavailable." };
     const parsed = tool.schema.safeParse(call.input);
@@ -294,6 +318,24 @@ export async function runPrefetch(
       return { tool: call.tool, ok: true, content: text.length > maxCharsPerResult ? JSON.stringify({ truncated: true, preview: text.slice(0, Math.max(100, maxCharsPerResult - 100)) }) : text };
     } catch {
       return { tool: call.tool, ok: false, content: "This data could not be loaded." };
+    }
+  };
+  return Promise.all(calls.map(async (call): Promise<PrefetchResult> => {
+    const first = await execute(call);
+    // A priority-filtered slice can be empty while open tasks exist. Retry
+    // without the filter so the model never has to claim the list is empty
+    // or inaccessible when it is not; the note keeps the substitution honest.
+    const fallbackInput = first.ok && (call.tool === "list_tasks" || call.tool === "list_my_work_tasks")
+      ? priorityFallbackInput(call.input)
+      : null;
+    if (!fallbackInput || !isEmptyTaskSlice(first.content)) return first;
+    const fallback = await execute({ tool: call.tool, input: fallbackInput });
+    if (!fallback.ok) return first;
+    try {
+      const value = JSON.parse(fallback.content) as Record<string, unknown>;
+      return { tool: call.tool, ok: true, content: JSON.stringify({ ...value, note: "No tasks matched the requested priority, so all open tasks are shown instead." }) };
+    } catch {
+      return fallback;
     }
   }));
 }

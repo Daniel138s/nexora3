@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactPrefetchValue, formatPrefetch, planPrefetch, remainingToolNames } from "../../src/modules/ai/chat-prefetch.js";
+import { compactPrefetchValue, formatPrefetch, isEmptyTaskSlice, planPrefetch, priorityFallbackInput, remainingToolNames } from "../../src/modules/ai/chat-prefetch.js";
 import { selectChatToolNames } from "../../src/modules/ai/chat-context-router.js";
 
 const now = new Date("2026-11-07T10:00:00.000Z");
@@ -65,6 +65,31 @@ describe("planPrefetch", () => {
       { tool: "list_tasks", input: { status: "todo", limit: 8, priority: "urgent" } },
       { tool: "list_tasks", input: { status: "in_progress", limit: 6, priority: "urgent" } },
     ]);
+  });
+
+  it("does not turn a ranking summary into a priority filter (v18.71 regression)", () => {
+    // Regression: "Summarize my most important tasks for today based on due
+    // dates and priority." used to prefetch with priority=high, so users
+    // without high-priority tasks were told their task list was empty.
+    const en = "Summarize my most important tasks for today based on due dates and priority.";
+    expect(planPrefetch(["list_my_work_tasks"], now, en)).toEqual([
+      { tool: "list_my_work_tasks", input: { status: "open", limit: 20 } },
+    ]);
+    expect(planPrefetch(["list_tasks"], now, en).every((c) => !Object.hasOwn(c.input, "priority"))).toBe(true);
+    const fa = "مهم‌ترین تسک‌های امروزمو بر اساس موعد و اولویت خلاصه کن";
+    expect(planPrefetch(["list_my_work_tasks"], now, fa)[0]!.input).not.toHaveProperty("priority");
+  });
+
+  it("still filters only explicit high-priority wording", () => {
+    expect(planPrefetch(["list_my_work_tasks"], now, "Show my high-priority tasks")[0]!.input).toEqual({ status: "open", limit: 14, priority: "high" });
+  });
+
+  it("provides an unfiltered fallback for empty priority-filtered slices", () => {
+    expect(priorityFallbackInput({ status: "open", priority: "high", limit: 14 })).toEqual({ status: "open", limit: 14 });
+    expect(priorityFallbackInput({ status: "open" })).toBeNull();
+    expect(isEmptyTaskSlice(JSON.stringify({ total: 0, items: [] }))).toBe(true);
+    expect(isEmptyTaskSlice(JSON.stringify({ total: 2, items: [{ id: "t1" }] }))).toBe(false);
+    expect(isEmptyTaskSlice("not json")).toBe(false);
   });
 
   it("keeps member lookup in the tool transcript for task assignment", () => {
