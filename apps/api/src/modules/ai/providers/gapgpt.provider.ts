@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { compactWireSchema } from "../schema-compact.js";
 import { AppError } from "../../../common/errors/app-error.js";
 import { logger } from "../../../infrastructure/logger.js";
 import type {
@@ -65,10 +66,12 @@ export class GapGptProvider implements AiProvider {
   }
 
   async generateStructured(request: StructuredRequest): Promise<StructuredResult> {
-    const schema = z.toJSONSchema(request.schema, {
-      io: "input",
-      unrepresentable: "any",
-    }) as Record<string, unknown>;
+    const schema = compactWireSchema(
+      z.toJSONSchema(request.schema, {
+        io: "input",
+        unrepresentable: "any",
+      }),
+    ) as Record<string, unknown>;
     delete schema.$schema;
 
     const response = await this.send({

@@ -1,4 +1,5 @@
 import { z, type ZodType } from "zod";
+import { compactWireSchema } from "./schema-compact.js";
 import { AppError } from "../../common/errors/app-error.js";
 import { addDays, localDate, moveLocalTimeRangeToDate, toLocalIsoDate } from "../../common/utils/time.js";
 import { instantSchema, isoDateSchema } from "../../common/http/schemas.js";
@@ -429,7 +430,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "get_my_work_next_actions",
-    description: "Read-only personal-work recommendations from the unified My Work planner: what to focus on / do first / fit today, considering deadlines, priorities, dependencies, timezone, availability, calendar commitments, capacity and linked goals. Returns existing commitments separately from proposed blocks with reasons for tasks that do not fit; proposed blocks are NOT applied — this tool creates nothing. Use horizonDays=1 for today-only requests (default 7).",
+    description: "Read-only My Work planner recommendations (what to focus on / do first / fits today) weighing deadlines, priorities, dependencies, timezone, availability, calendar commitments, capacity and linked goals. Returns existing commitments separately from proposed blocks, with reasons for tasks that do not fit; proposed blocks are NOT applied and nothing is created. horizonDays=1 for today-only (default 7).",
     mode: "read",
     schema: nextActionsArgs,
     execute: async (userId, args) => getMyWorkNextActions(userId, { horizonDays: args.horizonDays ?? 7 }),
@@ -437,7 +438,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "list_my_work_tasks",
-    description: "List the user's own tasks across ALL accessible workspaces (personal + team tasks assigned to them) — the canonical cross-workspace view; never includes others' unassigned/private tasks. Returns ids, titles, status, priority, due dates and scheduled state — pass task ids to propose_schedule, update_task or delete_task for the exact task.",
+    description: "The user's own tasks across ALL accessible workspaces (personal + team tasks assigned to them) — never others' unassigned/private tasks. Returns ids, titles, status, priority, due dates, scheduled state — pass task ids to propose_schedule, update_task or delete_task for the exact task.",
     mode: "read",
     schema: listMyWorkTasksArgs,
     summarize: () => "List my work across personal and team workspaces",
@@ -505,7 +506,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "list_goals",
-    description: "Read goals in the selected workspace (level, period, owner, deadlines, weighted Key Results, criteria, linked counts). Use before advising on progress/prioritization. Returns goal ids — pass a goal id to goal_intelligence or get_progress for analysis; change structure with create_goal/update_goal/delete_goal, add sub-targets with create_key_result and checkpoints with create_milestone.",
+    description: "Read goals in the selected workspace (level, period, owner, deadlines, weighted Key Results, criteria, linked counts). Use before advising on progress/prioritization. Returns goal ids — pass a goal id to goal_intelligence or get_progress; change structure with create_goal/update_goal/delete_goal, add sub-targets via create_key_result, checkpoints via create_milestone.",
     mode: "read",
     schema: listGoalsArgs,
     summarize: () => "List goals",
@@ -781,7 +782,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "propose_goal_plan",
-    description: "Prepare a reviewable goal-plan draft (Key Results, milestones, suggested tasks) — creates ONLY a draft (approval required to apply). Requires a user-stated deadline/duration; never invent one. Real goal/tasks are created only via apply_goal_plan with the returned draftId after approval; its tasks then become schedulable with propose_schedule/commit_schedule. Do not re-call once a usable draft exists unless asked to regenerate or constraints changed." ,
+    description: "Prepare a reviewable goal-plan draft (Key Results, milestones, suggested tasks) — draft only (approval required to apply). Requires a user-stated deadline/duration; never invent one. Real goal/tasks only via apply_goal_plan with the returned draftId after approval; its tasks then become schedulable with propose_schedule/commit_schedule. Do not re-call once a usable draft exists unless asked to regenerate or constraints changed." ,
     mode: "read",
     schema: proposeGoalPlanArgs,
     summarize: (args) => `Prepare a reviewable plan for: ${args.goal.slice(0, 80)}`,
@@ -881,7 +882,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "propose_schedule",
-    description: "Schedule-planning only (creates NO calendar blocks): build one unified My Work schedule across personal + all team workspaces with assigned tasks, considering existing commitments and capacity. Pass exact taskIds when the user named specific tasks; omit to plan the whole workload. Returns proposalId (expires 30 min), scenario comparison and proposed blocks; changes no task ownership/status and creates no recovery blocks. Apply a scenario with commit_schedule(proposalId, scenarioId) after user approval.",
+    description: "Schedule-planning only (creates NO calendar blocks): one unified My Work schedule across personal + all team workspaces with assigned tasks, considering existing commitments and capacity. Pass exact taskIds for named tasks; omit to plan the whole workload. Returns proposalId (expires 30 min), scenario comparison and proposed blocks; changes no ownership/status, creates no recovery blocks. Apply with commit_schedule(proposalId, scenarioId) after user approval.",
     mode: "read",
     schema: proposeScheduleArgs,
     summarize: () => "Generate a unified personal and team work schedule",
@@ -920,7 +921,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "propose_reschedule",
-    description: "Recovery-planning only (creates/moves NO blocks): replan open work that missed blocks/deadlines across personal + team workspaces; runs the housekeeping sweep marking elapsed planned blocks missed, and explicitly marks past deadlines overdue (a proposed slot is a recovery plan, not meeting the original deadline). Optionally pass exact taskIds and a grounded reason (too_busy/unexpected_work/low_energy/dependency/unclear/other). Returns proposalId + scenario comparison; apply with commit_schedule(proposalId, scenarioId) after approval.",
+    description: "Recovery-planning only (creates/moves NO blocks): replan open work that missed blocks/deadlines across personal + team workspaces; runs the housekeeping sweep marking elapsed planned blocks missed and marks past deadlines overdue (a proposed slot is a recovery plan, not meeting the original deadline). Optionally pass exact taskIds and a grounded reason (too_busy/unexpected_work/low_energy/dependency/unclear/other). Returns proposalId + scenarios; apply with commit_schedule(proposalId, scenarioId) after approval.",
     mode: "read",
     schema: proposeRescheduleArgs,
     summarize: () => "Prepare an adaptive recovery plan for missed work",
@@ -960,7 +961,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "commit_schedule",
-    description: "Prepare a calendar write for approval (pending action only; nothing changes until approved). Unified proposal: pass only proposalId+scenarioId from propose_schedule/propose_reschedule — server revalidates snapshot, permissions, availability and conflicts. Exact task time, personal focus block (workspaceTarget=personal) or workspace meeting (workspaceTarget=selected): first check get_my_work_calendar (personal/task-linked) or get_calendar (workspace events); manual blocks default to personal. Link existing work with taskId instead of duplicating titles.",
+    description: "Prepare a calendar write for approval (pending action only; nothing changes until approved). Unified proposal: pass only proposalId+scenarioId from propose_schedule/propose_reschedule (server revalidates snapshot, permissions, availability, conflicts). Exact task time, personal focus block (workspaceTarget=personal) or workspace meeting (workspaceTarget=selected): check get_my_work_calendar (personal/task-linked) or get_calendar (workspace events) first; manual blocks default to personal. Link existing work with taskId instead of duplicating titles.",
     mode: "write",
     schema: commitScheduleArgs,
     summarize: (args) => args.proposalId
@@ -1018,7 +1019,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "create_task",
-    description: "Propose creating a task from an explicit request (pending action; approval required). Use a concise actionable title from the user's wording. Exact start/end range given: set startAt and dueAt to those instants (user timezone) and include calendarBlock with the same startsAt/endsAt (server also normalizes if omitted; task + linked block are created atomically after one approval — use this instead of a separate commit_schedule). Deadline only: set dueAt only, invent no block. Add estimatedMinutes/priority only when grounded; never invent dates, times, estimates, project IDs or assignees. Resolve assigneeId via list_workspace_members and projectId via list_projects.",
+    description: "Propose creating a task from an explicit request (pending action; approval required) with a concise actionable title from the user's wording. Exact start/end given: set startAt+dueAt to those instants in the user timezone and include calendarBlock with the same startsAt/endsAt (server normalizes if omitted; task + linked block created atomically after one approval — not a separate commit_schedule). Deadline only: dueAt alone, no invented block. estimatedMinutes/priority only when grounded; never invent dates, times, estimates, project/assignee ids — resolve assigneeId via list_workspace_members, projectId via list_projects.",
     mode: "write",
     schema: createTaskArgs,
     summarize: (args) => args.calendarBlock
@@ -1085,7 +1086,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "update_calendar_block",
-    description: "Propose an approval-gated update/move of one INTERNAL Nexora calendar block. First read get_my_work_calendar (or get_calendar for workspace-only items) and use the exact schedule_block id — never an external_event id (external events are read-only; explain instead of guessing). Date-only move: targetDay (today/tomorrow/day_after_tomorrow) or targetDate (YYYY-MM-DD) preserves local clock times. Time change: supply both startsAt and endsAt. 'Remove and move to another date' is a MOVE via this tool, not deletion/replacement. A linked task that mirrored the block is updated in the same transaction.",
+    description: "Propose an approval-gated update/move of one INTERNAL Nexora calendar block. First read get_my_work_calendar (or get_calendar for workspace-only items) and use the exact schedule_block id — never an external_event id (read-only; explain instead of guessing). Date-only move: targetDay (today/tomorrow/day_after_tomorrow) or targetDate (YYYY-MM-DD) preserves local clock times. Time change: supply both startsAt and endsAt. 'Remove and move to another date' is a MOVE via this tool, not deletion/replacement. A linked task that mirrored the block is updated in the same transaction.",
     mode: "write",
     schema: updateCalendarBlockArgs,
     summarize: (args) => `Update calendar block ${args.blockId}${args.targetDay ? ` to ${args.targetDay}` : args.targetDate ? ` to ${args.targetDate}` : ""}`,
@@ -1227,7 +1228,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "apply_goal_plan",
-    description: "Apply a goal-plan draft (approval required): creates the goal, Key Results, milestones and tasks in the selected workspace. Omit draftId to apply the latest open draft. Call list_goal_plan_drafts first to see open drafts/ids. Scheduling its tasks later is separate (propose_schedule/commit_schedule). Returns created goalId and counts.",
+    description: "Apply a goal-plan draft (approval required): creates goal, Key Results, milestones and tasks in the selected workspace; omit draftId for the latest open draft. Call list_goal_plan_drafts first for open drafts/ids. Scheduling its tasks later is separate (propose_schedule/commit_schedule). Returns created goalId and counts.",
     mode: "write",
     schema: z.object({ draftId: z.uuid().optional() }).strict(),
     execute: async (userId, args, workspaceId) => {
@@ -1254,7 +1255,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "list_pending_actions",
-    description: "List approval-pending actions in the selected workspace (ids, tool names, summaries, exact stored arguments). Use before approving/rejecting/editing one, or when the user asks what is waiting or refers to an earlier prepared change. Pass an id to approve_pending_action (user explicitly confirmed) or reject_pending_action (cancelled, or replace using these arguments).",
+    description: "List approval-pending actions (ids, tool names, summaries, exact stored arguments). Use before approving/rejecting/editing one, when asked what is waiting, or when the user refers to an earlier prepared change. Pass an id to approve_pending_action (explicitly confirmed) or reject_pending_action (cancelled, or replace using these arguments).",
     mode: "read",
     schema: z.object({ status: z.enum(["pending", "executing", "executed", "rejected", "failed"]).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
     execute: async (userId, args, workspaceId) => {
@@ -1498,7 +1499,7 @@ const TOOLS: Tool[] = [
   // actions themselves; the registry execute is a backstop that must never run.
   defineTool({
     name: "approve_pending_action",
-    description: "Execute one pending action exactly like the Approve & apply button. Use ONLY when the user explicitly confirms in this conversation that a prepared change should go ahead (e.g. «تایید میدم، انجامش بده»). Resolve the exact actionId with list_pending_actions first — never guess; if several are pending and the user did not say which, name them and ask one question. Returns the executed action and result.",
+    description: "Execute one pending action exactly like Approve & apply. Use ONLY when the user explicitly confirms in this conversation that a prepared change should go ahead (e.g. «تایید میدم، انجامش بده»). Resolve the exact actionId with list_pending_actions first — never guess; if several are pending and the user did not say which, name them and ask one question. Returns the executed action and result.",
     mode: "write",
     schema: z.object({ actionId: z.uuid() }).strict(),
     summarize: () => "Approve pending action",
@@ -1537,46 +1538,6 @@ const TOOL_DEFINITION_CACHE = new Map<string, ToolDefinition[]>();
  * turns need no workspace tools at all; caching avoids repeat JSON-schema work
  * on every request without sharing mutable source schemas.
  */
-/**
- * Model-facing JSON Schema diet, applied only to the wire representation.
- * The server always validates arguments with the original Zod schema, so
- * verbosity the model never needs can be dropped without changing execution:
- * - `pattern`: Zod v4 emits full regexes for uuid/email/date-time/etc.
- *   (~17k chars across this catalog). The model copies ids from tool results
- *   and writes ISO dates per the prompt guidance; `format` is kept as the hint.
- * - `additionalProperties`/`title`/`$schema`: annotation noise (no strict
- *   mode is used on the provider payload).
- * - Nullable unions collapse: `anyOf: [T, {type: "null"}]` -> `type: [T, "null"]`.
- * Types, property names, required fields, enums and bounds are preserved.
- */
-function compactWireSchema(node: unknown): unknown {
-  if (Array.isArray(node)) return node.map(compactWireSchema);
-  if (!node || typeof node !== "object") return node;
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(node)) {
-    if (key === "pattern" || key === "additionalProperties" || key === "title" || key === "$schema") continue;
-    out[key] = compactWireSchema(value);
-  }
-  for (const key of ["anyOf", "oneOf"] as const) {
-    const variants = out[key];
-    if (!Array.isArray(variants) || variants.length !== 2) continue;
-    const nullAt = variants.findIndex((variant) => {
-      if (!variant || typeof variant !== "object") return false;
-      const candidate = variant as { type?: unknown; const?: unknown };
-      return candidate.type === "null" || candidate.const === null;
-    });
-    if (nullAt < 0) continue;
-    const other = variants[1 - nullAt] as Record<string, unknown> | undefined;
-    if (!other || typeof other.type !== "string") continue;
-    delete out[key];
-    out.type = [other.type, "null"];
-    for (const [otherKey, otherValue] of Object.entries(other)) {
-      if (otherKey !== "type") out[otherKey] = otherValue;
-    }
-  }
-  return out;
-}
-
 export function toolDefinitions(names?: readonly string[]): ToolDefinition[] {
   const allowed = names ? new Set(names) : null;
   const selected = allowed ? TOOLS.filter((tool) => allowed.has(tool.name)) : TOOLS;
