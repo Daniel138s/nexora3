@@ -1,0 +1,75 @@
+NEXORA v18.92.0 — Explicit commands execute end-to-end (no second approval)
+============================================================================
+
+Code
+----
+apps/api/src/modules/ai/chat/chat.core.ts
+  - queuePendingAction: optional autoExecute flag — after insert/dedupe it runs
+    the exact approval path (approveAction) in the same turn; executed-dedupe
+    reuses an identical action executed within the last 2 minutes instead of
+    executing twice; failures stay failed/pending and are reported honestly.
+  - 11 deterministic queue sites pass autoExecute=true and reply via
+    actionApprovalReply when executed (calendar move/delete, verified-block
+    delete, task delete, routine delete/update, block move, create_routine,
+    task->commit_schedule, pending-task create_task, standalone commit_schedule).
+  - runToolCall gains autoExecuteWrites: executed writes return the real
+    result to the model ("Executed immediately…"); failed executions return an
+    isError telling the model not to claim success. The loop passes the flag
+    when intent is workspace_change OR the trusted understanding is an explicit
+    create/update/delete/complete/assign/schedule/reschedule (approval answers
+    such as «بذارش تو برنامم» route to `planning` yet mean "execute now").
+  - hasExplicitActionIntent also honors an explicit mutating understanding on
+    planning/insight routes, so the action-retry fires there too.
+  - Routine title recovery in the deterministic routine block: explicit
+    «اسمش X» mention -> persisted dialogue title slots -> the short user reply
+    following an assistant name/title question in history.
+  - isAffirmativeReply recognizes «تایید میدم بذار تو برنامم» forms (تو/توی,
+    برنامم/برنامه‌ام stems).
+  - Deterministic routine block falls through to the model loop on affirmation
+    turns with no parseable window (no re-asking the time range); the standalone
+    calendar-block path likewise skips affirmation turns (no re-asking title).
+  - create_task loop guard accepts a model title grounded in the user's own
+    words (normalized substring check) when the regex extractor misses it
+    («برای فیزیک ۴ یک تسک بساز»); invented titles are still rejected.
+  - safeReply: the canned "waiting for approval" text only replaces the reply
+    when an action is genuinely still pending; executed-only turns keep the
+    model's summary (or a short applied confirmation).
+
+apps/api/src/modules/ai/chat-context-router.ts
+  - STALL_PROMISE_CUE extended: approval-conditional promises in Persian
+    («به محض اینکه…تأیید», «بعد از تأیید…ثبت/ساخته», «تنظیم/ثبت/ایجاد می‌کنم»)
+    and English ("as soon as you approve/confirm", "i'll set it up/create it").
+
+apps/api/src/modules/ai/chat-prefetch.ts
+  - Planning/schedule queries widen the prefetch calendar horizon to limit 50
+    blocks so the agent can see free slots and conflicts across the week.
+
+apps/api/src/modules/ai/prompts.ts
+  - Toolbox prompt: execute explicit requests fully in-turn (no promise-only
+    replies, no approval round-trip), derive obvious slots instead of asking,
+    analyze the user's actual state (calendar/tasks/routines/goals/focus)
+    before proposing, chain tools, ask at most one clarifying question.
+
+apps/api/src/config/env.ts / apps/api/.env.example
+  - AI_MAX_INPUT_CHARS default 80_000 -> 240_000 (the full 53-tool catalog
+    schemas alone are ~63k chars; the old ceiling 413'd real turns).
+
+apps/api/tests/unit/env.test.ts
+  - Default expectation updated to 240_000.
+
+Version / docs
+--------------
+apps/api/src/config/version.ts        18.91.0 -> 18.92.0
+README.md                             v18.92 architecture note
+NEXORA_V18_92_EXPLICIT_EXECUTION_FA.md
+NEXORA_V18_92_CHANGED_FILES.txt       (this file)
+
+Verification
+------------
+- API tsc clean. Unit suite 1171 passed / 3 pre-existing benchmark failures
+  (identical on the clean v18.91 tree).
+- E2E (scripted provider + real DB): exact user transcript (habit -> time/
+  duration -> «ورزش32» -> «تایید میدم بذار تو برنامم») executes with no
+  re-asked slots; promise-only model variant triggers stall-repair and an
+  honest no-change reply; TASK CREATE with colloquial title prepares
+  create_task instead of looping on the title question.

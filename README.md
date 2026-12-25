@@ -1,4 +1,21 @@
-## Current architecture — v18.91.0 / Whole-Project Tool Coverage, Agent-First
+## Current architecture — v18.92.0 / Explicit Commands Execute End-to-End
+
+Explicit user directives now run to completion in the same turn instead of
+ending in a second approval round-trip: deterministic write sites and
+model-called writes on explicit `workspace_change`/explicit-understanding
+turns execute through the exact approval path (locks, expiry, version
+checks, audit) immediately, failures are reported honestly, and identical
+actions executed within two minutes are deduplicated. Approval answers
+(«تایید میدم بذارش تو برنامم») fall through to the agent loop instead of
+deterministic blockers re-asking the title/time-range; routine titles are
+recovered from dialogue slots/history across turns; stall detection covers
+approval-promise phrasing («به محض اینکه تأیید بدی ثبت می‌شود»); the model
+may only create a task whose title is grounded in the user's own words; the
+full-catalog input ceiling is 240k chars; planning prefetch widens the
+calendar horizon to 50 blocks; the Toolbox prompt instructs
+analyze-before-proposing with chained tools.
+
+## Previous architecture — v18.91.0 / Whole-Project Tool Coverage, Agent-First
 
 The toolbox now covers the whole product: 53 registered tools (24 reads, 29 approval-gated writes) — tasks, calendar, goals with Key Results and milestones (create/update/delete), projects, routines, documents, team, reminders, goal-plan drafts (list + apply), pending approval actions, focus sessions, and notifications. Every work turn offers the complete catalog (`CHAT_TOOL_CATALOG`, kept in sync with the registry by tests), so the agent itself understands the request and picks/chains tools by intent and the tools' own descriptions — the user never needs keyword phrasing for a capability to exist. Deterministic code now only guards safety: auth/workspace scope, Zod validation, write approval, and domain gates that decide whether a turn qualifies for the deterministic task fast path or required-tool forcing (previously these keyed on "create_task is offered", which the full catalog broke by making it always true — goal/reminder/draft turns were hijacked into task creation, and good model replies were replaced with title clarifications; both are now gated on the understood task domain + workspace_change intent). Blocked (inferred/hypothetical) writes still expose reads only — now the expanded 21-tool core read set. Verified end-to-end with a scripted GapGPT-compatible provider and colloquial Persian absent from any regex: reminder («یادم بنداز…») prepared create_reminder; direct goal creation prepared create_goal; «چیا منتظر تأیید منه؟» read list_pending_actions; «همون برنامه رو اجرا کن» prepared apply_goal_plan; focus start prepared create_focus_session; notifications listed via list_notifications; v18.90 routine/schedule and v18.89 five-turn goal sequences still pass — all HTTP 200. Full API unit suite: 1171 passed (3 pre-existing benchmark mismatches unchanged from v18.90.0); `tsc` clean. See `NEXORA_V18_91_AGENT_COVERAGE_FA.md`.
 

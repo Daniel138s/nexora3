@@ -98,13 +98,16 @@ export function planPrefetch(names: readonly string[], now: Date, queryText = ""
         // a timezone-safe stand-in for start-of-day) and a tighter horizon
         // than the generic next-7-days window (v18.76).
         const todayOnly = !past && /\btoday(?:'s)?\b|امروز/iu.test(queryText);
+        // Schedule/routine planning needs the fuller picture of the week to
+        // find free slots and conflicts, not a today's-summary slice (v18.92).
+        const planningHorizon = /schedule|routine|habit|free time|برنامه|روتین|عادت|وقت خالی|زمان خالی/iu.test(queryText);
         const pastDays = PAST_DAY_CUE.test(queryText) ? 1 : past ? 7 : todayOnly ? 1 : 0;
         calls.push({
           tool: name,
           input: {
             from: new Date(now.getTime() - pastDays * DAY_MS).toISOString(),
             to: past ? now.toISOString() : new Date(now.getTime() + (todayOnly ? 2 * DAY_MS : 7 * DAY_MS)).toISOString(),
-            limit: 12,
+            limit: planningHorizon ? 50 : 12,
           },
         });
         break;

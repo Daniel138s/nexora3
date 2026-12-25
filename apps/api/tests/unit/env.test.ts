@@ -59,7 +59,7 @@ describe("loadEnv", () => {
     expect(env.AI_PROVIDER).toBe("gapgpt");
     expect(env.GAPGPT_MODEL).toBe("gpt-5.6-terra");
     expect(env.AI_MAX_CONCURRENT_REQUESTS).toBe(2);
-    expect(env.AI_MAX_INPUT_CHARS).toBe(80_000);
+    expect(env.AI_MAX_INPUT_CHARS).toBe(240_000);
     expect(env.AI_USER_DAILY_COST_BUDGET_USD).toBe(0);
     expect(env.AI_COST_BUDGET_WARNING_PERCENT).toBe(80);
   });
