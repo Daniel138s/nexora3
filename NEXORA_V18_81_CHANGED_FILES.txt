@@ -1,0 +1,25 @@
+NEXORA v18.81.0 — Chat shell grid repair (changed files)
+==========================================================
+
+Modified:
+- apps/web/src/app/chat-motion.css
+  (v18.81 section appended: .nx-chat-shell forced to a single flexible
+   column (legacy 264px track removed) so the fixed history drawer no
+   longer pushes the main column into a 264px strip; .nx-chat-main
+   pinned to grid-column 1; workspace-context panel keeps its 320px
+   column only at >=981px via .has-context; at <=980px main spans both
+   legacy rows; composer toolbar controls flex:none + nowrap so the
+   context pill/buttons never squeeze or wrap)
+- apps/web/src/app/product-refresh-v25.css
+  (rail active indicator moved from inset-inline-start -16px to -12px
+   so it renders inside the rail edge instead of clipping at x=0)
+- README.md (v18.81.0 current-fix entry)
+- NEXORA_AI_VERSION.txt (18.81.0)
+- apps/api/src/config/version.ts (18.81.0)
+
+Added:
+- NEXORA_V18_81_LAYOUT_FIX_FA.md (release notes, Persian)
+- NEXORA_V18_81_CHANGED_FILES.txt (this file)
+
+Backend untouched. Verified: production build passes; live preview
+restarted on the fixed build.

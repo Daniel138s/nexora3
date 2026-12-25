@@ -1492,3 +1492,34 @@
   .nx-chat-sidebar { transition: none; }
   .nx-composer { transition: none; }
 }
+
+/* ============================================================
+   NEXORA v18.81 — SHELL GRID REPAIR.
+   History became a fixed drawer in v18.79 (out of grid flow),
+   but the shell still declared a legacy 264px first column, so
+   the main column auto-placed into that 264px track and the
+   whole chat surface collapsed to a narrow strip. The main
+   column now always owns the flexible track; the workspace
+   context panel keeps its 320px column on desktop only.
+   ============================================================ */
+
+.nx-chat-shell { grid-template-columns: minmax(0, 1fr); }
+.nx-chat-main { grid-column: 1; min-width: 0; }
+
+@media (min-width: 981px) {
+  .nx-chat-shell.has-context { grid-template-columns: minmax(0, 1fr) 320px; }
+  .nx-chat-shell.has-context .nx-context { grid-column: 2; }
+}
+
+@media (max-width: 980px) {
+  /* Sidebar is a fixed drawer here too; main must span both legacy rows. */
+  .nx-chat-main { grid-row: 1 / -1; }
+}
+
+/* Composer toolbar must never squeeze/wrap its controls. */
+.nx-context-pill,
+.nx-composer .nx-attach-btn,
+.nx-composer .nx-mic-btn,
+.nx-composer .nx-speak-btn,
+.nx-send-btn { flex: none; }
+.nx-composer-tools { flex-wrap: nowrap; }
