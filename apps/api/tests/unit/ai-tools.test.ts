@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getTool, toolDefinitions } from "../../src/modules/ai/ai.tools.js";
+import { ALL_TOOL_NAMES, READ_TOOL_NAMES, WRITE_TOOL_NAMES, getTool, toolDefinitions } from "../../src/modules/ai/ai.tools.js";
 
 describe("AI tool registry", () => {
   it("exposes context tools for goals, projects, routines, calendar, and focus history", () => {
@@ -134,4 +134,27 @@ describe("AI tool registry", () => {
     expect(deletion?.schema.safeParse({ taskId: "not-a-uuid" }).success).toBe(false);
   });
 
+});
+
+describe("tool catalog understandability (v18.90)", () => {
+  it("partitions every registered tool into read/write catalogs", () => {
+    expect(ALL_TOOL_NAMES.length).toBe(READ_TOOL_NAMES.length + WRITE_TOOL_NAMES.length);
+    expect(new Set(ALL_TOOL_NAMES).size).toBe(ALL_TOOL_NAMES.length);
+    for (const name of ALL_TOOL_NAMES) expect(getTool(name)).toBeTruthy();
+  });
+
+  it("gives every tool a substantive description the model can act on", () => {
+    for (const tool of toolDefinitions()) {
+      expect(tool.description.length, tool.name).toBeGreaterThanOrEqual(70);
+    }
+  });
+
+  it("documents id chaining on the discovery and mutation tools", () => {
+    const byName = new Map(toolDefinitions().map((tool) => [tool.name, tool.description]));
+    expect(byName.get("list_my_work_tasks")).toContain("pass task ids to propose_schedule");
+    expect(byName.get("list_goals")).toContain("pass a goal id to goal_intelligence");
+    expect(byName.get("propose_schedule")).toContain("commit_schedule(proposalId, scenarioId)");
+    expect(byName.get("create_task")).toContain("calendarBlock");
+    expect(byName.get("search_workspace")).toContain("instead of guessing");
+  });
 });

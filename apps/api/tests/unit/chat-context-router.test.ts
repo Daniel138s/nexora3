@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { getTool, READ_TOOL_NAMES } from "../../src/modules/ai/ai.tools.js";
 import { buildDialogueFrame } from "../../src/modules/ai/dialogue-intelligence.js";
 import {
+  withCoreReadTools,
+  CORE_READ_TOOL_NAMES,
   replyLooksLikeStallPromise,
   buildIntentContextText,
   chatOutputBudget,
@@ -834,4 +837,31 @@ describe("chat context routing", () => {
   });
 
 
+});
+
+describe("core read catalog offering (v18.90)", () => {
+  it("offers the full read catalog on discovery turns", () => {
+    const names = withCoreReadTools("planning", ["list_my_work_tasks"]);
+    expect(names).toEqual(expect.arrayContaining([...CORE_READ_TOOL_NAMES]));
+    expect(withCoreReadTools("workspace_insight", [])).toEqual(expect.arrayContaining([...CORE_READ_TOOL_NAMES]));
+  });
+
+  it("keeps narrow fully-specified write selections untouched", () => {
+    // No read tool selected yet: the low-cost deterministic create path stays narrow.
+    expect(withCoreReadTools("workspace_change", ["create_task"])).toEqual(["create_task"]);
+    expect(withCoreReadTools("workspace_change", ["commit_schedule"])).toEqual(["commit_schedule"]);
+    // Once any read tool is in play, the turn is a discovery turn and the full catalog opens.
+    expect(withCoreReadTools("workspace_change", ["create_task", "list_workspace_members"])).toContain("list_goals");
+  });
+
+  it("never adds tools to general assistance turns", () => {
+    expect(withCoreReadTools("general_assistance", [])).toEqual([]);
+  });
+
+  it("keeps the core catalog in sync with the registered read tools", () => {
+    for (const name of CORE_READ_TOOL_NAMES) {
+      expect(READ_TOOL_NAMES, name).toContain(name);
+      expect(getTool(name)?.mode, name).toBe("read");
+    }
+  });
 });

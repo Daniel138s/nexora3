@@ -109,3 +109,44 @@ describe("central conversation router", () => {
     expect(plan.selectedToolNames).toEqual(["create_task"]);
   });
 });
+
+describe("agent-first tool offering (v18.90)", () => {
+  it("exposes the full read catalog on planning/insight turns so the model can discover facts itself", () => {
+    const plan = resolveConversationPlan({
+      contextText: "امروز چی دارم؟",
+      deterministicIntent: "workspace_insight",
+      deterministicSemanticIntent: classifySemanticIntent("امروز چی دارم؟"),
+      understanding: understanding({ route: "workspace_insight", domains: ["task", "calendar"], action: "inspect", operation: "read" }),
+    });
+    expect(plan.selectedToolNames).toEqual(expect.arrayContaining([
+      "list_my_work_tasks", "get_my_work_calendar", "list_goals", "list_projects", "get_progress", "search_workspace",
+    ]));
+  });
+
+  it("keeps the narrow deterministic create-task path free of speculative reads", () => {
+    const plan = resolveConversationPlan({
+      contextText: "برای فیزیک ۴ یک تسک بساز",
+      deterministicIntent: "workspace_change",
+      deterministicSemanticIntent: classifySemanticIntent("برای فیزیک ۴ یک تسک بساز"),
+      understanding: understanding(),
+    });
+    expect(plan.selectedToolNames).toEqual(["create_task"]);
+  });
+
+  it("adds member lookup when the model understood an assignee", () => {
+    const plan = resolveConversationPlan({
+      contextText: "یک تسک برای فیزیک ۴ بساز و بده به سارا",
+      deterministicIntent: "workspace_change",
+      deterministicSemanticIntent: classifySemanticIntent("یک تسک برای فیزیک ۴ بساز و بده به سارا"),
+      understanding: understanding({
+        slots: {
+          taskTitle: { value: "فیزیک ۴", evidence: "فیزیک ۴" },
+          calendarTitle: null, goalTitle: null, projectTitle: null, dateExpression: null,
+          timeRange: null, normalizedTimeRange24: null, dayPart: null, targetReference: null,
+          assigneeName: { value: "سارا", evidence: "سارا" },
+        },
+      }),
+    });
+    expect(plan.selectedToolNames).toContain("list_workspace_members");
+  });
+});

@@ -128,6 +128,45 @@ export function replyLooksLikeStallPromise(text: string): boolean {
   return STALL_PROMISE_CUE.test(text);
 }
 
+/** Pure read tools always offered on workspace turns (v18.90). The model must
+ * be able to discover facts itself instead of depending on cue-based
+ * selection: every read tool is registered here, cross-checked against the
+ * registry by tests. Proposal operations (propose_*) stay intent-gated. */
+export const CORE_READ_TOOL_NAMES: readonly string[] = [
+  "search_workspace",
+  "get_team_analytics",
+  "search_documents",
+  "list_workspace_members",
+  "get_my_work_next_actions",
+  "list_my_work_tasks",
+  "list_tasks",
+  "list_goals",
+  "list_projects",
+  "get_project_timeline",
+  "list_routines",
+  "get_calendar",
+  "get_my_work_calendar",
+  "get_focus_insights",
+  "goal_intelligence",
+  "get_progress",
+];
+
+/**
+ * Guarantee the full read catalog on discovery-oriented turns. Narrow,
+ * fully-specified write selections (e.g. the low-cost deterministic
+ * create_task path) stay untouched so their precision/cost is preserved;
+ * blocked writes never reach this helper.
+ */
+export function withCoreReadTools(intent: ChatContextIntent, names: readonly string[]): string[] {
+  if (intent === "general_assistance") return [...names];
+  const merged = new Set(names);
+  const hasCoreRead = CORE_READ_TOOL_NAMES.some((name) => merged.has(name));
+  if (merged.size === 0 || hasCoreRead) {
+    for (const name of CORE_READ_TOOL_NAMES) merged.add(name);
+  }
+  return [...merged];
+}
+
 const CORE_PLANNING_TOOLS = ["list_my_work_tasks", "list_goals"] as const;
 
 /**

@@ -4,7 +4,7 @@ import {
   conversationUnderstandingTools,
   type ConversationUnderstanding,
 } from "./conversation-understanding.js";
-import { selectChatToolNames, type ChatContextIntent } from "./chat-context-router.js";
+import { selectChatToolNames, withCoreReadTools, type ChatContextIntent } from "./chat-context-router.js";
 import type { SemanticIntentFrame } from "./semantic-intent.js";
 
 export type ConversationPlanInput = {
@@ -81,10 +81,10 @@ export function resolveConversationPlan(input: ConversationPlanInput): Conversat
     : interpretedSemanticIntent;
   const selectedToolNames = blocksUnconfirmedWrite
     ? []
-    : [...new Set([
+    : withCoreReadTools(intent, [...new Set([
         ...selectChatToolNames(intent, input.contextText),
         ...conversationUnderstandingTools(understanding),
-      ])];
+      ])]);
 
   return {
     intent,

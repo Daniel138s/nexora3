@@ -77,6 +77,7 @@ import {
   hasConflictingNoonRange,
   selectModelHistory,
   shouldLoadDecisionBriefing,
+  withCoreReadTools,
   shouldLoadMemories,
   shouldLoadSituation,
 } from "../chat-context-router.js";
@@ -1453,7 +1454,30 @@ async function completeChat(
   if (goalPlanRequest) selectedNames = ["propose_goal_plan"];
   else if (goalExecutionRequest && activeGoalForTurn?.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0) {
     selectedNames = ["propose_schedule", "commit_schedule"];
-  } else if (goalContextRelevant) selectedNames = [];
+  } else if (goalContextRelevant && activeGoalForTurn) {
+    // Goal-relevant turns keep the goal toolbox available instead of
+    // starving the model of tools (v18.90): inspect/intelligence reads,
+    // a fresh draft when a deadline is known and none exists yet, and
+    // scheduling once a plan is applied with real tasks.
+    selectedNames = [
+      "list_goals",
+      "goal_intelligence",
+      "get_my_work_calendar",
+      "list_my_work_tasks",
+      ...((activeGoalForTurn.planStatus === "not_generated" || activeGoalForTurn.planStatus === "stale")
+        && (activeGoalForTurn.targetDate || activeGoalForTurn.targetDurationDays || activeGoalForTurn.planWeeks)
+        ? ["propose_goal_plan"] : []),
+      ...(activeGoalForTurn.planStatus === "applied" && activeGoalForTurn.associatedTasks.length > 0
+        ? ["propose_schedule", "commit_schedule"] : []),
+    ];
+  }
+  // Agent-first offering (v18.90): on workspace turns the model always sees
+  // the full read catalog so it can discover facts and resolve ids itself;
+  // narrow fully-specified write selections stay narrow, and the forced
+  // goal-plan round keeps its single-tool focus.
+  if (intent !== "general_assistance" && !goalPlanRequest) {
+    selectedNames = withCoreReadTools(intent, selectedNames);
+  }
   if (isCompletedTaskReadFollowUp) {
     logger.info({
       feature: "chat",

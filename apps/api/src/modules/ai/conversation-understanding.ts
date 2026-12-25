@@ -316,7 +316,10 @@ export function conversationUnderstandingTools(understanding: ConversationUnders
 
   const names = new Set<string>();
   const recurringRoutineRequest = domainsSet.has("routine") && !domainsSet.has("team") && !domainsSet.has("project");
-  if (action === "create" && domainsSet.has("task") && !recurringRoutineRequest) names.add("create_task");
+  if (action === "create" && domainsSet.has("task") && !recurringRoutineRequest) {
+    names.add("create_task");
+    if (understanding.slots.assigneeName) names.add("list_workspace_members");
+  }
   if (action === "create" && domainsSet.has("project")) names.add("create_project");
   if (action === "create" && domainsSet.has("document")) names.add("create_document");
   if (domainsSet.has("routine")) {
@@ -354,6 +357,9 @@ export function conversationUnderstandingTools(understanding: ConversationUnders
       names.add("commit_schedule");
     }
   }
+  if (action === "schedule" && domainsSet.has("routine") && !domainsSet.has("team") && !domainsSet.has("project")) {
+    names.add("create_routine");
+  }
   if (action === "schedule" && domainsSet.has("calendar")) {
     if (operation === "planning") {
       names.add("list_my_work_tasks");
@@ -386,7 +392,10 @@ export function conversationUnderstandingTools(understanding: ConversationUnders
       names.add("list_projects");
       names.add("get_project_timeline");
     }
-    if (domainsSet.has("calendar")) names.add("get_my_work_calendar");
+    if (domainsSet.has("calendar")) {
+      names.add("get_my_work_calendar");
+      names.add("get_calendar");
+    }
     if (domainsSet.has("team")) names.add("get_team_analytics");
     if (domainsSet.has("document")) {
       names.add("search_documents");
@@ -471,6 +480,8 @@ export async function understandConversation(input: ConversationUnderstandingInp
     "If the time range and its day-part were supplied in different user messages, extract them as separate grounded slots. Do not fabricate a combined evidence span that does not exist in one user message.",
     "The latest explicit user correction supersedes earlier values. Do not ask again for information already present.",
     "Distinguish ordinary conversation, advice, questions, planning, hypothetical questions, negated commands, implied intent, and explicit requests to change NEXORA data. Asking «به نظرت بسازم؟» or saying «نمی‌خوام بسازی» is not an explicit write request.",
+    "Capability map (domains = what the request is about, actions = what to do): task -> create/list/update/complete/delete/assign tasks; calendar -> read schedule, propose a schedule for existing work (planning), or write exact-time blocks (explicit write); goal -> goals, goal intelligence, and goal-plan drafts; routine -> recurring personal activities and their occurrences; project -> projects and timelines; document -> documents; team -> members and analytics; focus -> focus history. A schedule proposal does not write anything; only an explicit exact-time request becomes a calendar write.",
+    "Colloquial mappings to generalize from (meaning, not wording): «برنامم رو بچین و توی تقویم باشه» mentioning a goal = domains goal+calendar, action schedule or plan; «یه عادت ورزش شبانه می‌خوام» = routine+calendar, action create, operation write; «کارام رو بچین که فردا انجامشون بدم» = task+calendar, action schedule, operation planning; «امروز چی دارم؟» = task+calendar, action inspect. Short answers to the assistant's questions (level «مبتدی», capacity «۱ ساعت هر روز», duration «تا آخر تابستان») keep the domains/action of the request they answer, with referencesPreviousContext=true.",
     "A named piece of work the user asks to create as a task belongs to the task domain. If that new task has an exact time range, include both task and calendar domains so the server can create one linked Task + Calendar Block. A standalone study/focus/fitness time block without a task request is calendar-only.",
     "A write is explicit only when the user clearly asks NEXORA to perform it. If the intent is merely implied or ambiguous, do not classify it as explicit; ask one natural, focused question.",
     "Never invent task titles, dates, times, owners, workspace names, entity IDs, or approvals.",
