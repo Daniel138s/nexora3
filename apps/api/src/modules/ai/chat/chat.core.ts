@@ -3320,7 +3320,9 @@ async function persistGoalScheduleByProposal(input: {
     const drafts = await tx.aiDraft.findMany({
       where: { userId: input.userId, kind: "goal_plan", status: "applied" },
       select: { id: true, input: true },
-      orderBy: { updatedAt: "desc" },
+      // AiDraft has no updatedAt column; newest drafts first is the same
+      // lookup semantics (the draft is then matched by scheduleProposalId).
+      orderBy: { createdAt: "desc" },
       take: 100,
     });
     const draft = drafts.find((item) => isRecord(item.input)
@@ -3345,7 +3347,9 @@ async function persistScheduleExecutionResult(input: {
     const drafts = await tx.aiDraft.findMany({
       where: { userId: input.userId, kind: "goal_plan", status: "applied" },
       select: { id: true, input: true },
-      orderBy: { updatedAt: "desc" },
+      // AiDraft has no updatedAt column; newest drafts first is the same
+      // lookup semantics (the draft is then matched by scheduleProposalId).
+      orderBy: { createdAt: "desc" },
       take: 100,
     });
     const draft = drafts.find((item) => isRecord(item.input)
