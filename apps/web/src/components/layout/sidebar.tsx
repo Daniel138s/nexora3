@@ -38,7 +38,7 @@ export function SidebarContent() {
             const active = isActive(pathname, href);
             return (
               <li key={href}>
-                <Link href={href} aria-current={active ? "page" : undefined} className={cn("sidebar-link", active && "is-active")}>
+                <Link href={href} aria-current={active ? "page" : undefined} aria-label={navLabel(label, t)} title={navLabel(label, t)} className={cn("sidebar-link", active && "is-active")}>
                   <Icon size={18} strokeWidth={active ? 2 : 1.8} />
                   <span>{navLabel(label, t)}</span>
                 </Link>
@@ -67,7 +67,7 @@ export function SidebarContent() {
               </button>
             ))}
           </div>
-          {canInvite && <Link className="sidebar-invite-link" href="/team?invite=1"><UserPlus size={14} /><span>{t("دعوت از هم‌تیمی", "Invite teammates")}</span></Link>}
+          {canInvite && <Link className="sidebar-invite-link" href="/team?invite=1" aria-label={t("دعوت از هم‌تیمی", "Invite teammates")} title={t("دعوت از هم‌تیمی", "Invite teammates")}><UserPlus size={14} /><span>{t("دعوت از هم‌تیمی", "Invite teammates")}</span></Link>}
         </section>
 
         <section className={cn("sidebar-more", moreOpen && "is-open")}>
@@ -77,7 +77,7 @@ export function SidebarContent() {
           {moreOpen && <ul>
             {moreItems.map(({ href, label, icon: Icon }) => {
               const active = isActive(pathname, href);
-              return <li key={href}><Link href={href} aria-current={active ? "page" : undefined} className={cn("sidebar-link", active && "is-active")}><Icon size={17} strokeWidth={1.8} /><span>{navLabel(label, t)}</span></Link></li>;
+              return <li key={href}><Link href={href} aria-current={active ? "page" : undefined} aria-label={navLabel(label, t)} title={navLabel(label, t)} className={cn("sidebar-link", active && "is-active")}><Icon size={17} strokeWidth={1.8} /><span>{navLabel(label, t)}</span></Link></li>;
             })}
           </ul>}
         </section>

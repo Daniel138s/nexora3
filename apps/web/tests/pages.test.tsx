@@ -244,7 +244,7 @@ describe("pages render with real data", () => {
     await ui.click(screen.getByRole("menuitem", { name: "Delete conversation" }));
     const deleteDialog = await screen.findByRole("dialog");
     await ui.click(within(deleteDialog).getByRole("button", { name: "Delete conversation" }));
-    expect(await screen.findByText("What would you like to work on?", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(await screen.findByText("Your workspace, moving forward.", {}, { timeout: 10_000 })).toBeTruthy();
   });
 
   it("settings", async () => {

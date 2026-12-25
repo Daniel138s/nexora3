@@ -16,6 +16,7 @@ import "./product-refresh-v22.css";
 import "./product-refresh-v23.css";
 import "./chat-motion.css";
 import "./product-refresh-v24.css";
+import "./product-refresh-v25.css";
 
 export const metadata: Metadata = {
   title: { default: "NEXORA", template: "%s · NEXORA" },

@@ -1,0 +1,39 @@
+NEXORA v18.79.0 — Pro chat-first redesign (changed files)
+==========================================================
+
+Modified:
+- apps/web/src/components/product/assistant-page.tsx
+  (History slide-over drawer + overlay + close button + search autofocus;
+   66px assistant header: NEXORA AI identity, real Ready/Working status,
+   History pill, workspace-context toggle, overflow menu with Run a mission
+   / New chat; welcome: orb, "Your workspace, moving forward." hero,
+   real-data status strip from contextSources query states, functional
+   prompt cards; boxed composer with toolbar row incl. NEXORA AI context
+   pill; shield caption; imports ShieldCheck/SlidersHorizontal;
+   headMenuOpen state + drawer/head-menu outside-click & Escape handling)
+- apps/web/src/components/layout/sidebar.tsx
+  (aria-label + title (tooltip) on rail nav links and the invite link via
+   navLabel/t; accessible names preserved for the icon rail)
+- apps/web/src/app/chat-motion.css
+  (v18.79 section appended: pro tokens, 896px conversation width, History
+   drawer/overlay styles, 66px header, head menu, welcome empty state,
+   real-data status strip, prompt cards, boxed composer + focus ring,
+   pro cards, dark-theme mirrors, responsive + reduced-motion rules)
+- apps/web/src/app/layout.tsx
+  (import product-refresh-v25.css after v24)
+- apps/web/tests/pages.test.tsx
+  (empty-state expectation updated to "Your workspace, moving forward.")
+- README.md (v18.79.0 current-fix entry)
+- NEXORA_AI_VERSION.txt (18.79.0)
+- apps/api/src/config/version.ts (18.79.0)
+
+Added:
+- apps/web/src/app/product-refresh-v25.css
+  (pro shell layer: root tokens, 76px icon rail with edge active bar,
+   screen-reader-only rail labels, secondary sections hidden from rail,
+   avatar-only account, 70px topbar polish, dark mirrors)
+- NEXORA_PRO_DESIGN_HANDOFF.md (user-supplied design spec, kept for reference)
+- NEXORA_V18_79_PRO_REDESIGN_FA.md (release notes, Persian)
+- NEXORA_V18_79_CHANGED_FILES.txt (this file)
+
+Backend/API/auth/approval contracts unchanged.

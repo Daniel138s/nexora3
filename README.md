@@ -1,4 +1,8 @@
-## Current frontend fix — v18.78.0 / Actionable Server-Unreachable Errors
+## Current frontend — v18.79.0 / Pro Chat-First Redesign
+
+Implements the supplied Pro design handoff (`NEXORA_PRO_DESIGN_HANDOFF.md`): 76px icon rail (tooltips + preserved accessible names, secondary sections moved to the topbar/avatar), drawer-free shell with a 66px assistant header (identity + real Ready/Working status, History pill, workspace-context toggle, overflow menu), conversation history as an on-demand slide-over drawer (search autofocus, overlay, Escape/outside-click close — no permanent column), 896px conversation width, boxed composer with toolbar row (context pill, attach, mic, send), and a centred empty state ("Your workspace, moving forward.") with a real-data status strip (workspace/Projects/Calendar/Tasks from actual query states, never hardcoded) and functional prompt cards. Near-monochrome tokens (`#FAFAFA` canvas, graphite `#30353C`, green/red semantic only), functional motion only (hover 140–160ms, drawer/menu entrances, send press), `prefers-reduced-motion` respected. All previous fixes (v18.71–v18.78) preserved. See `NEXORA_V18_79_PRO_REDESIGN_FA.md`.
+
+## Previous frontend fix — v18.78.0 / Actionable Server-Unreachable Errors
 
 Chat failures caused by an unreachable API (down/restarting, proxy errors) no longer surface as the opaque English "Something went wrong. Please try again." The API client now converts transport failures (initial fetch and mid-stream drops) into a typed `NETWORK_ERROR` ApiError (user aborts still pass through), keeps the HTTP status in body-less error fallbacks, and the assistant page maps unreachable-server errors to a localized, actionable message in both `submit` and `regenerateLastResponse`. See `NEXORA_V18_78_NETWORK_ERROR_FA.md`.
 

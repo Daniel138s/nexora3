@@ -27,6 +27,8 @@ import {
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Target,
@@ -244,6 +246,7 @@ export function AssistantProductPage() {
   const [pendingQuestion, setPendingQuestion] = useState("");
   const [chatFeedback, setChatFeedback] = useState<{ kind: "info" | "error"; message: string; retryable?: boolean } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [headMenuOpen, setHeadMenuOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [historyQuery, setHistoryQuery] = useState("");
   const [conversationMenuId, setConversationMenuId] = useState<string | null>(null);
@@ -259,6 +262,9 @@ export function AssistantProductPage() {
   const [showScrollDown, setShowScrollDown] = useState(false);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const historyWrapRef = useRef<HTMLDivElement>(null);
+  const sideDrawerRef = useRef<HTMLElement>(null);
+  const headMenuWrapRef = useRef<HTMLDivElement>(null);
+  const historySearchRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   // Synchronous double-submit guard (v18.75): chat.isPending only flips on a
   // later render, so two invocations in the same tick (Enter + click, the
@@ -348,16 +354,22 @@ export function AssistantProductPage() {
   }, [message]);
 
   useEffect(() => {
-    if (!historyOpen) return;
+    if (!historyOpen && !headMenuOpen) return;
+    if (historyOpen) historySearchRef.current?.focus({ preventScroll: true });
     const onPointerDown = (event: PointerEvent) => {
-      if (!historyWrapRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (historyOpen && !historyWrapRef.current?.contains(target) && !sideDrawerRef.current?.contains(target)) {
         setHistoryOpen(false);
         setConversationMenuId(null);
+      }
+      if (headMenuOpen && !headMenuWrapRef.current?.contains(target)) {
+        setHeadMenuOpen(false);
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setHistoryOpen(false);
+        setHeadMenuOpen(false);
         setConversationMenuId(null);
       }
     };
@@ -367,7 +379,7 @@ export function AssistantProductPage() {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [historyOpen]);
+  }, [historyOpen, headMenuOpen]);
 
   useEffect(() => () => abortControllerRef.current?.abort(), []);
 
@@ -408,6 +420,13 @@ export function AssistantProductPage() {
     { icon: <Zap size={15} />, label: t("پیدا کردن موانع", "Find blockers"), prompt: t("وظایف عقب‌افتاده، وابستگی‌ها و موانع احتمالی کارهایم را بررسی کن.", "Review overdue tasks, dependencies and possible blockers in my workspace.") },
     { icon: <ListChecks size={15} />, label: t("ساخت تسک", "Create a task"), prompt: t("یک تسک با عنوان «آماده‌سازی ارائه محصول» بساز و فقط اگر اطلاعات کافی داری زمان و اولویت آن را هم تنظیم کن.", "Create a task titled ‘Prepare the product demo’ and set its estimate and priority only if enough information is available.") },
     { icon: <CalendarDays size={15} />, label: t("زمان‌بندی وظایف", "Schedule my tasks"), prompt: t("وظایف زمان‌بندی‌نشده‌ام را با بررسی تقویم و ظرفیت روزها در یک برنامه واقع‌بینانه قرار بده و برای تأیید آماده کن.", "Schedule my unscheduled tasks realistically after checking my calendar and daily capacity, then prepare the changes for approval.") },
+  ];
+
+  const welcomeCards = [
+    { icon: <CalendarDays size={16} />, label: t("برنامه امروز من", "Plan my day"), prompt: promptSuggestions[1]!.prompt },
+    { icon: <FolderKanban size={16} />, label: t("بررسی وضعیت پروژه", "Review project status"), prompt: promptSuggestions[2]!.prompt },
+    { icon: <Target size={16} />, label: t("پیدا کردن اولویت بعدی من", "Find my next priority"), prompt: promptSuggestions[0]!.prompt },
+    { icon: <Plus size={16} />, label: t("ثبت یک تسک", "Capture a task"), prompt: promptSuggestions[4]!.prompt },
   ];
 
   const filteredConversations = useMemo(() => {
@@ -697,6 +716,9 @@ export function AssistantProductPage() {
 <motion.form className="nx-composer" onSubmit={(event) => void submit(event)} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ ...nxSpringBouncy, delay: 0.08 }}>
                 <motion.button type="button" className="nx-plus-btn" onClick={newChat} disabled={busy} whileTap={{ scale: 0.9 }} transition={nxSpring} aria-label={t("گفتگوی جدید", "New chat")} title={t("گفتگوی جدید", "New chat")}><Plus size={19} /></motion.button>
                 <textarea ref={composerRef} rows={1} value={message} onChange={(event) => { setMessage(event.target.value); if (chatFeedback) setChatFeedback(null); }} onKeyDown={handleComposerKeyDown} placeholder={t("پیامت را بنویس… مثلاً برنامه این هفته‌ام را تنظیم کن", "Message NEXORA… e.g. help me plan this week")} aria-label={t("پیام به دستیار", "Message the assistant")} disabled={busy} />
+                <div className="nx-composer-tools">
+                <button type="button" className={`nx-context-pill${contextOpen ? " is-active" : ""}`} aria-pressed={contextOpen} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} onClick={() => setContextOpen((open) => !open)}><Sparkles size={13} />NEXORA AI<ChevronDown size={13} className="nx-context-pill-chevron" /></button>
+                <span className="nx-tools-spacer" aria-hidden="true" />
                 {dictation.supported && dictation.listening && (
                   <span className="nx-dictation-level" aria-hidden="true">
                     {[0.45, 1, 0.7].map((factor, index) => (
@@ -720,6 +742,7 @@ export function AssistantProductPage() {
                     </AnimatePresence>
                   </motion.button>
                 )}
+                </div>
               </motion.form>
               <AnimatePresence initial={false}>
                 {(dictation.listening || dictation.interim || dictation.error) && (
@@ -736,7 +759,8 @@ export function AssistantProductPage() {
                 )}
               </AnimatePresence>
               <div className="nx-composer-caption">
-                <span className="nx-caption-hint">{t("با Enter ارسال می‌شود · تغییرات فقط با تأیید تو اجرا می‌شوند", "Enter to send · Actions are applied only with your approval")}</span>
+                <ShieldCheck size={13} className="nx-caption-shield" aria-hidden="true" />
+                <span className="nx-caption-hint">{t("هیچ تغییری در فضای کاری‌ات اعمال نمی‌شود مگر اینکه تأیید کنی.", "Nothing changes in your workspace until you approve it.")}</span>
                 {dictation.supported && (
                   <span className="nx-caption-tools">
                     {dictation.supported && (
@@ -755,9 +779,11 @@ export function AssistantProductPage() {
     <MotionConfig reducedMotion="user">
       <div className="nx-chat-page">
         <motion.div className={`nx-chat-shell ${contextOpen ? "has-context" : ""}`} initial={{ opacity: 0, y: 18, scale: 0.992 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ ...nxSpringBouncy, delay: 0.04 }}>
-          <aside id="assistant-conversation-sidebar" className="nx-chat-sidebar" aria-label={t("گفتگوهای قبلی", "Conversation history")}>
+          {historyOpen && <button type="button" className="nx-side-overlay" aria-label={t("بستن تاریخچه", "Close history")} onClick={() => setHistoryOpen(false)} />}
+          <aside ref={sideDrawerRef} id="assistant-conversation-sidebar" className={`nx-chat-sidebar${historyOpen ? " is-open" : ""}`} aria-label={t("گفتگوهای قبلی", "Conversation history")}>
             <div className="nx-side-top">
-              <label className="nx-search"><Search size={15} /><input value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
+              <button type="button" className="nx-side-close" aria-label={t("بستن تاریخچه", "Close history")} onClick={() => setHistoryOpen(false)}><X size={16} /></button>
+              <label className="nx-search"><Search size={15} /><input ref={historySearchRef} value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} placeholder={t("جست‌وجوی گفتگوها…", "Search conversations...")} aria-label={t("جست‌وجوی گفتگوها", "Search conversations")} /></label>
               <motion.button type="button" className="nx-new-chat" disabled={busy} onClick={newChat} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={nxSpring}><Plus size={16} />{t("گفتگوی جدید", "New Chat")}</motion.button>
             </div>
             <div className="nx-conv-list">
@@ -787,15 +813,25 @@ export function AssistantProductPage() {
           <section className="nx-chat-main">
             <div className="nx-chat-head">
               <div className="nx-head-id">
-                <div className="nx-head-copy"><h1>NEXORA AI Assistant<ChevronDown size={15} className="nx-head-chevron" /></h1></div>
-              </div>
-            <div className="nx-head-tools">
-                <Link href="/agent" className="nx-icon-btn" aria-label={t("اجرای مأموریت", "Run a mission")} title={t("اجرای مأموریت", "Run a mission")}><WandSparkles size={16} /></Link>
-                <div className="nx-history-wrap" ref={historyWrapRef}>
-                  <button type="button" className={`nx-icon-btn ${historyOpen ? "is-open" : ""}`} aria-label={t("تاریخچه", "History")} title={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={busy} onClick={() => { setHistoryOpen((open) => !open); setConversationMenuId(null); document.getElementById("assistant-conversation-sidebar")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" }); }}><History size={16} /></button>
-                </div>
-                <button type="button" className={`nx-icon-btn ${contextOpen ? "is-active" : ""}`} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} aria-expanded={contextOpen} onClick={() => setContextOpen((open) => !open)}><FolderKanban size={16} /></button>
+                <span className="nx-head-badge" aria-hidden="true"><Sparkles size={15} /></span>
+                <div className="nx-head-copy"><h1>NEXORA AI</h1></div>
+                <span className="nx-head-divider" aria-hidden="true" />
                 <div className={`nx-status ${busy ? "is-busy" : ""}`}><span />{busy ? t("در حال پاسخ‌گویی", "Working") : t("آماده پاسخ‌گویی", "Ready")}</div>
+              </div>
+              <div className="nx-head-tools">
+                <div className="nx-history-wrap" ref={historyWrapRef}>
+                  <button type="button" className="nx-history-btn" aria-label={t("تاریخچه", "History")} aria-expanded={historyOpen} aria-controls="assistant-conversation-sidebar" disabled={busy} onClick={() => setHistoryOpen(true)}><History size={15} />{t("تاریخچه", "History")}</button>
+                </div>
+                <button type="button" className={`nx-icon-btn is-bordered ${contextOpen ? "is-active" : ""}`} aria-label={t("نمایش زمینه فضای کاری", "Toggle workspace context")} title={t("زمینه فضای کاری", "Workspace context")} aria-expanded={contextOpen} onClick={() => setContextOpen((open) => !open)}><SlidersHorizontal size={16} /></button>
+                <div className="nx-head-menu-wrap" ref={headMenuWrapRef}>
+                  <button type="button" className="nx-icon-btn is-bordered" aria-label={t("گزینه‌های بیشتر", "More options")} title={t("گزینه‌های بیشتر", "More options")} aria-expanded={headMenuOpen} aria-haspopup="menu" onClick={() => setHeadMenuOpen((open) => !open)}><MoreHorizontal size={17} /></button>
+                  {headMenuOpen && (
+                    <div className="nx-head-menu" role="menu">
+                      <Link href="/agent" role="menuitem" onClick={() => setHeadMenuOpen(false)}><WandSparkles size={15} />{t("اجرای مأموریت", "Run a mission")}</Link>
+                      <button type="button" role="menuitem" disabled={busy} onClick={() => { setHeadMenuOpen(false); newChat(); }}><Plus size={15} />{t("گفتگوی جدید", "New chat")}</button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -807,13 +843,23 @@ export function AssistantProductPage() {
                 <AnimatePresence mode="wait">
                   {!conversationId && !pendingQuestion && (
                     <motion.div key="nx-welcome" className="nx-welcome" initial="hidden" animate="show" variants={nxStagger}>
-                      <motion.h2 className="nx-welcome-title" variants={nxFadeUp}>{t("از کجا شروع کنیم؟", "What would you like to work on?")}</motion.h2>
-                      {composerArea}
-                      <motion.div className="nx-suggest-row" variants={nxStagger}>
-                        {promptSuggestions.map((suggestion) => (
-                          <motion.button key={suggestion.label} type="button" className="nx-suggest-pill" disabled={busy} variants={nxFadeUp} whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} transition={nxSpring} onClick={() => { setMessage(suggestion.prompt); composerRef.current?.focus(); }}>{suggestion.label}</motion.button>
+                      <motion.div className="nx-welcome-orb" variants={nxFadeUp} aria-hidden="true"><Sparkles size={26} /></motion.div>
+                      <motion.h2 className="nx-welcome-title" variants={nxFadeUp}>{t("فضای کاری تو، رو به جلو حرکت می‌کند", "Your workspace, moving forward.")}</motion.h2>
+                      <motion.p className="nx-welcome-sub" variants={nxFadeUp}>{t("فکر کن، برنامه‌ریزی کن و کارها را انجام بده — همه در یک گفتگو.", "Think, plan, and get things done — all in one conversation.")}</motion.p>
+                      <motion.div className="nx-welcome-strip" variants={nxFadeUp} aria-label={t("وضعیت اتصال فضای کاری", "Workspace connection status")}>
+                        <span className={`nx-strip-item is-${activeWorkspace?.id ? "ready" : "checking"}`}><i />{t("فضای کاری متصل است", "Workspace connected")}</span>
+                        {contextSources.filter((source) => ["projects", "calendar", "tasks"].includes(source.key)).map((source) => (
+                          <span key={source.key} className={`nx-strip-item is-${source.state}`}><i />{source.label}</span>
                         ))}
                       </motion.div>
+                      <motion.p className="nx-welcome-label" variants={nxFadeUp}>{t("با یک پیام شروع کن", "Start with a prompt")}</motion.p>
+                      <motion.div className="nx-suggest-row" variants={nxStagger}>
+                        {welcomeCards.map((card) => (
+                          <motion.button key={card.label} type="button" className="nx-suggest-pill" disabled={busy} variants={nxFadeUp} whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.97 }} transition={nxSpring} onClick={() => { setMessage(card.prompt); composerRef.current?.focus(); }}>{card.icon}<span>{card.label}</span></motion.button>
+                        ))}
+                      </motion.div>
+                      {composerArea}
+                      <motion.p className="nx-welcome-foot" variants={nxFadeUp}>{t("NEXORA · دستیار شخصی فضای کاری تو", "NEXORA · YOUR PERSONAL WORKSPACE ASSISTANT")}</motion.p>
                     </motion.div>
                   )}
                 </AnimatePresence>
