@@ -50,7 +50,7 @@ export const conversationUnderstandingSchema = z.object({
 export type ConversationUnderstanding = z.infer<typeof conversationUnderstandingSchema>;
 
 /** Hard latency cap for the interpretation call: on timeout the turn fails open to deterministic routing. */
-export const UNDERSTANDING_TIMEOUT_MS = 3_000;
+export const UNDERSTANDING_TIMEOUT_MS = 2_000;
 
 export type ConversationUnderstandingInput = {
   userId: string;

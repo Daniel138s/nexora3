@@ -88,15 +88,12 @@ const MAX_TOOL_RESULT_CHARS = 4500;
  * execution. */
 const CORE_TOOL_PRELOAD = [
   "search_workspace",
-  "get_my_work_next_actions",
   "propose_goal_plan",
   "goal_intelligence",
   "propose_schedule",
   "create_task",
   "update_task",
   "create_routine",
-  "create_goal",
-  "list_notifications",
 ] as const;
 /**
  * Reserve for tool rounds that append capped tool results (and short
