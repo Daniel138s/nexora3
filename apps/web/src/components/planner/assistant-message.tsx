@@ -36,9 +36,14 @@ type MarkdownBlock =
   | { type: "code"; text: string; language: string }
   | { type: "rule" };
 
+// Ordered-list markers may use Western, Arabic-Indic (٠١٢) or Persian
+// extended digits (۰۱۲) — models answering in Persian number their lists
+// natively, and \d alone would miss them entirely.
+const ORDERED_MARKER = "[0-9\u0660-\u0669\u06F0-\u06F9]+\\.";
+
 function startsBlock(line: string) {
   const value = line.trim();
-  return /^```/.test(value) || /^#{1,4}\s/.test(value) || /^>\s?/.test(value) || /^([-*_])\1\1+$/.test(value) || /^(?:[-*+]\s+|\d+\.\s+)/.test(value);
+  return /^```/.test(value) || /^#{1,4}\s/.test(value) || /^>\s?/.test(value) || /^([-*_])\1\1+$/.test(value) || new RegExp(`^(?:[-*+]\\s+|${ORDERED_MARKER}\\s+)`).test(value);
 }
 
 function tableCells(line: string) {
@@ -105,14 +110,23 @@ function parseBlocks(source: string): MarkdownBlock[] {
       continue;
     }
 
-    const listStart = trimmed.match(/^(?:([-*+])|(\d+)\.)\s+(.+)$/);
+    const listStart = trimmed.match(new RegExp(`^(?:([-*+])|(${ORDERED_MARKER}))\\s+(.+)$`));
     if (listStart) {
       const ordered = Boolean(listStart[2]);
       const items: string[] = [];
+      const itemPattern = new RegExp(`^(?:[-*+]|${ORDERED_MARKER})\\s+(.+)$`);
       while (index < lines.length) {
-        const item = (lines[index] ?? "").trim().match(/^(?:[-*+]|\d+\.)\s+(.+)$/);
-        if (!item) break;
-        items.push(item[1]!);
+        const current = (lines[index] ?? "").trim();
+        const item = current.match(itemPattern);
+        if (item) {
+          items.push(item[1]!);
+          index += 1;
+          continue;
+        }
+        // Continuation line of the current item (models often wrap long
+        // items): fold it into the item instead of a stray paragraph.
+        if (!current || current.includes("|") || startsBlock(current)) break;
+        items[items.length - 1] += ` ${current}`;
         index += 1;
       }
       blocks.push({ type: "list", items, ordered });
@@ -136,7 +150,7 @@ function parseBlocks(source: string): MarkdownBlock[] {
 export function AssistantMessage({ content }: { content: string }) {
   const blocks = parseBlocks(content);
   return (
-    <div className="assistant-markdown">
+    <div className="assistant-markdown" dir="auto">
       {blocks.map((block, index) => {
         if (block.type === "heading") {
           const Tag = block.level === 1 ? "h2" : block.level === 2 ? "h3" : "h4";

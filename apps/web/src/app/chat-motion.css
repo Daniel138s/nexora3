@@ -1592,3 +1592,15 @@
   .nx-status.is-busy span,
   .nx-dots i { animation: none; }
 }
+
+/* ============================================================
+   NEXORA v18.88 — READABLE ANSWER LISTS.
+   Persian/Arabic numbered lists now parse as real lists (see
+   assistant-message.tsx); give them breathing room and quiet
+   markers so long guidance answers scan like a polished chat.
+   ============================================================ */
+
+.nx-chat-page .assistant-markdown-list { padding-inline-start: 28px; }
+.nx-chat-page .assistant-markdown-list li { margin-block: 7px; line-height: 1.8; }
+.nx-chat-page .assistant-markdown-list li::marker { color: var(--nx-faint); font-weight: 600; }
+.nx-chat-page .assistant-markdown-list .nx-task-item { margin-block: 7px; }

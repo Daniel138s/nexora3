@@ -1,0 +1,27 @@
+NEXORA v18.88.0 — Readable chat answers (changed files)
+=========================================================
+
+Modified:
+- apps/web/src/components/planner/assistant-message.tsx
+  (ordered-list markers accept Western/Arabic-Indic/Persian digits via
+   ORDERED_MARKER [0-9\u0660-\u0669\u06F0-\u06F9]+. in startsBlock and list
+   parsing; wrapped continuation lines fold into the current item;
+   markdown container gains dir="auto" for correct RTL list layout)
+- apps/web/src/app/chat-motion.css
+  (v18.88 section: markdown list padding/margin rhythm + quiet markers)
+- apps/api/src/modules/ai/prompts.ts
+  (additive formatting rule in CHAT_SYSTEM_LITE and CHAT_SYSTEM:
+   polished-chat structure, real lists/headings, no walls of text)
+- README.md (v18.88.0 current entry)
+- NEXORA_AI_VERSION.txt (18.88.0)
+- apps/api/src/config/version.ts (18.88.0)
+
+Added:
+- apps/web/tests/assistant-message.test.tsx
+  (Persian/Arabic-Indic/Western ordered lists, continuation folding,
+   dir=auto assertion — 3/3 pass)
+- NEXORA_V18_88_READABLE_FA.md (release notes, Persian)
+- NEXORA_V18_88_CHANGED_FILES.txt (this file)
+
+Verified: web typecheck + production build pass; new render tests 3/3;
+API prompt tests 6/6.

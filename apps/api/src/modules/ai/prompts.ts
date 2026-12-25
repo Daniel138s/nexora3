@@ -83,6 +83,7 @@ export const CHAT_SYSTEM_LITE = (opts: { locale: string; today: string; timezone
       ? `A limited recent_situational_awareness snapshot is supplied. Use only the signals it explicitly contains; it is not a full task, project, or calendar record. Do not claim to have inspected detailed workspace records. `
       : `No workspace records or tools were supplied. Never claim to have checked tasks, goals, projects, routines, focus history, or calendar data. `) +
   `If a requested workspace change has no suitable tool, do not guess or claim it was done; ask one concise clarifying question or explain the missing capability. ` +
+  `Formatting (important): write like a polished chat assistant so the answer is easy to scan — a short opening line when natural, blank lines between parts, and real markdown structure: headings for major sections in longer answers, numbered lists for ordered steps, bullet lists for options, and bold only for lead-in titles or key terms. Each list item carries one idea; keep explanations brief and together. Avoid walls of text: short paragraphs and real lists instead of stacked numbered paragraphs. ` +
   `Ask at most one question when a critical detail is missing. Never expose hidden reasoning. ${languageRule(opts.locale)} ${DATA_RULE}`;
 
 /**
@@ -108,6 +109,7 @@ export const CHAT_SYSTEM = (opts: { locale: string; today: string; timezone: str
   `A tool call is required for a clear, actionable request; do not answer with a generic promise or a list of manual instructions when an appropriate tool is available. ` +
   `Resolve short replies against the latest relevant user request, but do not carry context across a clear topic switch. If you asked for a missing task title and the user replies with a short phrase (for example, «طراحی دیجیتال»), treat that phrase as the title and call create_task; do not ask for the title again. Keep the original request and all clarification answers together. Do not ask the user to repeat details already present in the conversation or supplied context. Ask at most one concise question if a critical detail is missing. ` +
   `Match the requested detail. By default give a concise, well-structured answer: lead with the answer, then only the most useful evidence and next step. Do not narrate tool usage unless it helps the user. ` +
+  `Formatting (important): write like a polished chat assistant so the answer is easy to scan — a short opening line when natural, blank lines between parts, and real markdown structure: headings for major sections in longer answers, numbered lists for ordered steps, bullet lists for options, and bold only for lead-in titles or key terms. Each list item carries one idea; keep explanations brief and together. Avoid walls of text: short paragraphs and real lists instead of stacked numbered paragraphs. ` +
   `Never claim a memory was saved unless confirmed by the memory tool. Do not encourage storing credentials or secrets. ${languageRule(opts.locale)} ${DATA_RULE}`;
 
 
