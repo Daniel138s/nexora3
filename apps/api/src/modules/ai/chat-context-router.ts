@@ -219,22 +219,23 @@ export const CHAT_TOOL_CATALOG: readonly string[] = [
   "update_focus_session",
   "list_notifications",
   "mark_notification_read",
-  "mark_all_notifications_read"
+  "mark_all_notifications_read",
+  "approve_pending_action",
+  "reject_pending_action"
 ];
 
 /**
- * Full-catalog offering: work turns always expose every tool; general turns
- * expose at least the read catalog when domains were detected, so a
- * colloquial work question misrouted to general can still be answered from
- * data. Casual turns with no domains stay tool-free.
+ * Agent-first offering (v18.93): every non-blocked turn exposes the complete
+ * catalog so the agent itself — from the user's wording, the conversation,
+ * and the tool descriptions — decides what to call. Keyword/regex cues never
+ * decide tool availability. The only narrowing left is safety-driven and
+ * lives in the caller: unconfirmed (inferred/hypothetical) writes expose
+ * core reads only, completed-task read follow-ups stay read-only, and the
+ * forced goal-plan round keeps its single tool.
  */
-export function withFullToolCatalog(intent: ChatContextIntent, names: readonly string[], hasDomains: boolean): string[] {
+export function withFullToolCatalog(_intent: ChatContextIntent, names: readonly string[], _hasDomains: boolean): string[] {
   const merged = new Set(names);
-  if (intent !== "general_assistance") {
-    for (const name of CHAT_TOOL_CATALOG) merged.add(name);
-  } else if (hasDomains) {
-    for (const name of CORE_READ_TOOL_NAMES) merged.add(name);
-  }
+  for (const name of CHAT_TOOL_CATALOG) merged.add(name);
   return [...merged];
 }
 

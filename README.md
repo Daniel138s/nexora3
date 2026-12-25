@@ -1,4 +1,33 @@
-## Current architecture — v18.92.0 / Explicit Commands Execute End-to-End
+## Current architecture — v18.93.0 / The Agent Understands and Acts Itself
+
+The deterministic regex/keyword semantic policy is gone. The model now owns
+interpretation, tool selection/chaining and clarification on every
+substantive turn: conversation understanding always runs, the full 55-tool
+catalog (24 reads / 31 writes) is always offered (blocked inferred/
+hypothetical writes still see core reads only), and a cue-free broad
+prefetch seeds each turn with open work, calendar horizon, goals/projects,
+routines and progress. Two new tools let the agent manage its own approval
+queue in-chat — `approve_pending_action` / `reject_pending_action` (with
+`list_pending_actions` returning args) — so corrections chain naturally
+(list → reject the mistitled action → recreate correctly) instead of
+server-side regex surgery. The server keeps only safety: auth/scope, Zod
+validation, grounded ids/dates/titles (a model title may now be grounded in
+user wording, the understanding slot, or prior tool results), locks/expiry/
+version/audit/dedupe, approval gating for non-explicit turns, and honest
+outcomes. Residual audit removed the recall-question regex, keyword-driven
+calendar-attachment arg shaping and pending-context keyword gating;
+remaining regexes are validation/normalization/safety only (relative-date
+normalization, title grounding, stall promises). One product fix: manual
+exact-time task-linked calendar blocks now honor the user's explicit time
+outside default availability, like every other manual booking path.
+Verified: full API unit suite 1272 passed (3 pre-existing benchmark
+mismatches unchanged), `ai.test.ts` rewritten agent-style 98/98, schedule/
+my-work/routines/goals integration green, and the exact user transcript
+E2E (ask time → ask name → «ورزش32» → «تایید میدم بذار تو برنامم») creates
+exactly one executed 21:00×20min routine. See
+`NEXORA_V18_93_AGENT_FIRST_FA.md`.
+
+## Previous architecture — v18.92.0 / Explicit Commands Execute End-to-End
 
 Explicit user directives now run to completion in the same turn instead of
 ending in a second approval round-trip: deterministic write sites and

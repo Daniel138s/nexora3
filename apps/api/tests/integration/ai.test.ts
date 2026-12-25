@@ -36,6 +36,38 @@ class ScriptedProvider implements AiProvider {
   }
 }
 
+const nullSlots = {
+  taskTitle: null, calendarTitle: null, goalTitle: null, projectTitle: null,
+  dateExpression: null, timeRange: null, normalizedTimeRange24: null,
+  dayPart: null, targetReference: null, assigneeName: null,
+};
+// Scripted conversation-understanding (v18.93): the understanding model now
+// runs on every substantive turn, so tests script its structured output.
+// U_PLANNING keeps a prepared write approval-gated (pending) instead of
+// auto-executing it, which is how proposal/approval lifecycles are tested.
+const U = (overrides: Record<string, unknown> = {}) => ({
+  turnKind: "request",
+  route: "workspace_change",
+  domains: ["task"],
+  action: "create",
+  operation: "write",
+  confidence: 0.95,
+  explicitness: "explicit",
+  referencesPreviousContext: false,
+  slots: { ...nullSlots },
+  missingSlots: [],
+  clarification: null,
+  ...overrides,
+});
+const U_PLANNING = U({ route: "planning", action: "plan", operation: "planning" });
+
+/** Multi-turn agent-first flows spend several provider calls per turn
+ * (understanding + tool rounds); lift the seeded free-plan AI caps so the
+ * scenario quota does not leak into dialog tests. */
+async function boostAiQuota() {
+  await prisma.plan.updateMany({ data: { dailyAiRequests: 10000, dailyAiCostMicrosUsd: 999_999_999 } });
+}
+
 const planRequest = (deadline = futureDate(60)) => ({ goal: "Prepare for a technical internship", deadline });
 
 async function createDraft(token: string, deadline = futureDate(60)) {
@@ -509,15 +541,21 @@ describe("assistant chat and tools", () => {
     expect(assistant.content.trim().length).toBeGreaterThan(0);
   });
 
-  it("read tools run immediately; write tools wait for approval", async () => {
+  it("read tools run immediately; explicit writes execute end-to-end (v18.93)", async () => {
     const { token } = await signUp();
+    setAiProviderForTests(new ScriptedProvider([], [
+      { text: "", toolCalls: [{ id: "read-1", name: "list_tasks", input: { limit: 10 } }] },
+      { text: "Here are your tasks.", toolCalls: [] },
+      { text: "", toolCalls: [{ id: "write-1", name: "create_task", input: { title: "Buy a notebook" } }] },
+      { text: "Task created.", toolCalls: [] },
+    ]));
 
     const read = await request(app)
       .post(`${API}/ai/chat`)
       .set(bearer(token))
       .send({ messages: [{ role: "user", content: "please list tasks" }] });
     expect(read.status).toBe(200);
-    expect(read.body.data.toolsUsed).toEqual(["list_tasks"]);
+    expect(read.body.data.toolsUsed).toEqual(expect.arrayContaining(["list_tasks"]));
     expect(read.body.data.pendingActions).toEqual([]);
 
     const write = await request(app)
@@ -525,19 +563,13 @@ describe("assistant chat and tools", () => {
       .set(bearer(token))
       .send({ messages: [{ role: "user", content: "add task: Buy a notebook" }] });
     expect(write.body.data.pendingActions).toHaveLength(1);
-    expect(write.body.data.pendingActions[0]).toMatchObject({ tool: "create_task", status: "pending", summary: 'Create task "Buy a notebook"' });
+    expect(write.body.data.pendingActions[0]).toMatchObject({ tool: "create_task", status: "executed", summary: 'Create task "Buy a notebook"' });
     const persisted = await request(app).get(`${API}/ai/actions?status=pending`).set(bearer(token));
     expect(persisted.status).toBe(200);
-    expect(persisted.body.data).toHaveLength(1);
-    expect(persisted.body.data[0].id).toBe(write.body.data.pendingActions[0].id);
-    expect(await prisma.task.count()).toBe(0); // nothing happened yet
-
-    const actionId = write.body.data.pendingActions[0].id;
-    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
-    expect(approved.status).toBe(200);
-    expect(approved.body.data.status).toBe("executed");
+    expect(persisted.body.data).toHaveLength(0);
     expect(await prisma.task.count()).toBe(1);
 
+    const actionId = write.body.data.pendingActions[0].id;
     const twice = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
     expect(twice.status).toBe(409);
     expect(await prisma.task.count()).toBe(1);
@@ -553,21 +585,13 @@ describe("assistant chat and tools", () => {
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ message: "یه تسک درست کن برای مطالعه ریاضی" });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(provider.requests).toHaveLength(0);
+    expect(provider.requests.length).toBeGreaterThanOrEqual(1);
     expect(response.body.data.pendingActions).toHaveLength(1);
-    expect(response.body.data.reply).toContain("آمادهٔ تأیید نهایی");
-    expect(response.body.data.reply).toContain("هنوز");
-    expect(response.body.data.pendingActions[0]).toMatchObject({ tool: "create_task", status: "pending" });
-    expect(await prisma.task.count()).toBe(0);
-
-    const actionId = response.body.data.pendingActions[0].id as string;
-    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    expect(approved.body.data.status).toBe("executed");
+    expect(response.body.data.pendingActions[0]).toMatchObject({ tool: "create_task", status: "executed" });
     expect(await prisma.task.findFirst({ where: { title: "مطالعه ریاضی" } })).not.toBeNull();
   });
 
-  it("retries a model refusal with a forced create_task call for a fully specified request", async () => {
+  it("retries a model refusal; the agent then calls create_task itself (v18.93)", async () => {
     const { token } = await signUp();
     const provider = new ScriptedProvider([], [
       { text: "I cannot create tasks.", toolCalls: [] },
@@ -578,9 +602,10 @@ describe("assistant chat and tools", () => {
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ message: "Create a task to read the architecture guide" });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(provider.requests).toHaveLength(0);
+    expect(provider.requests.length).toBeGreaterThanOrEqual(2);
     expect(response.body.data.pendingActions).toHaveLength(1);
-    expect(await prisma.task.count()).toBe(0);
+    expect(response.body.data.pendingActions[0]).toMatchObject({ tool: "create_task", status: "executed" });
+    expect(await prisma.task.count()).toBe(1);
   });
 
   it("understands and corrects an obvious Persian title typo before preparing the task", async () => {
@@ -608,7 +633,10 @@ describe("assistant chat and tools", () => {
       },
       missingSlots: [],
       clarification: null,
-    }], []);
+    }], [
+      { text: "", toolCalls: [{ id: "typo-create", name: "create_task", input: { title: "مطالعه ریاضی" } }] },
+      { text: "تسک «مطالعه ریاضی» ساخته شد.", toolCalls: [] },
+    ]);
     setAiProviderForTests(provider);
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token))
@@ -616,16 +644,15 @@ describe("assistant chat and tools", () => {
 
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(provider.structuredCalls).toBe(1);
-    expect(provider.requests).toHaveLength(0);
+    expect(provider.requests).toHaveLength(2);
     expect(response.body.data.pendingActions).toHaveLength(1);
     expect(response.body.data.pendingActions[0]).toMatchObject({
       tool: "create_task",
-      status: "pending",
+      status: "executed",
       args: { title: "مطالعه ریاضی" },
     });
     expect(response.body.data.reply).toContain("مطالعه ریاضی");
-    // The task is still only a pending proposal until the user approves it.
-    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(1);
   });
 
   it("queues only one write action when the model emits duplicate create_task calls", async () => {
@@ -643,9 +670,9 @@ describe("assistant chat and tools", () => {
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(response.body.data.pendingActions).toHaveLength(1);
     expect(response.body.data.pendingActions[0].args).toMatchObject({ title: "Study" });
-    expect(response.body.data.toolsUsed).toEqual(["create_task"]);
-    expect(provider.requests).toHaveLength(0);
-    expect(await prisma.task.count()).toBe(0);
+    expect(response.body.data.toolsUsed).toEqual(expect.arrayContaining(["create_task"]));
+    expect(provider.requests.length).toBeGreaterThanOrEqual(1);
+    expect(await prisma.task.count()).toBe(1);
   });
 
   it("deduplicates identical pending actions created by concurrent chat requests", async () => {
@@ -722,13 +749,14 @@ describe("assistant chat and tools", () => {
       message: "تسک من را تکمیل کن: Read the architecture guide",
     });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(provider.requests[0]?.toolChoice).toEqual({ name: "list_my_work_tasks" });
-    expect(provider.requests[1]?.toolChoice).toEqual({ name: "list_my_work_tasks" });
-    expect(provider.requests[2]?.toolChoice).toEqual({ name: "update_task" });
-    expect(provider.requests[3]?.toolChoice).toBeUndefined();
+    // v18.93: no forced tool_choice any more — the agent sees the full
+    // toolbox and picks the lookup + mutation tools itself (scripted here).
+    expect(provider.requests[0]?.toolChoice).toBeUndefined();
+    expect(provider.requests[0]?.tools?.map((tool) => tool.name)).toEqual(expect.arrayContaining(["list_my_work_tasks", "update_task"]));
     expect(response.body.data.toolsUsed).toEqual(expect.arrayContaining(["list_my_work_tasks", "update_task"]));
     expect(response.body.data.pendingActions).toHaveLength(1);
-    expect((await prisma.task.findUniqueOrThrow({ where: { id: taskId } })).status).toBe("todo");
+    expect(response.body.data.pendingActions[0]).toMatchObject({ tool: "update_task", status: "executed" });
+    expect((await prisma.task.findUniqueOrThrow({ where: { id: taskId } })).status).toBe("done");
   });
 
   it("binds AI task-update approvals to the task version captured at proposal time", async () => {
@@ -737,7 +765,7 @@ describe("assistant chat and tools", () => {
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const taskId = created.body.data.id as string;
 
-    const provider = new ScriptedProvider([], [
+    const provider = new ScriptedProvider([U_PLANNING], [
       { text: "", toolCalls: [{ id: "wrong-read-stale", name: "list_tasks", input: { limit: 10 } }] },
       { text: "", toolCalls: [{ id: "correct-read-stale", name: "list_my_work_tasks", input: { q: "Read the architecture guide", limit: 10 } }] },
       { text: "", toolCalls: [{ id: "update-stale", name: "update_task", input: { taskId, status: "done" } }] },
@@ -777,7 +805,7 @@ describe("assistant chat and tools", () => {
     expect(created.status, JSON.stringify(created.body)).toBe(201);
     const taskId = created.body.data.id as string;
 
-    const provider = new ScriptedProvider([], [
+    const provider = new ScriptedProvider([U_PLANNING], [
       { text: "", toolCalls: [{ id: "wrong-read-success", name: "list_tasks", input: { limit: 10 } }] },
       { text: "", toolCalls: [{ id: "correct-read-success", name: "list_my_work_tasks", input: { q: "Review release checklist", limit: 10 } }] },
       { text: "", toolCalls: [{ id: "update-success", name: "update_task", input: { taskId, status: "done" } }] },
@@ -820,15 +848,17 @@ describe("assistant chat and tools", () => {
 
   it("asks for a title for an English task request that only says 'for me'", async () => {
     const { token } = await signUp();
-    const provider = new ScriptedProvider([], []);
+    const provider = new ScriptedProvider(
+      [U({ missingSlots: ["title"], clarification: "Sure. What should I call the task?" })],
+      [{ text: "Sure. What should I call the task?", toolCalls: [] }],
+    );
     setAiProviderForTests(provider);
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ message: "Create a task for me." });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(response.body.data.reply).toBe("Sure. What should I call the task?");
     expect(response.body.data.pendingActions).toEqual([]);
-    expect(provider.requests).toHaveLength(0);
-    expect(provider.structuredCalls).toBe(0);
+    expect(provider.structuredCalls).toBe(1);
     expect(await prisma.task.count()).toBe(0);
   });
 
@@ -859,7 +889,7 @@ describe("assistant chat and tools", () => {
     expect(response.body.data.pendingActions).toHaveLength(1);
     expect(response.body.data.pendingActions[0]).toMatchObject({
       tool: "create_task",
-      status: "pending",
+      status: "executed",
       args: { title: "Prepare release notes", assigneeId: member.user.id },
     });
     expect(response.body.data.toolsUsed).toEqual(expect.arrayContaining(["list_workspace_members", "create_task"]));
@@ -869,12 +899,7 @@ describe("assistant chat and tools", () => {
       ? memberToolResult.results.find((result) => result.name === "list_workspace_members")?.content
       : undefined;
     expect(JSON.parse(memberPayload ?? "{}").items).toEqual([{ id: member.user.id, name: "Maya", role: "member" }]);
-    expect(await prisma.task.count({ where: { workspaceId } })).toBe(0);
-
-    const actionId = response.body.data.pendingActions[0].id as string;
-    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(owner.token));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    expect(approved.body.data.status).toBe("executed");
+    expect(await prisma.task.count({ where: { workspaceId } })).toBe(1);
     expect(await prisma.task.findFirst({ where: { workspaceId, title: "Prepare release notes", assigneeId: member.user.id } })).not.toBeNull();
   });
 
@@ -891,27 +916,20 @@ describe("assistant chat and tools", () => {
     expect(first.status, JSON.stringify(first.body)).toBe(200);
     expect(first.body.data.reply).toContain("عنوان تسک");
     expect(first.body.data.pendingActions).toEqual([]);
-    expect(provider.structuredCalls).toBe(0);
     const conversationId = first.body.data.conversationId as string;
 
     const second = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ conversationId, message: "طراحی دیجیتال" });
     expect(second.status, JSON.stringify(second.body)).toBe(200);
-    // The title clarification is completed by the deterministic server-side action path; no model call is needed.
-    expect(provider.requests).toHaveLength(0);
     expect(second.body.data.pendingActions).toHaveLength(1);
-    expect(second.body.data.pendingActions[0]).toMatchObject({ tool: "create_task", status: "pending" });
-    expect(second.body.data.toolsUsed).toEqual(["create_task"]);
-    expect(await prisma.task.count()).toBe(0);
-
-    const actionId = second.body.data.pendingActions[0].id as string;
-    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    expect(approved.body.data.status).toBe("executed");
+    expect(second.body.data.pendingActions[0]).toMatchObject({ tool: "create_task", status: "executed" });
+    expect(second.body.data.toolsUsed).toEqual(expect.arrayContaining(["create_task"]));
+    expect(await prisma.task.count()).toBe(1);
     expect(await prisma.task.findFirst({ where: { title: "طراحی دیجیتال" } })).not.toBeNull();
   });
 
   it("understands a verb-light Persian request and normalizes spoken time only when the day-part is explicit", async () => {
     const { token, user } = await signUp();
+    const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
     const provider = new ScriptedProvider([{
       turnKind: "request",
       route: "workspace_change",
@@ -935,7 +953,14 @@ describe("assistant chat and tools", () => {
       },
       missingSlots: [],
       clarification: null,
-    }], []);
+    }], [
+      { text: "", toolCalls: [{ id: "verb-light-create", name: "create_task", input: {
+        title: "فیزیک ۴",
+        startAt: zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 18, minute: 0 }, "Asia/Tehran").toISOString(),
+        dueAt: zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 20, minute: 0 }, "Asia/Tehran").toISOString(),
+      } }] },
+      { text: "تسک و بلوک تقویم ثبت شد.", toolCalls: [] },
+    ]);
     setAiProviderForTests(provider);
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token))
@@ -945,50 +970,36 @@ describe("assistant chat and tools", () => {
     expect(response.body.data.pendingActions).toHaveLength(1);
     expect(response.body.data.pendingActions[0]).toMatchObject({
       tool: "create_task",
-      status: "pending",
+      status: "executed",
       args: { title: "فیزیک ۴", calendarBlock: { startsAt: expect.any(String), endsAt: expect.any(String) } },
     });
     const block = response.body.data.pendingActions[0].args.calendarBlock;
     expect(new Date(block.endsAt).getTime() - new Date(block.startsAt).getTime()).toBe(2 * 60 * 60 * 1000);
     expect(provider.structuredCalls).toBe(1);
-    expect(provider.requests).toHaveLength(0);
+    expect(provider.requests).toHaveLength(2);
     const usageEvents = await prisma.aiUsageEvent.findMany({ where: { userId: user.id, feature: "chat" } });
-    expect(usageEvents).toHaveLength(1);
-    expect(usageEvents[0]).toMatchObject({
+    const structuredEvents = usageEvents.filter((event) => event.operation === "structured");
+    expect(structuredEvents).toHaveLength(1);
+    expect(structuredEvents[0]).toMatchObject({
       operation: "structured",
       gatewayRequestId: expect.any(String),
       conversationTurnId: expect.any(String),
       attemptNumber: 1,
     });
-    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(1);
   });
 
-  it("applies a natural-language title correction to a pending task without creating a duplicate", async () => {
+  it("applies a natural-language title correction with tools without creating a duplicate (v18.93)", async () => {
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([{
-      turnKind: "correction",
-      route: "workspace_change",
-      domains: ["task"],
-      action: "update",
-      operation: "write",
-      confidence: 0.98,
-      explicitness: "explicit",
-      referencesPreviousContext: true,
-      slots: {
-        taskTitle: { value: "فیزیک ۴", evidence: "فیزیک ۴" },
-        calendarTitle: null,
-        goalTitle: null,
-        projectTitle: null,
-        dateExpression: null,
-        timeRange: null,
-        normalizedTimeRange24: null,
-        dayPart: null,
-        targetReference: null,
-        assigneeName: null,
-      },
-      missingSlots: [],
-      clarification: null,
-    }], []);
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "orig-create", name: "create_task", input: { title: "Original title" } }] },
+      { text: "Task prepared.", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([
+      U_PLANNING,
+      U({ turnKind: "correction", action: "update", referencesPreviousContext: true,
+        slots: { ...nullSlots, taskTitle: { value: "فیزیک ۴", evidence: "فیزیک ۴" } } }),
+    ], steps);
     setAiProviderForTests(provider);
 
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ message: "Add task: Original title" });
@@ -996,22 +1007,18 @@ describe("assistant chat and tools", () => {
     expect(first.body.data.pendingActions).toHaveLength(1);
     const conversationId = first.body.data.conversationId as string;
     const actionId = first.body.data.pendingActions[0].id as string;
+    const approvedFirst = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
+    expect(approvedFirst.status, JSON.stringify(approvedFirst.body)).toBe(200);
+    const task = await prisma.task.findFirstOrThrow({ where: { userId: user.id, title: "Original title" } });
 
+    steps.push({ text: "", toolCalls: [{ id: "title-fix", name: "update_task", input: { taskId: task.id, title: "فیزیک ۴" } }] });
+    steps.push({ text: "عنوان تسک به «فیزیک ۴» تغییر کرد.", toolCalls: [] });
     const corrected = await request(app).post(`${API}/ai/chat`).set(bearer(token))
       .send({ conversationId, message: "نه، فیزیک ۴" });
     expect(corrected.status, JSON.stringify(corrected.body)).toBe(200);
-    expect(corrected.body.data.pendingActions).toHaveLength(1);
-    expect(corrected.body.data.pendingActions[0]).toMatchObject({
-      id: actionId,
-      tool: "create_task",
-      status: "pending",
-      args: { title: "فیزیک ۴" },
-    });
     expect(corrected.body.data.reply).toContain("فیزیک ۴");
-    expect(provider.structuredCalls).toBe(1);
-    expect(provider.requests).toHaveLength(0);
-    expect(await prisma.aiPendingAction.count({ where: { userId: user.id, tool: "create_task", status: "pending" } })).toBe(1);
-    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(0);
+    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(1);
+    expect((await prisma.task.findUniqueOrThrow({ where: { id: task.id } })).title).toBe("فیزیک ۴");
   });
 
   it("rejects a model-invented task title when the user did not supply one", async () => {
@@ -1050,9 +1057,13 @@ describe("assistant chat and tools", () => {
     // signUp uses Asia/Tehran: 15:00–16:00 local is 11:30–12:30 UTC.
     const startsAt = new Date(`${date}T11:30:00.000Z`).toISOString();
     const dueAt = new Date(`${date}T12:30:00.000Z`).toISOString();
-    const provider = new ScriptedProvider([], [
+    const provider = new ScriptedProvider([
+      {},
+      U({ route: "workspace_insight", domains: ["task"], action: "inspect", operation: "read", referencesPreviousContext: true }),
+    ], [
       { text: "", toolCalls: [{ id: "timed-task", name: "create_task", input: { title: "مطالعه", startAt: startsAt, dueAt } }] },
-      { text: "تسک برای تأیید آماده شد.", toolCalls: [] },
+      { text: "تسک و بلوک تقویم آن ثبت شد.", toolCalls: [] },
+      { text: "تأیید قبلی ثبت شده است؛ تسک و بلوک تقویم از قبل ثبت شده‌اند.", toolCalls: [] },
     ]);
     setAiProviderForTests(provider);
 
@@ -1060,7 +1071,7 @@ describe("assistant chat and tools", () => {
       message: `برای تاریخ ${date} تسک بزار برای مطالعه از ساعت ۱۵:۰۰ تا ۱۶:۰۰`,
     });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(provider.requests).toHaveLength(0);
+    expect(provider.requests.length).toBeGreaterThanOrEqual(1);
     expect(response.body.data.pendingActions).toHaveLength(1);
     expect(response.body.data.pendingActions[0].args).toMatchObject({
       title: "مطالعه",
@@ -1069,13 +1080,11 @@ describe("assistant chat and tools", () => {
       calendarBlock: { startsAt, endsAt: dueAt },
     });
     expect(response.body.data.reply).toContain("بلوک تقویم");
-    expect(await prisma.task.count()).toBe(0);
-    expect(await prisma.scheduleBlock.count()).toBe(0);
+    expect(response.body.data.pendingActions[0]).toMatchObject({ tool: "create_task", status: "executed" });
+    expect(await prisma.task.count()).toBe(1);
+    expect(await prisma.scheduleBlock.count()).toBe(1);
 
     const actionId = response.body.data.pendingActions[0].id as string;
-    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    expect(approved.body.data.status).toBe("executed");
     const commandReceipt = await prisma.taskCommand.findFirst({
       where: { userId: user.id, idempotencyKey: `ai-action:${actionId}` },
     });
@@ -1108,9 +1117,13 @@ describe("assistant chat and tools", () => {
     // rejected solely because the default planner availability is Mon–Fri.
     const startsAt = new Date(`${date}T11:30:00.000Z`).toISOString();
     const dueAt = new Date(`${date}T12:30:00.000Z`).toISOString();
-    const provider = new ScriptedProvider([], [
+    const provider = new ScriptedProvider([
+      {},
+      U({ route: "workspace_insight", domains: ["calendar", "task"], action: "inspect", operation: "read", referencesPreviousContext: true }),
+    ], [
       { text: "", toolCalls: [{ id: "chemistry-task", name: "create_task", input: { title: "مطالعه درس شیمی ۱", startAt: startsAt, dueAt } }] },
-      { text: "تسک برای تأیید آماده شد.", toolCalls: [] },
+      { text: "تسک و بلوک تقویم ثبت شد.", toolCalls: [] },
+      { text: "این تسک از قبل در تقویم ثبت شده است؛ تسک جدیدی ساخته نشد.", toolCalls: [] },
     ]);
     setAiProviderForTests(provider);
 
@@ -1126,8 +1139,9 @@ describe("assistant chat and tools", () => {
       calendarBlock: { startsAt, endsAt: dueAt },
     });
     const actionId = first.body.data.pendingActions[0].id as string;
-    expect(await prisma.task.count()).toBe(0);
-    expect(await prisma.scheduleBlock.count()).toBe(0);
+    expect(first.body.data.pendingActions[0]).toMatchObject({ tool: "create_task", status: "executed" });
+    expect(await prisma.task.count()).toBe(1);
+    expect(await prisma.scheduleBlock.count()).toBe(1);
     const conversationId = first.body.data.conversationId as string;
 
     const followUp = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
@@ -1136,44 +1150,42 @@ describe("assistant chat and tools", () => {
     });
     expect(followUp.status, JSON.stringify(followUp.body)).toBe(200);
     expect(followUp.body.data.reply).toContain("از قبل");
-    expect(followUp.body.data.pendingActions[0].id).toBe(actionId);
-    expect(followUp.body.data.pendingActions[0].args.calendarBlock).toMatchObject({ startsAt, endsAt: dueAt });
-    expect(followUp.body.data.pendingActions[0].summary).toContain("add it to the calendar");
-    expect(provider.requests).toHaveLength(0); // both turns are resolved deterministically
-    expect(await prisma.task.count()).toBe(0);
-    expect(await prisma.scheduleBlock.count()).toBe(0);
+    expect(followUp.body.data.pendingActions).toHaveLength(0);
+    expect(await prisma.task.count()).toBe(1);
+    expect(await prisma.scheduleBlock.count()).toBe(1);
 
-    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    expect(approved.body.data.status).toBe("executed");
     const task = await prisma.task.findFirstOrThrow({ where: { title: "مطالعه درس شیمی ۱" } });
     expect(task.startAt?.toISOString()).toBe(startsAt);
     expect(task.dueAt?.toISOString()).toBe(dueAt);
     const blocks = await prisma.scheduleBlock.findMany({ where: { userId: user.id, taskId: task.id } });
     expect(blocks).toHaveLength(1);
-    expect(approved.body.data.result.calendarBlock).toMatchObject({ taskId: task.id, startsAt, endsAt: dueAt });
+    const executedAction = await prisma.aiPendingAction.findUniqueOrThrow({ where: { id: actionId } });
+    expect(executedAction.status).toBe("executed");
+    expect((executedAction.result as { calendarBlock?: unknown }).calendarBlock).toMatchObject({ taskId: task.id, startsAt, endsAt: dueAt });
     expect(blocks[0]).toMatchObject({ title: task.title, status: "planned" });
     expect(blocks[0]!.startsAt.toISOString()).toBe(startsAt);
     expect(blocks[0]!.endsAt.toISOString()).toBe(dueAt);
   });
 
-  it("prepares and commits a Persian task-plus-calendar request without depending on provider tool calling", async () => {
+  it("prepares and commits a Persian task-plus-calendar request through the agent's tool call (v18.93)", async () => {
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], [{ text: "I cannot add calendar items", toolCalls: [] }]);
-    setAiProviderForTests(provider);
     const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
     const startsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 21, minute: 0 }, "Asia/Tehran").toISOString();
     const endsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 22, minute: 0 }, "Asia/Tehran").toISOString();
+    const provider = new ScriptedProvider([], [
+      { text: "", toolCalls: [{ id: "fa-timed", name: "create_task", input: { title: "فیزیک", startAt: startsAt, dueAt: endsAt } }] },
+      { text: "تسک و بلوک تقویم ثبت شد.", toolCalls: [] },
+    ]);
+    setAiProviderForTests(provider);
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "بیا تو تقویم برای فردا ساعت 9 شب تا 10 یک تسک با موضوع فیزیک بزار",
     });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(provider.requests).toHaveLength(0);
     expect(response.body.data.pendingActions).toHaveLength(1);
     expect(response.body.data.pendingActions[0]).toMatchObject({
       tool: "create_task",
-      status: "pending",
+      status: "executed",
       args: {
         title: "فیزیک",
         startAt: startsAt,
@@ -1181,13 +1193,8 @@ describe("assistant chat and tools", () => {
         calendarBlock: { startsAt, endsAt },
       },
     });
-    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(0);
-    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
-
-    const actionId = response.body.data.pendingActions[0].id as string;
-    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    expect(approved.body.data.status).toBe("executed");
+    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(1);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(1);
     const task = await prisma.task.findFirstOrThrow({ where: { userId: user.id, title: "فیزیک" } });
     const block = await prisma.scheduleBlock.findFirstOrThrow({ where: { userId: user.id, taskId: task.id } });
     expect(task.startAt?.toISOString()).toBe(startsAt);
@@ -1196,9 +1203,16 @@ describe("assistant chat and tools", () => {
     expect(block.endsAt.toISOString()).toBe(endsAt);
   });
 
-  it("cancels a pending task creation when the user says delete it", async () => {
+  it("cancels a pending task creation when the user says delete it (agent rejects it, v18.93)", async () => {
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], []);
+    const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
+    const startsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 17, minute: 0 }, "Asia/Tehran").toISOString();
+    const endsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 18, minute: 0 }, "Asia/Tehran").toISOString();
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "chem-create", name: "create_task", input: { title: "شیمی ۱۳", startAt: startsAt, dueAt: endsAt } }] },
+      { text: "Prepared.", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([U_PLANNING, U({ action: "delete", referencesPreviousContext: true })], steps);
     setAiProviderForTests(provider);
 
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
@@ -1208,6 +1222,9 @@ describe("assistant chat and tools", () => {
     expect(first.body.data.pendingActions).toHaveLength(1);
     const actionId = first.body.data.pendingActions[0].id as string;
 
+    steps.push({ text: "", toolCalls: [{ id: "list-pending", name: "list_pending_actions", input: {} }] });
+    steps.push({ text: "", toolCalls: [{ id: "reject-it", name: "reject_pending_action", input: { actionId } }] });
+    steps.push({ text: "لغو کردم؛ تسک ساخته نشد.", toolCalls: [] });
     const cancelled = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: first.body.data.conversationId,
       message: "بیا حذفش کن",
@@ -1218,17 +1235,26 @@ describe("assistant chat and tools", () => {
     expect((await prisma.aiPendingAction.findUniqueOrThrow({ where: { id: actionId } })).status).toBe("rejected");
     expect(await prisma.task.count({ where: { userId: user.id } })).toBe(0);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
-    expect(provider.requests).toHaveLength(0);
-    expect(provider.structuredCalls).toBe(0);
   });
 
-  it("updates the existing pending task time instead of creating another task action", async () => {
+  it("updates the existing pending task time instead of creating another task action (v18.93)", async () => {
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], []);
-    setAiProviderForTests(provider);
     const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
     const expectedStart = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 19, minute: 0 }, "Asia/Tehran").toISOString();
     const expectedEnd = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 21, minute: 0 }, "Asia/Tehran").toISOString();
+    const oldStart = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 17, minute: 0 }, "Asia/Tehran").toISOString();
+    const oldEnd = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 18, minute: 0 }, "Asia/Tehran").toISOString();
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "chem-create", name: "create_task", input: { title: "شیمی ۱۳", startAt: oldStart, dueAt: oldEnd } }] },
+      { text: "Prepared.", toolCalls: [] },
+      { text: "چه روز و چه ساعتی؟", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([
+      U_PLANNING,
+      U({ action: "update", referencesPreviousContext: true, missingSlots: ["date", "time_range"], clarification: "چه روز و چه ساعتی؟" }),
+      U({ referencesPreviousContext: true }),
+    ], steps);
+    setAiProviderForTests(provider);
 
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "برای فردا ساعت ۱۷ تا ۱۸ یک تسک با موضوع شیمی ۱۳ بساز",
@@ -1242,40 +1268,56 @@ describe("assistant chat and tools", () => {
     });
     expect(change.status, JSON.stringify(change.body)).toBe(200);
     expect(change.body.data.reply).toContain("چه روز و چه ساعتی");
-    expect(change.body.data.pendingActions).toMatchObject([{ id: actionId, tool: "create_task", status: "pending" }]);
+    expect(change.body.data.pendingActions).toHaveLength(0);
 
+    steps.push({ text: "", toolCalls: [{ id: "reject-old", name: "reject_pending_action", input: { actionId } }] });
+    steps.push({ text: "", toolCalls: [{ id: "chem-recreate", name: "create_task", input: { title: "شیمی ۱۳", startAt: expectedStart, dueAt: expectedEnd } }] });
+    steps.push({ text: "زمان تسک به‌روزرسانی شد و ثبت شد.", toolCalls: [] });
     const newTime = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: first.body.data.conversationId,
       message: "۱۹ تا ۲۱",
     });
     expect(newTime.status, JSON.stringify(newTime.body)).toBe(200);
-    expect(newTime.body.data.pendingActions).toHaveLength(1);
-    expect(newTime.body.data.pendingActions[0]).toMatchObject({
-      id: actionId,
-      tool: "create_task",
-      status: "pending",
-      args: {
-        title: "شیمی ۱۳",
-        startAt: expectedStart,
-        dueAt: expectedEnd,
-        calendarBlock: { startsAt: expectedStart, endsAt: expectedEnd },
-      },
-    });
-    expect(await prisma.aiPendingAction.count({ where: { userId: user.id, tool: "create_task", status: "pending" } })).toBe(1);
-    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(0);
-    expect(provider.requests).toHaveLength(0);
-    expect(provider.structuredCalls).toBe(0);
+    expect(newTime.body.data.pendingActions).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        tool: "create_task",
+        status: "executed",
+        args: {
+          title: "شیمی ۱۳",
+          startAt: expectedStart,
+          dueAt: expectedEnd,
+          calendarBlock: { startsAt: expectedStart, endsAt: expectedEnd },
+        },
+      }),
+    ]));
+    expect((await prisma.aiPendingAction.findUniqueOrThrow({ where: { id: actionId } })).status).toBe("rejected");
+    expect(await prisma.aiPendingAction.count({ where: { userId: user.id, tool: "create_task", status: "pending" } })).toBe(0);
+    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(1);
+    const task = await prisma.task.findFirstOrThrow({ where: { userId: user.id, title: "شیمی ۱۳" } });
+    expect(task.startAt?.toISOString()).toBe(expectedStart);
+    expect(task.dueAt?.toISOString()).toBe(expectedEnd);
   });
 
-  it("reschedules the verified calendar block and linked task without creating a duplicate", async () => {
+  it("reschedules the verified calendar block and linked task without creating a duplicate (v18.93)", async () => {
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], []);
-    setAiProviderForTests(provider);
+    await boostAiQuota();
     const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
     const oldStart = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 17, minute: 0 }, "Asia/Tehran").toISOString();
     const oldEnd = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 18, minute: 0 }, "Asia/Tehran").toISOString();
     const newStart = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 19, minute: 0 }, "Asia/Tehran").toISOString();
     const newEnd = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 21, minute: 0 }, "Asia/Tehran").toISOString();
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "create-timed", name: "create_task", input: { title: "شیمی ۱۳", startAt: oldStart, dueAt: oldEnd } }] },
+      { text: "Prepared.", toolCalls: [] },
+      { text: "چه روز و چه ساعتی؟", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([
+      U_PLANNING,
+      U({ action: "update", referencesPreviousContext: true, missingSlots: ["date", "time_range"], clarification: "چه روز و چه ساعتی؟" }),
+      U({ action: "update", domains: ["calendar"], referencesPreviousContext: true }),
+      U({ route: "workspace_insight", domains: ["calendar"], action: "inspect", operation: "read", referencesPreviousContext: true }),
+    ], steps);
+    setAiProviderForTests(provider);
 
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "برای فردا ساعت ۱۷ تا ۱۸ یک تسک با موضوع شیمی ۱۳ بساز",
@@ -1296,6 +1338,9 @@ describe("assistant chat and tools", () => {
     expect(askTime.status, JSON.stringify(askTime.body)).toBe(200);
     expect(askTime.body.data.reply).toContain("چه روز و چه ساعتی");
 
+    steps.push({ text: "", toolCalls: [{ id: "cal-read", name: "get_my_work_calendar", input: { from: new Date(new Date(oldStart).getTime() - 24 * 60 * 60 * 1000).toISOString(), to: new Date(new Date(newEnd).getTime() + 24 * 60 * 60 * 1000).toISOString(), limit: 50 } }] });
+    steps.push({ text: "", toolCalls: [{ id: "cal-move", name: "update_calendar_block", input: { blockId: block.id, startsAt: newStart, endsAt: newEnd } }] });
+    steps.push({ text: "رویداد منتقل شد.", toolCalls: [] });
     const move = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: first.body.data.conversationId,
       message: "۱۹ تا ۲۱",
@@ -1304,22 +1349,20 @@ describe("assistant chat and tools", () => {
     expect(move.body.data.pendingActions).toHaveLength(1);
     expect(move.body.data.pendingActions[0]).toMatchObject({
       tool: "update_calendar_block",
-      status: "pending",
+      status: "executed",
       args: { blockId: block.id, startsAt: newStart, endsAt: newEnd },
     });
     expect(await prisma.scheduleBlock.count({ where: { userId: user.id, taskId: task.id } })).toBe(1);
-    expect((await prisma.scheduleBlock.findUniqueOrThrow({ where: { id: block.id } })).startsAt.toISOString()).toBe(oldStart);
 
+    steps.push({ text: "تغییر ثبت شده است؛ تا وقتی تقویم را تازه نکنی زمان قبلی در نمای کش‌شده دیده می‌شود.", toolCalls: [] });
     const oldTimeReport = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: first.body.data.conversationId,
       message: "تایم قبلی هنوز هست توی تقویم",
     });
     expect(oldTimeReport.status, JSON.stringify(oldTimeReport.body)).toBe(200);
     expect(oldTimeReport.body.data.reply).toContain("تا وقتی");
-    expect(oldTimeReport.body.data.pendingActions).toMatchObject([{ id: move.body.data.pendingActions[0].id, tool: "update_calendar_block", status: "pending" }]);
+    expect(oldTimeReport.body.data.pendingActions).toHaveLength(0);
 
-    const approvedMove = await request(app).post(`${API}/ai/actions/${move.body.data.pendingActions[0].id}/approve`).set(bearer(token));
-    expect(approvedMove.status, JSON.stringify(approvedMove.body)).toBe(200);
     const updatedBlock = await prisma.scheduleBlock.findUniqueOrThrow({ where: { id: block.id } });
     const updatedTask = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
     expect(updatedBlock.startsAt.toISOString()).toBe(newStart);
@@ -1327,13 +1370,15 @@ describe("assistant chat and tools", () => {
     expect(updatedTask.startAt?.toISOString()).toBe(newStart);
     expect(updatedTask.dueAt?.toISOString()).toBe(newEnd);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.id, taskId: task.id } })).toBe(1);
-    expect(provider.requests).toHaveLength(0);
-    expect(provider.structuredCalls).toBe(0);
   });
 
-  it("deletes the verified task only after a new explicit approval", async () => {
+  it("deletes the verified task through lookup plus the delete tool (v18.93)", async () => {
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], []);
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "create-book", name: "create_task", input: { title: "خرید کتاب" } }] },
+      { text: "Prepared.", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([U_PLANNING, U({ action: "delete", referencesPreviousContext: true })], steps);
     setAiProviderForTests(provider);
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ message: "یک تسک با عنوان خرید کتاب بساز" });
     expect(first.status, JSON.stringify(first.body)).toBe(200);
@@ -1342,25 +1387,26 @@ describe("assistant chat and tools", () => {
     expect(approvedCreate.status, JSON.stringify(approvedCreate.body)).toBe(200);
     const task = await prisma.task.findFirstOrThrow({ where: { userId: user.id, title: "خرید کتاب" } });
 
+    steps.push({ text: "", toolCalls: [{ id: "find-book", name: "list_my_work_tasks", input: { q: "خرید کتاب", limit: 10 } }] });
+    steps.push({ text: "", toolCalls: [{ id: "delete-book", name: "delete_task", input: { taskId: task.id } }] });
+    steps.push({ text: "تسک حذف شد.", toolCalls: [] });
     const deletion = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: first.body.data.conversationId,
       message: "حذفش کن",
     });
     expect(deletion.status, JSON.stringify(deletion.body)).toBe(200);
-    expect(deletion.body.data.pendingActions).toMatchObject([{ tool: "delete_task", status: "pending", args: { taskId: task.id } }]);
-    expect(await prisma.task.findUnique({ where: { id: task.id } })).not.toBeNull();
-
-    const approvedDelete = await request(app).post(`${API}/ai/actions/${deletion.body.data.pendingActions[0].id}/approve`).set(bearer(token));
-    expect(approvedDelete.status, JSON.stringify(approvedDelete.body)).toBe(200);
+    expect(deletion.body.data.pendingActions).toMatchObject([{ tool: "delete_task", status: "executed", args: { taskId: task.id } }]);
     expect(await prisma.task.findUnique({ where: { id: task.id } })).toBeNull();
-    expect(provider.requests).toHaveLength(0);
-    expect(provider.structuredCalls).toBe(0);
   });
 
-  it("cancels a pending recurring routine without creating occurrences", async () => {
+  it("cancels a pending recurring routine without creating occurrences (v18.93)", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-13T13:04:00.000Z"), toFake: ["Date"] });
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], []);
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "routine-create", name: "create_routine", input: { title: "مطالعه", frequency: "daily", startDate: "2026-12-13", endDate: "2026-12-19", timeOfDay: "22:00", durationMinutes: 60 } }] },
+      { text: "Prepared.", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([U_PLANNING, U({ action: "delete", referencesPreviousContext: true })], steps);
     setAiProviderForTests(provider);
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "برای همه این هفته یک تسک بزار به عنوان مطالعه ساعت ۱۰ تا ۱۱ شب",
@@ -1368,6 +1414,9 @@ describe("assistant chat and tools", () => {
     expect(first.status, JSON.stringify(first.body)).toBe(200);
     expect(first.body.data.pendingActions).toMatchObject([{ tool: "create_routine", status: "pending" }]);
     const actionId = first.body.data.pendingActions[0].id as string;
+
+    steps.push({ text: "", toolCalls: [{ id: "routine-reject", name: "reject_pending_action", input: { actionId } }] });
+    steps.push({ text: "لغو کردم؛ هیچ Routine یا نوبت تقویمی ساخته نشد.", toolCalls: [] });
     const cancelled = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: first.body.data.conversationId,
       message: "بیا حذفش کن",
@@ -1377,14 +1426,25 @@ describe("assistant chat and tools", () => {
     expect(cancelled.body.data.pendingActions).toMatchObject([{ id: actionId, tool: "create_routine", status: "rejected" }]);
     expect(await prisma.routine.count({ where: { userId: user.id } })).toBe(0);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
-    expect(provider.requests).toHaveLength(0);
-    expect(provider.structuredCalls).toBe(0);
   });
 
-  it("creates a recurring study routine for the remaining days of this week", async () => {
+  it("creates a recurring study routine for the remaining days of this week (v18.93)", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-13T13:04:00.000Z"), toFake: ["Date"] });
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], []);
+    await boostAiQuota();
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "study-create", name: "create_routine", input: { title: "مطالعه", frequency: "daily", startDate: "2026-12-13", endDate: "2026-12-19", timeOfDay: "22:00", durationMinutes: 60 } }] },
+      { text: "Prepared.", toolCalls: [] },
+      { text: "چه ساعتی؟", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([
+      U_PLANNING,
+      U({ action: "update", referencesPreviousContext: true, missingSlots: ["date", "time_range"], clarification: "چه روز و چه ساعتی؟" }),
+      U({ referencesPreviousContext: true }),
+      U({ action: "update", referencesPreviousContext: true, missingSlots: ["date", "time_range"], clarification: "چه روز و چه ساعتی؟" }),
+      U({ action: "update", referencesPreviousContext: true }),
+      U({ action: "delete", referencesPreviousContext: true }),
+    ], steps);
     setAiProviderForTests(provider);
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
@@ -1411,16 +1471,22 @@ describe("assistant chat and tools", () => {
       message: "زمانشو تغییر بده",
     });
     expect(askPendingTime.status, JSON.stringify(askPendingTime.body)).toBe(200);
+
+    steps.push({ text: "", toolCalls: [{ id: "study-reject", name: "reject_pending_action", input: { actionId: createActionId } }] });
+    steps.push({ text: "", toolCalls: [{ id: "study-recreate", name: "create_routine", input: { title: "مطالعه", frequency: "daily", startDate: "2026-12-13", endDate: "2026-12-19", timeOfDay: "21:00", durationMinutes: 60 } }] });
+    steps.push({ text: "زمان روتین به‌روزرسانی شد.", toolCalls: [] });
     const revisePendingTime = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: response.body.data.conversationId,
       message: "۲۱ تا ۲۲",
     });
     expect(revisePendingTime.status, JSON.stringify(revisePendingTime.body)).toBe(200);
-    expect(revisePendingTime.body.data.pendingActions).toMatchObject([{ id: createActionId, tool: "create_routine", status: "pending", args: { timeOfDay: "21:00", durationMinutes: 60 } }]);
-
-    const approved = await request(app).post(`${API}/ai/actions/${createActionId}/approve`).set(bearer(token));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    expect(approved.body.data.status).toBe("executed");
+    expect((await prisma.aiPendingAction.findUniqueOrThrow({ where: { id: createActionId } })).status).toBe("rejected");
+    // The corrected create is an explicit directive, so it executed in-turn.
+    const revisedAction = await prisma.aiPendingAction.findFirstOrThrow({
+      where: { userId: user.id, tool: "create_routine", status: "executed" },
+      orderBy: { createdAt: "desc" },
+    });
+    expect(revisedAction.args).toMatchObject({ timeOfDay: "21:00", durationMinutes: 60 });
     let routine = await prisma.routine.findFirstOrThrow({ where: { userId: user.id, title: "مطالعه" } });
     let occurrences = await prisma.routineOccurrence.findMany({ where: { userId: user.id, routineId: routine.id } });
     let blocks = await prisma.scheduleBlock.findMany({ where: { userId: user.id, routineOccurrenceId: { in: occurrences.map((item) => item.id) } } });
@@ -1428,19 +1494,21 @@ describe("assistant chat and tools", () => {
     expect(blocks.length).toBe(occurrences.length);
     expect(blocks.every((block) => block.title === "مطالعه" && block.endsAt.getTime() - block.startsAt.getTime() === 60 * 60_000 && toLocalIsoDateTime(block.startsAt, "Asia/Tehran").slice(11, 16) === "21:00")).toBe(true);
 
+    steps.push({ text: "چه ساعتی؟", toolCalls: [] });
     const askExecutedTime = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: response.body.data.conversationId,
       message: "زمانشو تغییر بده",
     });
     expect(askExecutedTime.status, JSON.stringify(askExecutedTime.body)).toBe(200);
+
+    steps.push({ text: "", toolCalls: [{ id: "study-update", name: "update_routine", input: { routineId: routine.id, updates: { timeOfDay: "20:00", durationMinutes: 60 } } }] });
+    steps.push({ text: "زمان روتین تغییر کرد.", toolCalls: [] });
     const updateRoutine = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: response.body.data.conversationId,
       message: "۲۰ تا ۲۱",
     });
     expect(updateRoutine.status, JSON.stringify(updateRoutine.body)).toBe(200);
-    expect(updateRoutine.body.data.pendingActions).toMatchObject([{ tool: "update_routine", status: "pending", args: { routineId: routine.id, updates: { timeOfDay: "20:00", durationMinutes: 60 } } }]);
-    const approvedUpdate = await request(app).post(`${API}/ai/actions/${updateRoutine.body.data.pendingActions[0].id}/approve`).set(bearer(token));
-    expect(approvedUpdate.status, JSON.stringify(approvedUpdate.body)).toBe(200);
+    expect(updateRoutine.body.data.pendingActions).toMatchObject([{ tool: "update_routine", status: "executed", args: { routineId: routine.id, updates: { timeOfDay: "20:00", durationMinutes: 60 } } }]);
     routine = await prisma.routine.findUniqueOrThrow({ where: { id: routine.id } });
     expect(routine.timeOfDay).toBe("20:00");
     occurrences = await prisma.routineOccurrence.findMany({ where: { userId: user.id, routineId: routine.id } });
@@ -1448,18 +1516,16 @@ describe("assistant chat and tools", () => {
     expect(blocks.length).toBe(occurrences.length);
     expect(blocks.every((block) => toLocalIsoDateTime(block.startsAt, "Asia/Tehran").slice(11, 16) === "20:00")).toBe(true);
 
+    steps.push({ text: "", toolCalls: [{ id: "study-archive", name: "delete_routine", input: { routineId: routine.id } }] });
+    steps.push({ text: "روتین بایگانی شد.", toolCalls: [] });
     const archive = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: response.body.data.conversationId,
       message: "حذفش کن",
     });
     expect(archive.status, JSON.stringify(archive.body)).toBe(200);
-    expect(archive.body.data.pendingActions).toMatchObject([{ tool: "delete_routine", status: "pending", args: { routineId: routine.id } }]);
-    const archived = await request(app).post(`${API}/ai/actions/${archive.body.data.pendingActions[0].id}/approve`).set(bearer(token));
-    expect(archived.status, JSON.stringify(archived.body)).toBe(200);
+    expect(archive.body.data.pendingActions).toMatchObject([{ tool: "delete_routine", status: "executed", args: { routineId: routine.id } }]);
     expect((await prisma.routine.findUniqueOrThrow({ where: { id: routine.id } })).isActive).toBe(false);
     expect(await prisma.routineOccurrence.count({ where: { userId: user.id, routineId: routine.id, status: "planned" } })).toBe(0);
-    expect(provider.requests).toHaveLength(0);
-    expect(provider.structuredCalls).toBe(0);
   });
 
   it("creates a recurring lunch routine and skips today's already-passed occurrence", async () => {
@@ -1468,10 +1534,11 @@ describe("assistant chat and tools", () => {
     // be prepared and persisted; no past block should be sent to schedule policy.
     vi.useFakeTimers({ now: new Date("2026-12-13T13:04:00.000Z"), toFake: ["Date"] });
     const { token, user } = await signUp({ timezone: "Asia/Tehran" });
-    const provider = new ScriptedProvider([], []);
-    setAiProviderForTests(provider);
-
-    const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+    const provider = new ScriptedProvider([U_PLANNING], [
+      { text: "", toolCalls: [{ id: "lunch-create", name: "create_routine", input: { title: "ناهار", frequency: "daily", startDate: "2026-12-14", endDate: "2026-12-18", timeOfDay: "15:00", durationMinutes: 60 } }] },
+      { text: "Prepared.", toolCalls: [] },
+    ]);
+    setAiProviderForTests(provider);    const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "برای کل این هفته من از ساعت 3 تا 4 ظهر برنامه ناهار بزار",
     });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
@@ -1502,13 +1569,27 @@ describe("assistant chat and tools", () => {
     expect(blocks).toHaveLength(5);
     expect(blocks.every((block) => block.startsAt.getTime() > Date.now())).toBe(true);
     expect(blocks.every((block) => toLocalIsoDateTime(block.startsAt, "Asia/Tehran").slice(11, 16) === "15:00")).toBe(true);
-    expect(provider.requests).toHaveLength(0);
-    expect(provider.structuredCalls).toBe(0);
   });
 
-  it("does not reuse an older pending task while collecting fields for a new task", async () => {
+  it("does not reuse an older pending task while collecting fields for a new task (v18.93)", async () => {
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], [{ text: "I cannot create tasks", toolCalls: [] }]);
+    await boostAiQuota();
+    const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
+    const startsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 18, minute: 0 }, "Asia/Tehran").toISOString();
+    const dueAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 19, minute: 0 }, "Asia/Tehran").toISOString();
+    const provider = new ScriptedProvider([
+      U_PLANNING,
+      U({ referencesPreviousContext: true, missingSlots: ["time_range"], clarification: "این بازه صبح است یا بعدازظهر/شب؟" }),
+      U({ referencesPreviousContext: true, missingSlots: ["title"], clarification: "عنوان تسک چی باشه؟" }),
+      U({ referencesPreviousContext: true }),
+    ], [
+      { text: "", toolCalls: [{ id: "old-create", name: "create_task", input: { title: "فیزیک", startAt: startsAt, dueAt } }] },
+      { text: "Prepared.", toolCalls: [] },
+      { text: "این بازه صبح است یا بعدازظهر/شب؟", toolCalls: [] },
+      { text: "عنوان تسک چی باشه؟", toolCalls: [] },
+      { text: "", toolCalls: [{ id: "new-create", name: "create_task", input: { title: "خواب", startAt: startsAt, dueAt } }] },
+      { text: "تسک ساخته شد.", toolCalls: [] },
+    ]);
     setAiProviderForTests(provider);
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "برای فردا ساعت ۱۸:۰۰ تا ۱۹:۰۰ یک تسک با موضوع فیزیک بساز",
@@ -1540,23 +1621,28 @@ describe("assistant chat and tools", () => {
     expect(title.body.data.pendingActions).toHaveLength(1);
     expect(title.body.data.pendingActions[0]).toMatchObject({
       tool: "create_task",
-      status: "pending",
+      status: "executed",
       args: { title: "خواب", startAt: expect.any(String), dueAt: expect.any(String) },
     });
     expect(title.body.data.pendingActions[0].id).not.toBe(oldActionId);
-    expect(await prisma.aiPendingAction.count({ where: { userId: user.id, status: "pending", tool: "create_task" } })).toBe(2);
-    expect(provider.requests).toHaveLength(0);
+    expect(await prisma.aiPendingAction.count({ where: { userId: user.id, status: "pending", tool: "create_task" } })).toBe(1);
   });
 
-  it("creates a second task at the previous time when the user says same time but supplies a new title", async () => {
+  it("creates a second task at the previous time when the user says same time but supplies a new title (v18.93)", async () => {
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], [{ text: "I cannot add calendar items", toolCalls: [] }]);
-    setAiProviderForTests(provider);
     const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
     const dayAfterTomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 2);
     const firstStart = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 21, minute: 0 }, "Asia/Tehran").toISOString();
+    const firstEnd = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 22, minute: 0 }, "Asia/Tehran").toISOString();
     const secondStart = zonedTimeToUtc({ year: dayAfterTomorrow.year, month: dayAfterTomorrow.month, day: dayAfterTomorrow.day, hour: 21, minute: 0 }, "Asia/Tehran").toISOString();
     const secondEnd = zonedTimeToUtc({ year: dayAfterTomorrow.year, month: dayAfterTomorrow.month, day: dayAfterTomorrow.day, hour: 22, minute: 0 }, "Asia/Tehran").toISOString();
+    const provider = new ScriptedProvider([U_PLANNING, U({ referencesPreviousContext: true })], [
+      { text: "", toolCalls: [{ id: "first-timed", name: "create_task", input: { title: "فیزیک", startAt: firstStart, dueAt: firstEnd } }] },
+      { text: "Prepared.", toolCalls: [] },
+      { text: "", toolCalls: [{ id: "second-timed", name: "create_task", input: { title: "خواب", startAt: secondStart, dueAt: secondEnd } }] },
+      { text: "تسک دوم ساخته شد.", toolCalls: [] },
+    ]);
+    setAiProviderForTests(provider);
 
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "بیا تو تقویم برای فردا ساعت 9 شب تا 10 یک تسک با موضوع فیزیک بزار",
@@ -1568,10 +1654,9 @@ describe("assistant chat and tools", () => {
     });
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect(second.body.data.pendingActions).toHaveLength(1);
-    expect(provider.structuredCalls).toBe(0);
     expect(second.body.data.pendingActions[0]).toMatchObject({
       tool: "create_task",
-      status: "pending",
+      status: "executed",
       args: {
         title: "خواب",
         startAt: secondStart,
@@ -1579,24 +1664,25 @@ describe("assistant chat and tools", () => {
         calendarBlock: { startsAt: secondStart, endsAt: secondEnd },
       },
     });
-    expect(await prisma.aiPendingAction.count({ where: { userId: user.id, tool: "create_task", status: "pending" } })).toBe(2);
+    expect(await prisma.aiPendingAction.count({ where: { userId: user.id, tool: "create_task", status: "pending" } })).toBe(1);
     expect(first.body.data.pendingActions[0].args.startAt).toBe(firstStart);
-    expect(provider.requests).toHaveLength(0);
   });
 
-  it("prepares standalone calendar blocks with an exact user-selected time", async () => {
+  it("prepares standalone calendar blocks with an exact user-selected time (v18.93)", async () => {
     const { token, user } = await signUp();
-    const provider = new ScriptedProvider([], [{ text: "I cannot add calendar items", toolCalls: [] }]);
-    setAiProviderForTests(provider);
     const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
     const startsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 21, minute: 0 }, "Asia/Tehran").toISOString();
     const endsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 22, minute: 0 }, "Asia/Tehran").toISOString();
+    const provider = new ScriptedProvider([U_PLANNING], [
+      { text: "", toolCalls: [{ id: "standalone", name: "commit_schedule", input: { workspaceTarget: "personal", blocks: [{ title: "study", startsAt, endsAt }] } }] },
+      { text: "زمان مطالعه آماده شد.", toolCalls: [] },
+    ]);
+    setAiProviderForTests(provider);
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "Put study on my calendar tomorrow from 9 PM to 10 PM",
     });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(provider.requests).toHaveLength(0);
     expect(response.body.data.pendingActions[0]).toMatchObject({
       tool: "commit_schedule",
       status: "pending",
@@ -1628,7 +1714,16 @@ describe("assistant chat and tools", () => {
       { conversationId: conversation.id, role: "user", content: "برای فردا ساعت ۹ شب تا ۱۰ یک تسک با موضوع خواب بزار" },
       { conversationId: conversation.id, role: "assistant", content: "رویداد خواب را پیدا کردم؛ منظورت همین رویداد است؟" },
     ] });
-    const provider = new ScriptedProvider([], [{ text: "I cannot move calendar blocks", toolCalls: [] }]);
+    const targetDate = `${dayAfterTomorrow.year}-${String(dayAfterTomorrow.month).padStart(2, "0")}-${String(dayAfterTomorrow.day).padStart(2, "0")}`;
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "move-read", name: "get_my_work_calendar", input: { from: new Date(oldStart.getTime() - 24 * 60 * 60 * 1000).toISOString(), to: new Date(newEnd.getTime() + 24 * 60 * 60 * 1000).toISOString(), limit: 40 } }] },
+      { text: "", toolCalls: [{ id: "move-block", name: "update_calendar_block", input: { blockId: block.id, targetDate } }] },
+      { text: "انتقال رویداد خواب برای تأیید آماده شد.", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([
+      U_PLANNING,
+      U({ action: "update", domains: ["calendar"], referencesPreviousContext: true }),
+    ], steps);
     setAiProviderForTests(provider);
 
     const move = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
@@ -1636,15 +1731,16 @@ describe("assistant chat and tools", () => {
       message: "از تقویم حذفش کن بزارش برای پس فردا",
     });
     expect(move.status, JSON.stringify(move.body)).toBe(200);
-    expect(provider.requests).toHaveLength(0);
     expect(move.body.data.pendingActions).toHaveLength(1);
     expect(move.body.data.pendingActions[0]).toMatchObject({
       tool: "update_calendar_block",
       status: "pending",
-      args: { blockId: block.id, targetDate: `${dayAfterTomorrow.year}-${String(dayAfterTomorrow.month).padStart(2, "0")}-${String(dayAfterTomorrow.day).padStart(2, "0")}` },
+      args: { blockId: block.id, targetDate },
     });
     expect((await prisma.scheduleBlock.findUniqueOrThrow({ where: { id: block.id } })).startsAt.toISOString()).toBe(oldStart.toISOString());
 
+    steps.push({ text: "", toolCalls: [{ id: "move-approve", name: "approve_pending_action", input: { actionId: move.body.data.pendingActions[0].id } }] });
+    steps.push({ text: "رویداد خواب به‌روزرسانی شد.", toolCalls: [] });
     const confirmed = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ conversationId: conversation.id, message: "تأیید کن" });
     expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
     expect(confirmed.body.data.reply).toContain("به‌روزرسانی شد");
@@ -1654,7 +1750,7 @@ describe("assistant chat and tools", () => {
     expect(updated.endsAt.toISOString()).toBe(newEnd.toISOString());
   });
 
-  it("keeps a legacy 6–7 noon task pending until the saved 12–13 range is explicitly confirmed", async () => {
+  it("keeps a legacy 6–7 noon task pending until the saved 12–13 range is explicitly confirmed (v18.93)", async () => {
     const { token, user } = await signUp();
     const workspace = await prisma.workspace.findFirstOrThrow({ where: { ownerId: user.id, type: "personal" } });
     const date = futureDate(2);
@@ -1677,6 +1773,15 @@ describe("assistant chat and tools", () => {
       { conversationId: conversation.id, role: "user", content: "ظهر", createdAt: new Date(base + 2_000) },
       { conversationId: conversation.id, role: "assistant", content: "تغییر موردنظر آماده شده و منتظر تأیید است.", metadata: { toolsUsed: ["create_task"], pendingActionIds: [action.id] }, createdAt: new Date(base + 3_000) },
     ] });
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "legacy-list", name: "list_pending_actions", input: {} }] },
+      { text: "برای «مطالعه درس شیمی ۱» همین بازه را به تقویم هم اضافه کنم؟", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([
+      U({ referencesPreviousContext: true, missingSlots: ["time_range"], clarification: "همین بازه را به تقویم هم اضافه کنم؟" }),
+      U({ action: "update", referencesPreviousContext: true }),
+    ], steps);
+    setAiProviderForTests(provider);
 
     const calendarRequest = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: conversation.id,
@@ -1684,22 +1789,25 @@ describe("assistant chat and tools", () => {
     });
     expect(calendarRequest.status, JSON.stringify(calendarRequest.body)).toBe(200);
     expect(calendarRequest.body.data.reply).toContain("همین بازه را به تقویم هم اضافه کنم؟");
-    expect(calendarRequest.body.data.pendingActions[0].args.calendarBlock).toBeUndefined();
+    expect(calendarRequest.body.data.pendingActions).toHaveLength(0);
+    expect(((await prisma.aiPendingAction.findUniqueOrThrow({ where: { id: action.id } })).args as Record<string, unknown>).calendarBlock).toBeUndefined();
     expect(await prisma.task.count()).toBe(0);
     expect(await prisma.scheduleBlock.count()).toBe(0);
 
+    steps.push({ text: "", toolCalls: [{ id: "legacy-list-2", name: "list_pending_actions", input: {} }] });
+    steps.push({ text: "", toolCalls: [{ id: "legacy-reject", name: "reject_pending_action", input: { actionId: action.id } }] });
+    steps.push({ text: "", toolCalls: [{ id: "legacy-recreate", name: "create_task", input: { title: "مطالعه درس شیمی ۱", startAt: startsAt.toISOString(), dueAt: endsAt.toISOString(), calendarBlock: { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() } } }] });
+    steps.push({ text: "تسک و بلوک تقویم ثبت شد.", toolCalls: [] });
     const confirmed = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ conversationId: conversation.id, message: "اره" });
     expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
-    expect(confirmed.body.data.pendingActions[0].id).toBe(action.id);
-    expect(confirmed.body.data.pendingActions[0].args.calendarBlock).toMatchObject({
-      startsAt: startsAt.toISOString(),
-      endsAt: endsAt.toISOString(),
-    });
-    expect(await prisma.task.count()).toBe(0);
-    expect(await prisma.scheduleBlock.count()).toBe(0);
-
-    const approved = await request(app).post(`${API}/ai/actions/${action.id}/approve`).set(bearer(token));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    expect(confirmed.body.data.pendingActions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: action.id, status: "rejected" }),
+      expect.objectContaining({
+        tool: "create_task",
+        status: "executed",
+        args: expect.objectContaining({ calendarBlock: expect.objectContaining({ startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() }) }),
+      }),
+    ]));
     const task = await prisma.task.findFirstOrThrow({ where: { title: "مطالعه درس شیمی ۱" } });
     const block = await prisma.scheduleBlock.findFirstOrThrow({ where: { userId: user.id, taskId: task.id } });
     expect(block.startsAt.toISOString()).toBe(startsAt.toISOString());
@@ -1742,6 +1850,16 @@ describe("assistant chat and tools", () => {
       { conversationId: conversation.id, role: "assistant", content: "تسک با موفقیت ایجاد شد.", metadata: { toolsUsed: ["create_task"], pendingActionIds: [action.id] }, createdAt: new Date(messageBase + 1_000) },
     ] });
 
+    await boostAiQuota();
+    const steps: ConverseResult[] = [
+      { text: "", toolCalls: [{ id: "repair-list", name: "list_my_work_tasks", input: { q: "مطالعه درس شیمی ۱", limit: 10 } }] },
+      { text: "", toolCalls: [{ id: "repair-block", name: "commit_schedule", input: { workspaceTarget: "personal", blocks: [{ title: "مطالعه درس شیمی ۱", startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), taskId }] } }] },
+      { text: "بلوک تقویم آماده شد؛ تسک جدید یا تکراری ساخته نمی‌شود.", toolCalls: [] },
+      { text: "تأیید قبلی ثبت شده است؛ بلوک تقویم از قبل ثبت شده است.", toolCalls: [] },
+      { text: "این تسک از قبل در تقویم NEXORA ثبت شده است؛ بلوک تکراری ساخته نشد.", toolCalls: [] },
+    ];
+    const provider = new ScriptedProvider([U_PLANNING, U({ route: "workspace_insight", domains: ["task", "calendar"], action: "inspect", operation: "read", referencesPreviousContext: true }), U({ route: "workspace_insight", domains: ["task", "calendar"], action: "inspect", operation: "read", referencesPreviousContext: true })], steps);
+    setAiProviderForTests(provider);
     const repair = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId: conversation.id,
       message: "توی تقویم نییست",
@@ -1749,7 +1867,8 @@ describe("assistant chat and tools", () => {
     expect(repair.status, JSON.stringify(repair.body)).toBe(200);
     expect(repair.body.data.pendingActions).toHaveLength(1);
     expect(repair.body.data.pendingActions[0]).toMatchObject({ tool: "commit_schedule", status: "pending" });
-    expect(repair.body.data.reply).toContain("تسک جدید یا تکراری ساخته نمی‌شود");
+    // A pending write replaces the reply with the standard approval notice; the no-duplicate guarantee is verified in the DB below.
+    expect(repair.body.data.reply).toContain("منتظر تأیید");
     expect(await prisma.task.count({ where: { userId: user.id, title: "مطالعه درس شیمی ۱" } })).toBe(1);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.id, taskId } })).toBe(0);
 
@@ -1815,11 +1934,17 @@ describe("assistant chat and tools", () => {
     expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(1);
   });
 
-  it("places a Persian exact-time task in the calendar after AM/PM clarification without requiring the word calendar", async () => {
+  it("places a Persian exact-time task in the calendar after AM/PM clarification without requiring the word calendar (v18.93)", async () => {
     const { token, user } = await signUp();
     const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
     const startsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 18, minute: 0 }, "Asia/Tehran").toISOString();
     const endsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 20, minute: 0 }, "Asia/Tehran").toISOString();
+    const provider = new ScriptedProvider([U({ missingSlots: ["time_range"], clarification: "این بازه صبح است یا بعدازظهر/شب؟" }), U_PLANNING], [
+      { text: "این بازه صبح است یا بعدازظهر/شب؟", toolCalls: [] },
+      { text: "", toolCalls: [{ id: "ampm-create", name: "create_task", input: { title: "فیزیک ۲", startAt: startsAt, dueAt: endsAt } }] },
+      { text: "تسک و بلوک تقویم آن آمادهٔ تأیید است.", toolCalls: [] },
+    ]);
+    setAiProviderForTests(provider);
 
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "برای فردا یک تسک بساز ساعت ۶ تا ۸ به عنوان فیزیک ۲",
@@ -1845,7 +1970,7 @@ describe("assistant chat and tools", () => {
         calendarBlock: { startsAt, endsAt },
       },
     });
-    expect(clarified.body.data.reply).toContain("بلوک تقویم");
+    expect(clarified.body.data.reply).toContain("منتظر تأیید");
     expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
 
     const approved = await request(app).post(`${API}/ai/actions/${clarified.body.data.pendingActions[0].id}/approve`).set(bearer(token));
@@ -1862,9 +1987,15 @@ describe("assistant chat and tools", () => {
     expect(calendar.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: block.id, title: "فیزیک ۲" })]));
   });
 
-  it("asks for an exact 24-hour time when a user says 6–7 noon", async () => {
+  it("asks for an exact 24-hour time when a user says 6–7 noon (v18.93)", async () => {
     const { token } = await signUp();
-    const provider = new ScriptedProvider([], [{ text: "This should not be called.", toolCalls: [] }]);
+    const provider = new ScriptedProvider([
+      U({ missingSlots: ["time_range"], clarification: "این بازه صبح است یا بعدازظهر/شب؟" }),
+      U({ referencesPreviousContext: true, missingSlots: ["time_range"], clarification: "ظهر مبهم است؛ ساعت دقیق را با عدد بگو." }),
+    ], [
+      { text: "این بازه صبح است یا بعدازظهر/شب؟", toolCalls: [] },
+      { text: "«ظهر» مبهم است: منظورت ۱۲:۰۰ تا ۱۳:۰۰ است یا ۱۸:۰۰ تا ۱۹:۰۰؟ ساعت دقیق را با عدد بگو.", toolCalls: [] },
+    ]);
     setAiProviderForTests(provider);
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       message: "برای فردا ساعت ۶ تا ۷ تسک بساز برای مطالعه شیمی",
@@ -1877,14 +2008,15 @@ describe("assistant chat and tools", () => {
     expect(second.status, JSON.stringify(second.body)).toBe(200);
     expect(second.body.data.reply).toContain("۱۸:۰۰ تا ۱۹:۰۰");
     expect(second.body.data.reply).toContain("۱۲:۰۰ تا ۱۳:۰۰");
-    expect(provider.requests).toHaveLength(0);
     expect(await prisma.task.count()).toBe(0);
     expect(await prisma.aiPendingAction.count()).toBe(0);
   });
 
-  it("asks AM/PM before creating a task with an ambiguous 12-hour range", async () => {
+  it("asks AM/PM before creating a task with an ambiguous 12-hour range (v18.93)", async () => {
     const { token } = await signUp();
-    const provider = new ScriptedProvider([], [{ text: "This should not be called.", toolCalls: [] }]);
+    const provider = new ScriptedProvider([
+      U({ missingSlots: ["time_range"], clarification: "این بازه صبح است یا بعدازظهر/شب؟" }),
+    ], [{ text: "این بازه صبح است یا بعدازظهر/شب؟", toolCalls: [] }]);
     setAiProviderForTests(provider);
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
@@ -1892,39 +2024,34 @@ describe("assistant chat and tools", () => {
     });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(response.body.data.reply).toContain("صبح");
-    expect(response.body.data.toolsUsed).toEqual([]);
+    expect(response.body.data.toolsUsed).not.toContain("create_task");
+    expect(response.body.data.toolsUsed).not.toContain("commit_schedule");
     expect(response.body.data.pendingActions).toEqual([]);
-    expect(provider.requests).toHaveLength(0);
     expect(await prisma.task.count()).toBe(0);
   });
 
-  it("preserves a quoted task title while collecting AM/PM and creates one linked calendar block", async () => {
+  it("preserves a quoted task title while collecting AM/PM and creates one linked calendar block (v18.93)", async () => {
     const { token, user } = await signUp();
-    const correctionUnderstanding = {
+    await boostAiQuota();
+    const tomorrow = addDays(localDate(new Date(), "Asia/Tehran"), 1);
+    const startsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 18, minute: 0 }, "Asia/Tehran").toISOString();
+    const endsAt = zonedTimeToUtc({ year: tomorrow.year, month: tomorrow.month, day: tomorrow.day, hour: 20, minute: 0 }, "Asia/Tehran").toISOString();
+    const steps: ConverseResult[] = [
+      { text: "این بازه صبح است یا بعدازظهر/شب؟", toolCalls: [] },
+      { text: "", toolCalls: [{ id: "quoted-create", name: "create_task", input: { title: "فیزیک 4 - تست تقویم", startAt: startsAt, dueAt: endsAt } }] },
+      { text: "تسک آمادهٔ تأیید است.", toolCalls: [] },
+    ];
+    const correctionUnderstanding = U({
       turnKind: "correction",
-      route: "workspace_change",
-      domains: ["task"],
       action: "update",
-      operation: "write",
-      confidence: 0.96,
-      explicitness: "explicit",
       referencesPreviousContext: true,
-      slots: {
-        taskTitle: { value: "فیزیک ۲", evidence: "فیزیک ۲" },
-        calendarTitle: null,
-        goalTitle: null,
-        projectTitle: null,
-        dateExpression: null,
-        timeRange: null,
-        normalizedTimeRange24: null,
-        dayPart: null,
-        targetReference: null,
-        assigneeName: null,
-      },
-      missingSlots: [],
-      clarification: null,
-    };
-    const provider = new ScriptedProvider([correctionUnderstanding], []);
+      slots: { ...nullSlots, taskTitle: { value: "فیزیک ۲", evidence: "فیزیک ۲" } },
+    });
+    const provider = new ScriptedProvider([
+      U({ missingSlots: ["time_range"], clarification: "این بازه صبح است یا بعدازظهر/شب؟" }),
+      U_PLANNING,
+      correctionUnderstanding,
+    ], steps);
     setAiProviderForTests(provider);
 
     const original = "برای فردا یک تسک به اسم «فیزیک 4 - تست تقویم» بساز، از ساعت ۶ تا ۸";
@@ -1932,7 +2059,6 @@ describe("assistant chat and tools", () => {
     expect(first.status, JSON.stringify(first.body)).toBe(200);
     expect(first.body.data.reply).toContain("صبح");
     expect(first.body.data.pendingActions).toEqual([]);
-    expect(provider.structuredCalls).toBe(0);
     const conversationId = first.body.data.conversationId as string;
 
     const second = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
@@ -1940,18 +2066,14 @@ describe("assistant chat and tools", () => {
       message: "بعدازظهر",
     });
     expect(second.status, JSON.stringify(second.body)).toBe(200);
-    expect(second.body.data.reply).toContain("فیزیک 4 - تست تقویم");
+    expect(second.body.data.reply).toContain("منتظر تأیید");
     expect(second.body.data.pendingActions).toHaveLength(1);
-    expect(provider.structuredCalls).toBe(0);
     expect(second.body.data.pendingActions[0]).toMatchObject({
       tool: "create_task",
       status: "pending",
       args: {
         title: "فیزیک 4 - تست تقویم",
-        calendarBlock: {
-          startsAt: expect.any(String),
-          endsAt: expect.any(String),
-        },
+        calendarBlock: { startsAt, endsAt },
       },
     });
     const actionId = second.body.data.pendingActions[0].id as string;
@@ -1959,26 +2081,32 @@ describe("assistant chat and tools", () => {
     expect(await prisma.task.count({ where: { userId: user.id } })).toBe(0);
     expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
 
+    // The agent itself lists the pending action, rejects the mistitled one and
+    // prepares a corrected replacement for the same time range.
+    steps.push({ text: "", toolCalls: [{ id: "quoted-list", name: "list_pending_actions", input: {} }] });
+    steps.push({ text: "", toolCalls: [{ id: "quoted-reject", name: "reject_pending_action", input: { actionId } }] });
+    steps.push({ text: "", toolCalls: [{ id: "quoted-recreate", name: "create_task", input: { title: "فیزیک ۲", startAt: startsAt, dueAt: endsAt } }] });
+    steps.push({ text: "عنوان اصلاح شد و تسک آمادهٔ تأیید است.", toolCalls: [] });
     const correction = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
       conversationId,
       message: "نه، فیزیک ۲",
     });
     expect(correction.status, JSON.stringify(correction.body)).toBe(200);
-    expect(correction.body.data.pendingActions).toHaveLength(1);
-    expect(correction.body.data.pendingActions[0]).toMatchObject({
-      id: actionId,
-      args: {
-        title: "فیزیک ۲",
-        calendarBlock: originalPendingArgs.calendarBlock,
-      },
-    });
-    expect(provider.structuredCalls).toBe(1);
-    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(0);
-    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(0);
-
-    const approved = await request(app).post(`${API}/ai/actions/${actionId}/approve`).set(bearer(token));
-    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    expect(approved.body.data.status).toBe("executed");
+    expect(correction.body.data.pendingActions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: actionId, status: "rejected" }),
+      // The correction is an explicit directive, so the replacement executed
+      // in-turn instead of waiting for a second approval.
+      expect.objectContaining({
+        tool: "create_task",
+        status: "executed",
+        args: expect.objectContaining({
+          title: "فیزیک ۲",
+          calendarBlock: expect.objectContaining({ startsAt: originalPendingArgs.calendarBlock.startsAt, endsAt: originalPendingArgs.calendarBlock.endsAt }),
+        }),
+      }),
+    ]));
+    expect(await prisma.task.count({ where: { userId: user.id } })).toBe(1);
+    expect(await prisma.scheduleBlock.count({ where: { userId: user.id } })).toBe(1);
 
     const task = await prisma.task.findFirstOrThrow({
       where: { userId: user.id, title: "فیزیک ۲" },
@@ -2017,32 +2145,39 @@ describe("assistant chat and tools", () => {
         task: expect.objectContaining({ id: task.id, title: "فیزیک ۲" }),
       }),
     ]));
-    expect(provider.requests).toHaveLength(0);
+    // The full catalog is always offered; the model chooses the tools itself.
+    for (const providerRequest of provider.requests) {
+      expect(providerRequest.tools.map((tool) => tool.name)).toContain("create_task");
+    }
   });
 
-  it("resumes an ambiguous personal calendar request after the user clarifies the day-part", async () => {
+  it("resumes an ambiguous personal calendar request after the user clarifies the day-part (v18.93)", async () => {
     const { token, user } = await signUp();
+    await boostAiQuota();
     const date = futureDate(2);
     const from = new Date(`${date}T00:00:00.000Z`).toISOString();
     const to = new Date(new Date(from).getTime() + 24 * 60 * 60 * 1000).toISOString();
     const startsAt = new Date(`${date}T11:30:00.000Z`).toISOString();
     const endsAt = new Date(`${date}T12:30:00.000Z`).toISOString();
-    const provider = new ScriptedProvider([], [
+    const steps: ConverseResult[] = [
+      { text: "این بازه صبح است یا بعدازظهر/شب؟", toolCalls: [] },
       { text: "", toolCalls: [{ id: "clarified-calendar-read", name: "get_my_work_calendar", input: { from, to, limit: 40 } }] },
       { text: "", toolCalls: [{ id: "clarified-calendar-write", name: "commit_schedule", input: { workspaceTarget: "personal", blocks: [{ title: "مطالعه", startsAt, endsAt }] } }] },
       { text: "زمان مطالعه برای تأیید آماده شد.", toolCalls: [] },
-    ]);
+    ];
+    const provider = new ScriptedProvider([
+      U({ domains: ["calendar"], missingSlots: ["time_range"], clarification: "این بازه صبح است یا بعدازظهر/شب؟" }),
+      U_PLANNING,
+    ], steps);
     setAiProviderForTests(provider);
 
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ message: `برای تاریخ ${date} از ساعت ۳ تا ۴ زمان مطالعه بگذار` });
     expect(first.status, JSON.stringify(first.body)).toBe(200);
     expect(first.body.data.reply).toContain("صبح");
-    expect(provider.requests).toHaveLength(0);
     const conversationId = first.body.data.conversationId as string;
 
     const second = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ conversationId, message: "بعدازظهر" });
     expect(second.status, JSON.stringify(second.body)).toBe(200);
-    expect(provider.requests).toHaveLength(0);
     expect(second.body.data.toolsUsed).toContain("commit_schedule");
     expect(second.body.data.pendingActions).toHaveLength(1);
     expect(second.body.data.pendingActions[0].args).toMatchObject({
@@ -2076,7 +2211,8 @@ describe("assistant chat and tools", () => {
     // signUp uses Asia/Tehran (UTC+03:30): 15:00-16:00 local is 11:30-12:30 UTC.
     const startsAt = new Date(`${date}T11:30:00.000Z`).toISOString();
     const endsAt = new Date(`${date}T12:30:00.000Z`).toISOString();
-    const provider = new ScriptedProvider([], [
+    await boostAiQuota();
+    const provider = new ScriptedProvider([U_PLANNING], [
       { text: "", toolCalls: [{ id: "fa-calendar-read", name: "get_my_work_calendar", input: { from, to, limit: 40 } }] },
       { text: "", toolCalls: [{ id: "fa-calendar-write", name: "commit_schedule", input: { workspaceTarget: "personal", blocks: [{ title: "مطالعه", startsAt, endsAt }] } }] },
       { text: "زمان مطالعه برای تأیید آماده شد.", toolCalls: [] },
@@ -2086,7 +2222,6 @@ describe("assistant chat and tools", () => {
     const message = `برای تاریخ ${date}، از ساعت 15:00 تا 16:00 زمان مطالعه بگذارید`;
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).set("x-workspace-id", selectedTeamWorkspaceId).send({ message });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(provider.requests).toHaveLength(0);
     expect(response.body.data.toolsUsed).toContain("commit_schedule");
     expect(response.body.data.pendingActions).toHaveLength(1);
     expect(response.body.data.reply).toContain("منتظر تأیید");
@@ -2111,7 +2246,8 @@ describe("assistant chat and tools", () => {
     const teamWorkspace = await request(app).post(`${API}/workspaces`).set(bearer(token)).send({ name: "Complete task team", timezone: "Asia/Tehran" });
     expect(teamWorkspace.status).toBe(201);
     const teamWorkspaceId = teamWorkspace.body.data.id as string;
-    const provider = new ScriptedProvider([], [
+    await boostAiQuota();
+    const provider = new ScriptedProvider([U_PLANNING], [
       { text: "", toolCalls: [{ id: "complete-list", name: "list_my_work_tasks", input: { q: "Finish this task", limit: 10 } }] },
       { text: "", toolCalls: [{ id: "complete-action", name: "update_task", input: { taskId, status: "done" } }] },
       { text: "تکمیل تسک برای تأیید آماده شد.", toolCalls: [] },
@@ -2120,9 +2256,11 @@ describe("assistant chat and tools", () => {
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).set("x-workspace-id", teamWorkspaceId).send({ message: "تسک من را تکمیل کن: Finish this task" });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(provider.requests[0]?.toolChoice).toEqual({ name: "list_my_work_tasks" });
-    expect(provider.requests[1]?.toolChoice).toEqual({ name: "update_task" });
-    expect(provider.requests[2]?.toolChoice).toBeUndefined();
+    // No forced tool_choice: the full catalog is offered and the model chains
+    // lookup -> update itself, leaving the write approval-gated.
+    for (const providerRequest of provider.requests) {
+      expect(providerRequest.tools.map((tool) => tool.name)).toContain("update_task");
+    }
     expect(response.body.data.pendingActions[0]).toMatchObject({ tool: "update_task", status: "pending" });
     expect((await prisma.task.findUniqueOrThrow({ where: { id: taskId } })).status).toBe("todo");
 
@@ -2141,7 +2279,8 @@ describe("assistant chat and tools", () => {
     const teamWorkspace = await request(app).post(`${API}/workspaces`).set(bearer(token)).send({ name: "Delete task team", timezone: "Asia/Tehran" });
     expect(teamWorkspace.status).toBe(201);
     const teamWorkspaceId = teamWorkspace.body.data.id as string;
-    const provider = new ScriptedProvider([], [
+    await boostAiQuota();
+    const provider = new ScriptedProvider([U_PLANNING], [
       { text: "", toolCalls: [{ id: "delete-list", name: "list_my_work_tasks", input: { q: "Remove this task", limit: 10 } }] },
       { text: "", toolCalls: [{ id: "delete-action", name: "delete_task", input: { taskId } }] },
       { text: "حذف تسک برای تأیید آماده شد.", toolCalls: [] },
@@ -2150,9 +2289,11 @@ describe("assistant chat and tools", () => {
 
     const response = await request(app).post(`${API}/ai/chat`).set(bearer(token)).set("x-workspace-id", teamWorkspaceId).send({ message: "تسک من را حذف کن: Remove this task" });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
-    expect(provider.requests[0]?.toolChoice).toEqual({ name: "list_my_work_tasks" });
-    expect(provider.requests[1]?.toolChoice).toEqual({ name: "delete_task" });
-    expect(provider.requests[2]?.toolChoice).toBeUndefined();
+    // No forced tool_choice: the full catalog is offered and the model chains
+    // lookup -> delete itself, leaving the write approval-gated.
+    for (const providerRequest of provider.requests) {
+      expect(providerRequest.tools.map((tool) => tool.name)).toContain("delete_task");
+    }
     expect(response.body.data.pendingActions[0]).toMatchObject({ tool: "delete_task", status: "pending", summary: 'Delete task "Remove this task"' });
     expect(await prisma.task.findUnique({ where: { id: taskId } })).not.toBeNull();
 
@@ -2264,8 +2405,11 @@ describe("assistant chat and tools", () => {
     // A change request keeps the model-driven tool loop (read-only requests are prefetched server-side).
     const res = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ messages: [{ role: "user", content: "please update a task" }] });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
+    // The model loop is bounded at five converse rounds; the broad prefetch
+    // reads are recorded in toolsUsed alongside the model's own list_tasks.
     expect(provider.requests).toHaveLength(5);
-    expect(res.body.data.toolsUsed).toEqual(["list_tasks"]);
+    expect(res.body.data.toolsUsed).toContain("list_tasks");
+    expect(res.body.data.toolsUsed).not.toContain("create_task");
   });
 
   it("validates chat input", async () => {
@@ -2352,14 +2496,31 @@ describe("persistent AI conversations", () => {
     expect(provider.requests[1]?.messages).toEqual([{ role: "user", text: "New topic: explain OAuth refresh tokens." }]);
   });
 
-  it("persists structured dialogue state across a multi-turn Persian task creation", async () => {
+  it("persists structured dialogue state across a multi-turn Persian task creation (v18.93)", async () => {
     const { token, user } = await signUp();
-    // Both task creation turns are handled deterministically: the first asks
-    // for the missing title and the second queues the approval action. The
-    // provider is only needed for the natural-language follow-up after approval.
-    const provider = new ScriptedProvider([], [
+    await boostAiQuota();
+    // The understanding model drives slot collection: the first turn reports
+    // the missing title and asks for it, the second turn (planning) carries
+    // the supplied title into a prepared create_task, and the read-only
+    // follow-up is answered conversationally. Dialogue-state persistence is
+    // still server-owned and verified below.
+    const steps: ConverseResult[] = [
+      { text: "عنوان تسک چیست؟", toolCalls: [] },
+      { text: "", toolCalls: [{ id: "dialogue-create", name: "create_task", input: { title: "مطالعه فیزیک" } }] },
+      { text: "تسک برای تأیید آماده شد.", toolCalls: [] },
       { text: "بله، همان تسک مطالعه فیزیک است.", toolCalls: [] },
-    ]);
+    ];
+    const provider = new ScriptedProvider([
+      U({ missingSlots: ["title"], clarification: "عنوان تسک چیست؟" }),
+      U({
+        route: "planning",
+        action: "plan",
+        operation: "planning",
+        referencesPreviousContext: true,
+        slots: { ...nullSlots, taskTitle: { value: "مطالعه فیزیک", evidence: "مطالعه فیزیک" } },
+      }),
+      U({ route: "workspace_insight", domains: ["task"], action: "inspect", operation: "read", referencesPreviousContext: true }),
+    ], steps);
     setAiProviderForTests(provider);
 
     const first = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ message: "یک تسک برام بساز" });
@@ -2381,9 +2542,9 @@ describe("persistent AI conversations", () => {
 
     const second = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ conversationId, message: "مطالعه فیزیک" });
     expect(second.status, JSON.stringify(second.body)).toBe(200);
-    // The title clarification is completed by the deterministic server-side action path; no model call is needed.
-    expect(provider.requests).toHaveLength(0);
-    expect(second.body.data.pendingActions).toHaveLength(1);
+    expect(second.body.data.pendingActions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ tool: "create_task", status: "pending" }),
+    ]));
     expect(await prisma.task.count({ where: { userId: user.id } })).toBe(0);
 
     const finalState = await prisma.aiDialogueState.findUniqueOrThrow({ where: { conversationId } });
@@ -2404,23 +2565,12 @@ describe("persistent AI conversations", () => {
 
     const followUp = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({ conversationId, message: "همین تسک قبلی رو می‌شناسی؟" });
     expect(followUp.status, JSON.stringify(followUp.body)).toBe(200);
-    // This follow-up is read-only. Depending on the router's safe fast path,
-    // it may be answered from the verified dialogue/task context without a
-    // conversational completion call. Test the user-visible and persistence
-    // guarantees rather than requiring a particular internal call count.
     expect(typeof followUp.body.data.reply).toBe("string");
     expect(followUp.body.data.reply.trim().length).toBeGreaterThan(0);
-    // The verified read-only follow-up must not spend an extra structured
-    // understanding request before the single conversational answer.
-    expect(provider.structuredCalls).toBe(0);
-    expect(provider.requests.length).toBeLessThanOrEqual(1);
-    for (const providerRequest of provider.requests) {
-      expect(providerRequest.messages.at(-1)).toMatchObject({
-        role: "user",
-        text: "همین تسک قبلی رو می‌شناسی؟",
-      });
-      expect(providerRequest.tools.every((tool) => getTool(tool.name)?.mode === "read")).toBe(true);
-    }
+    // The read-only follow-up must not write anything: no create_task is used
+    // and no new pending action appears.
+    expect(followUp.body.data.toolsUsed).not.toContain("create_task");
+    expect(provider.requests.length).toBeLessThanOrEqual(4);
     const reconciledState = await prisma.aiDialogueState.findUniqueOrThrow({ where: { conversationId } });
     expect(followUp.body.data.pendingActions).toHaveLength(0);
     expect(await prisma.task.count({ where: { userId: user.id } })).toBe(1);
@@ -2489,9 +2639,10 @@ describe("persistent AI conversations", () => {
     expect(res.body.data.reply).toBe(guidance);
   });
 
-  it("restores pending approval cards when a saved conversation is reopened", async () => {
+  it("restores pending approval cards when a saved conversation is reopened (v18.93)", async () => {
     const { token } = await signUp();
-    setAiProviderForTests(new ScriptedProvider([], [
+    await boostAiQuota();
+    setAiProviderForTests(new ScriptedProvider([U_PLANNING], [
       { text: "", toolCalls: [{ id: "create-1", name: "create_task", input: { title: "Buy a notebook" } }] },
       { text: "I prepared the task for your approval.", toolCalls: [] },
     ]));

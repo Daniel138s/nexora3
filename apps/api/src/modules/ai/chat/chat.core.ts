@@ -3,7 +3,7 @@ import { AppError } from "../../../common/errors/app-error.js";
 import { pageMeta } from "../../../common/http/schemas.js";
 import { recordAudit } from "../../../common/utils/audit.js";
 import { lockUserMutation } from "../../../common/utils/lock-user.js";
-import { addDays, localDate, moveLocalTimeRangeToDate, toLocalIsoDate, toLocalIsoDateTime, zonedTimeToUtc } from "../../../common/utils/time.js";
+import { moveLocalTimeRangeToDate, toLocalIsoDate, toLocalIsoDateTime } from "../../../common/utils/time.js";
 import { logger } from "../../../infrastructure/logger.js";
 import { prisma, type Prisma } from "../../../infrastructure/prisma.js";
 import { getPreferences } from "../../users/user.service.js";
@@ -15,8 +15,8 @@ import { captureTaskVersionForAction, getTool, toolDefinitions } from "../ai.too
 import { isRetryingPendingTurn, selectAdaptiveModelHistory, trimConversation } from "../conversation.js";
 import { buildWorkspaceSummary } from "../workspace-context.js";
 import { inferCalendarMutationTargetDate } from "../calendar-mutation.js";
-import { applyCalendarDayPartClarification, containsTimeRange, detectCalendarMutationKind, extractCalendarBlockTitle, extractTaskTitle, isExplicitCalendarRequest, isTaskCreationCommand, parseCalendarWindow, parseDateOnlyDueAt } from "../chat-action-planner.js";
-import { getPersonalWorkspaceId, getWorkspaceAccess } from "../../workspaces/workspace-access.js";
+import { extractTaskTitle, isTaskCreationCommand } from "../chat-action-planner.js";
+import { getWorkspaceAccess } from "../../workspaces/workspace-access.js";
 import { resumeAgentRunAfterAction } from "../agent-run.service.js";
 import { getPendingActionPreview, resolvePendingActionExpiry } from "../action-preview.service.js";
 import { captureExplicitMemory, retrieveRelevantMemories } from "../memory.service.js";
@@ -48,7 +48,6 @@ import {
 } from "../dialogue-state.repository.js";
 import { classifySemanticIntent, type SemanticIntentFrame } from "../semantic-intent.js";
 import { extractRequestedAssigneeName, isTaskAssigneeRequest, normalizeCreateTaskAssigneeInput } from "../task-assignee-resolution.js";
-import { isDeterministicRecurringRoutineRequest, shouldPrepareTaskCreationDeterministically } from "../chat-action-guards.js";
 import { chatOutputBudgetForProfile, chooseChatModelProfile, shouldUseCompactActionPrompt, shouldUseCompactReadPrompt } from "../chat-model-routing.js";
 import { resolveChatLocale } from "../chat-language.js";
 import {
@@ -66,15 +65,11 @@ import {
 } from "../goal-context.js";
 import { buildChatContextBudget, buildPromptAttribution, fitChatHistoryWithinBudget, type PromptSegment } from "../chat-context-budget.js";
 import { buildDecisionBriefing } from "../decision-core.js";
-import { formatPrefetch, planPrefetch, remainingToolNames, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
+import { formatPrefetch, planPrefetch, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
 import {
   buildIntentContextText,
-  replyLooksLikeStallPromise,
   resolveChatContextIntent,
-  requiredToolForChatTurn,
   hasExplicitTaskTitle,
-  hasAmbiguousClockRange,
-  hasConflictingNoonRange,
   selectModelHistory,
   shouldLoadDecisionBriefing,
   withCoreReadTools,
@@ -145,156 +140,9 @@ function buildDialogueScopedMessages(messages: ChatMessage[], state: DialogueSta
   ];
 }
 
-function isClarifyingQuestion(text: string): boolean {
-  const value = text.trim();
-  if (!value) return false;
-  if (/[؟?]/.test(value)) return true;
-  return /(?:\b(?:which task|what task|what title|what time|when should|how long should|which project|who should)\b|چه (?:تسکی|کاری|عنوانی|ساعتی|زمانی|پروژه ای|پروژه‌ای)|کدام (?:تسک|وظیفه|کار|پروژه)|برای چه کاری)/iu.test(value);
-}
-
-function isCalendarMissingReport(text: string): boolean {
-  const value = normalizeDialogueText(text);
-  return /(?:(?:توی|داخل|در|به)\s*(?:تقویم|calendar).{0,45}(?:نی(?:ی)?ست|نیامده|نیومده|نمایش\s*داده\s*نمی|نمی.?بینم|پیدا\s*نمی.?کنم|نمی.?اد)|(?:تقویم|calendar).{0,45}(?:خالیه|چیزی\s+نداره|نمایش\s+نمی.?ده|نشان\s+نمی.?ده)|(?:not\s+(?:in|on|showing\s+up\s+in)\s+(?:the|my)\s+calendar|(?:the|my)\s+calendar\s+(?:doesn.?t\s+show|is\s+missing)))/iu.test(value);
-}
-
-function isCalendarAttachmentRequest(text: string): boolean {
-  const value = normalizeDialogueText(text);
-  return isExplicitCalendarRequest(value)
-    || isCalendarMissingReport(value)
-    || /(?:توی|داخل|به|در)\s*تقویم.{0,120}(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن)|(?:بذار|بزار|بگذار|قرار بده|ثبت کن|اضافه کن).{0,120}(?:توی|داخل|به|در)\s*تقویم|(?:calendar).{0,80}(?:too|also|as well|put|add|place)|(?:put|add|place).{0,80}(?:on|in|to)\s+(?:the|my)\s+calendar|\bschedule\s+(?:it|this|that|the task)\b/iu.test(value);
-}
-
-function isTaskReference(text: string): boolean {
-  const value = normalizeDialogueText(text);
-  return /(?:(?:همین|همون|همان|قبلی|previous|same).{0,30}(?:تسک|وظیفه|کار|task)|(?:تسک|وظیفه|کار|task).{0,25}(?:قبلی|همون|همین|previous|same))/iu.test(value);
-}
-
-function isPendingActionCancellation(text: string): boolean {
-  const value = normalizeDialogueText(text);
-  return /(?:لغو(?:ش|ش\s*(?:رو|را))?\s*کن|کنسل(?:ش|ش\s*(?:رو|را))?\s*کن|حذف(?:ش|ش\s*(?:رو|را))\s*کن|پاک(?:ش|ش\s*(?:رو|را))\s*کن|بی.?خیالش\s*(?:شو|کن)|ولش\s*کن|cancel\s+(?:it|this|that)|discard\s+(?:it|this|that)|delete\s+(?:it|this|that))/iu.test(value)
-    || /^(?:لغو|کنسل|بی.?خیال|cancel|never mind|nevermind)$/iu.test(value);
-}
-
-function isPendingActionReference(text: string): boolean {
-  const value = normalizeDialogueText(text);
-  const refersToPriorItem = /(?:\b(?:it|this|that|the same one|the previous one)\b|(?:این|اون|آن|همین|همون|همان|قبلی)(?:\s*(?:رو|را))?|(?:زمان|ساعت|وقت|تایم|تايم)(?:ش(?:و)?|\s*(?:رو|را)))/iu.test(value);
-  const mutatesPriorItem = /(?:تغییر|عوض|جابه|منتقل|ویرایش|حذف|پاک|لغو|کنسل|بردار|ببر|زمان|ساعت|وقت|تایم|تايم|\b(?:change|update|edit|move|reschedule|delete|remove|cancel)\b)/iu.test(value);
-  return isPendingActionCancellation(value) || (refersToPriorItem && mutatesPriorItem);
-}
-
-function hasTimeRangeShape(text: string): boolean {
-  const value = normalizeDialogueText(text);
-  return /(?<![\p{L}\p{N}-])\d{1,2}(?::\d{2})?\s*(?:تا|الی|to|until|[-–—])\s*\d{1,2}(?::\d{2})?(?![\p{L}\p{N}])/iu.test(value);
-}
-
-function isDayPartClarification(text: string): boolean {
-  return /^(?:صبح|بامداد|ظهر|بعد\s*از\s*ظهر|عصر|شب|morning|afternoon|evening|night|am|pm)$/iu.test(normalizeDialogueText(text).trim());
-}
-
-function isPendingTaskTimeChangeRequest(text: string): boolean {
-  const value = normalizeDialogueText(text);
-  return /(?:(?:زمان|ساعت|وقت)(?:ش(?:و)?|\s*(?:رو|را))?.{0,25}(?:تغییر|عوض|جابه|منتقل|ویرایش)|(?:تغییر|عوض|جابه|منتقل|ویرایش).{0,25}(?:زمان|ساعت|وقت)(?:ش(?:و)?|\s*(?:رو|را))?|\b(?:change|update|move|reschedule)\s+(?:its|the|this|that)?\s*(?:time|slot|schedule)\b|\b(?:change|move|reschedule)\s+(?:it|this|that)\b)/iu.test(value);
-}
-
-function isCalendarStillOldTimeReport(text: string): boolean {
-  const value = normalizeDialogueText(text);
-  return /(?:(?:زمان|ساعت|تایم|تايم)(?:\s*قبلی|\s*قدیمی)?.{0,35}(?:هنوز|همچنان).{0,25}(?:تقویم|تقویم|باقی|هست|مانده)|(?:تقویم).{0,35}(?:زمان|ساعت|تایم|تايم)\s*(?:قبلی|قدیمی).{0,20}(?:هست|مانده|نمایش)|\b(?:the\s+)?old\s+(?:time|slot)\s+(?:is\s+)?still\s+(?:in|on)\s+(?:the|my)\s+calendar\b)/iu.test(value);
-}
-
 function isAffirmativeReply(text: string): boolean {
   const value = normalizeDialogueText(text);
   return /^(?:(?:آره|اره|بله|باشه|حتما|حتماً|اوکی|اوکیه|موافقم|درسته)(?:\s+(?:بذار|بزار|بگذار)(?:ش)?|\s+انجامش\s+بده)?|تایید|تأیید|تأیید کن|تایید کن|(?:من\s*)?(?:قبلا\s*)?(?:تایید|تأیید)(?:ش)?\s*کردم(?:\s+که)?|(?:تایید|تأیید)\s*می.?دم(?:\s+(?:بذار|بزار|بگذار)(?:ش)?(?:\s+(?:توی|تو)\s+برنام(?:ه(?:م|ام)?|م|ام)?)?)?|بذار(?:ش)?\s+(?:توی|تو)\s+برنام(?:ه(?:م|ام)?|م|ام)?|انجامش بده|بزارش|بذارش|yes|yeah|yep|sure|ok|okay|go ahead|do that|yes\s+do\s+it|approve|already approved|i already approved)(?:[.!؟?\s]*)$/iu.test(value);
-}
-
-/**
- * A short, non-temporal answer to an explicit title question is a complete
- * slot value, not a reason to spend another model call. Corrections still go
- * through semantic understanding so only the intended field is replaced.
- */
-function isLikelyTaskTitleAnswer(text: string): boolean {
-  const value = normalizeDialogueText(text);
-  if (value.length < 2 || value.length > 120 || /[؟?]\s*$/u.test(value)) return false;
-  if (isAffirmativeReply(value) || /^(?:نه|خیر|نخیر|no|nope|cancel|لغو)$/iu.test(value)) return false;
-  if (/^(?:امروز|فردا|پس\s*فردا|امشب|صبح|بامداد|ظهر|عصر|بعد\s*از\s*ظهر|شب|ساعت|today|tomorrow|tonight|morning|afternoon|evening|night)$/iu.test(value)) return false;
-  if (/^(?:\d{1,2}(?::\d{2})?\s*(?:(?:تا|الی|to|until|[-–—])\s*\d{1,2}(?::\d{2})?)?)$/iu.test(value)) return false;
-  return /[\p{L}]{2,}/u.test(value);
-}
-
-function lastAssistantMessage(messages: ChatMessage[]): string {
-  return [...messages.slice(0, -1)].reverse().find((message) => message.role === "assistant")?.content ?? "";
-}
-
-function assistantAskedToConfirmCalendar(messages: ChatMessage[]): boolean {
-  const value = normalizeDialogueText(lastAssistantMessage(messages));
-  // A legacy prompt asking the user to supply a day/time is not a yes/no
-  // confirmation to reuse an already-known time range.
-  if (assistantAskedForCalendarTime(messages)) return false;
-  return /(?:تقویم|calendar)/iu.test(value)
-    && /(?:اضافه کنم|ثبت کنم|بذارم|بزارم|بگذارم|قرار بدم|منتقل کنم|همین بازه|همان بازه|همین زمان|same time|add it|put it|place it|move it)/iu.test(value)
-    && /[؟?]\s*$/.test(value);
-}
-
-const DAY_PART_QUESTION = /(?:صبح.{0,25}(?:یا|\/).{0,25}(?:بعدازظهر|بعد از ظهر|شب)|(?:بعدازظهر|بعد از ظهر).{0,25}(?:یا|\/).{0,25}(?:شب|صبح)|\bam\s*(?:\/|or)\s*pm\b|\bmorning\s+or\s+(?:afternoon|evening)\b)/iu;
-
-function assistantAskedForDayPart(messages: ChatMessage[]): boolean {
-  return DAY_PART_QUESTION.test(normalizeDialogueText(lastAssistantMessage(messages)));
-}
-
-function dayPartAnswerAfterClarification(messages: ChatMessage[]): string | undefined {
-  let questionIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === "assistant" && DAY_PART_QUESTION.test(normalizeDialogueText(message.content))) {
-      questionIndex = index;
-      break;
-    }
-  }
-  if (questionIndex < 0) return undefined;
-  const answer = messages.slice(questionIndex + 1).find((message) => message.role === "user")?.content;
-  if (!answer) return undefined;
-  return /^(?:صبح|بامداد|ظهر|عصر|بعدازظهر|بعد از ظهر|شب|morning|afternoon|evening|night)$/iu.test(normalizeDialogueText(answer))
-    ? answer
-    : undefined;
-}
-
-function hasLegacyConflictingNoonClarification(messages: ChatMessage[], pendingTitle: string): boolean {
-  let questionIndex = -1;
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message?.role === "assistant" && DAY_PART_QUESTION.test(normalizeDialogueText(message.content))) {
-      questionIndex = index;
-      break;
-    }
-  }
-  if (questionIndex < 0) return false;
-
-  const answer = messages.slice(questionIndex + 1).find((message) => message.role === "user");
-  if (!answer || !/^(?:ظهر|noon)$/iu.test(normalizeDialogueText(answer.content))) return false;
-
-  const originalRequest = messages.slice(0, questionIndex).reverse().find((message) =>
-    message.role === "user"
-    && isTaskCreationCommand(message.content)
-    && containsTimeRange(message.content)
-    && normalizeDialogueText(message.content).includes(normalizeDialogueText(pendingTitle)),
-  );
-  if (!originalRequest) return false;
-
-  // Legacy actions may already contain a normalized 12:00–13:00 range even
-  // though the source request said "6–7 noon". Do not silently attach that
-  // unverified range to the calendar; ask the user to confirm it first.
-  return hasConflictingNoonRange(`${originalRequest.content}\n${answer.content}`);
-}
-
-function assistantAskedForCalendarTime(messages: ChatMessage[]): boolean {
-  const value = normalizeDialogueText(lastAssistantMessage(messages));
-  return /(?:چه روز و چه ساعتی|چه روزی.{0,20}چه ساعتی|چه زمانی.{0,20}تقویم|چه ساعتی.{0,20}تقویم|کدام\s*(?:زمان|ساعت)|چه\s*(?:زمان|ساعت)\s*(?:جدیدی|جدید)|what date and time|what day and time|which time|what time should|بازه.{0,35}(?:صبح|بعدازظهر|عصر|شب).{0,30}(?:مشخص|روشن)|(?:AM\s*\/\s*PM|صبح\s*\/\s*شب))/iu.test(value);
-}
-
-function assistantAskedForFinalApproval(messages: ChatMessage[]): boolean {
-  const value = normalizeDialogueText(lastAssistantMessage(messages));
-  if (!value) return false;
-  if (/(?:منظورت|یعنی منظورت|کدام(?: رویداد| تسک)|which (?:event|task)|do you mean)/iu.test(value)) return false;
-  return /(?:تأیید و اجرا|تایید و اجرا|تأیید نهایی|تایید نهایی|منتظر تأیید|منتظر تایید|آماده.{0,35}تأیید|آماده.{0,35}تایید|approve(?:\s*&|\s+and)\s*apply|ready for (?:final )?approval|waiting for your approval)/iu.test(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -309,31 +157,6 @@ function canonicalActionArgs(value: unknown): string {
     return item;
   };
   return JSON.stringify(normalize(value));
-}
-
-async function updatePendingActionArgs(
-  userId: string,
-  action: { id: string; workspaceId: string },
-  nextArgs: unknown,
-  now: Date,
-) {
-  // This is an atomic compare-and-set on the action row. PostgreSQL serializes
-  // this UPDATE with approveAction's SELECT ... FOR UPDATE: if the edit wins,
-  // approval re-reads the new args; if approval wins, this predicate is
-  // re-checked against the now-executing row and the edit affects zero rows.
-  // A separate user-row lock is unnecessary here and creates an avoidable
-  // lock-order dependency between chat follow-ups and approval transactions.
-  const args = JSON.parse(canonicalActionArgs(nextArgs)) as Prisma.InputJsonValue;
-  return prisma.aiPendingAction.updateMany({
-    where: {
-      id: action.id,
-      userId,
-      workspaceId: action.workspaceId,
-      status: "pending",
-      expiresAt: { gt: now },
-    },
-    data: { args },
-  });
 }
 
 async function queuePendingAction(
@@ -354,6 +177,9 @@ async function queuePendingAction(
 ) {
   const tool = getTool(toolName);
   if (!tool || tool.mode !== "write") throw AppError.unprocessable("This action is not available for approval.");
+  if (toolName === "approve_pending_action" || toolName === "reject_pending_action") {
+    throw AppError.unprocessable("This action is executed directly in chat, not queued for approval.");
+  }
   // Deterministic parsers produce Date instances while provider tool calls
   // produce ISO strings. Tool schemas intentionally accept the public JSON
   // contract (ISO strings), so normalize both paths before validation.
@@ -427,6 +253,9 @@ async function queuePendingAction(
     });
     return { action, deduplicated: false };
   });
+  // Identical action already executed within the dedupe window: surface its
+  // result instead of approving an already-executed row again (v18.93).
+  if (queued.action.status === "executed") return { ...queued, executed: true };
   if (!autoExecute) return { ...queued, executed: false };
   try {
     const dto = await approveAction(userId, queued.action.id, workspaceId, now);
@@ -442,55 +271,6 @@ async function queuePendingAction(
   }
 }
 
-function actionApprovalReply(action: { status: string; tool: string; summary?: string; result?: unknown }, locale: string): string {
-  if (action.status !== "executed") {
-    const detail = isRecord(action.result) && typeof action.result.error === "string" ? action.result.error : undefined;
-    return locale === "fa"
-      ? `اجرای «${action.summary ?? action.tool}» موفق نشد و تغییری ثبت نشده است${detail ? `: ${detail}` : "."}`
-      : `I could not apply ${action.summary ?? action.tool}; no change was confirmed${detail ? `: ${detail}` : "."}`;
-  }
-  const result = isRecord(action.result) ? action.result : {};
-  if (action.tool === "create_task" && (isRecord(result.scheduleBlock) || isRecord(result.calendarBlock))) {
-    const title = isRecord(result.task) && typeof result.task.title === "string" ? result.task.title : "تسک";
-    return locale === "fa" ? `تسک «${title}» و زمان آن در تقویم با موفقیت ثبت شد.` : `Task "${title}" and its calendar block were created successfully.`;
-  }
-  if (action.tool === "create_task") {
-    return locale === "fa" ? "تسک با موفقیت ایجاد شد." : "The task was created successfully.";
-  }
-  if (action.tool === "create_routine") {
-    const title = isRecord(result) && typeof result.title === "string" ? result.title : "برنامهٔ تکرارشونده";
-    const occurrences = isRecord(result) && Array.isArray(result.upcomingOccurrences) ? result.upcomingOccurrences.filter(isRecord) : [];
-    const scheduledCount = occurrences.filter((item) => typeof item.calendarBlockId === "string").length;
-    const conflictCount = occurrences.filter((item) => item.calendarConflict === true).length;
-    return locale === "fa"
-      ? `برنامهٔ تکرارشوندهٔ «${title}» ثبت شد و ${scheduledCount} نوبت در تقویم قرار گرفت${conflictCount ? `؛ ${conflictCount} نوبت به‌دلیل تداخل زمانی در تقویم قرار نگرفت و نیاز به زمان دیگری دارد` : ""}.`
-      : `Recurring routine "${title}" was created and ${scheduledCount} occurrence(s) were added to the calendar${conflictCount ? `; ${conflictCount} occurrence(s) could not be placed because of calendar conflicts` : ""}.`;
-  }
-  if (action.tool === "update_routine") {
-    const title = isRecord(result) && typeof result.title === "string" ? result.title : "برنامهٔ تکرارشونده";
-    const timeOfDay = isRecord(result) && typeof result.timeOfDay === "string" ? result.timeOfDay : undefined;
-    const occurrences = isRecord(result) && Array.isArray(result.upcomingOccurrences) ? result.upcomingOccurrences.filter(isRecord) : [];
-    const scheduledCount = occurrences.filter((item) => typeof item.calendarBlockId === "string").length;
-    const conflictCount = occurrences.filter((item) => item.calendarConflict === true).length;
-    return locale === "fa"
-      ? `برنامهٔ تکرارشوندهٔ «${title}» به‌روزرسانی شد${timeOfDay ? `؛ ساعت جدید ${timeOfDay} است` : ""}. ${scheduledCount} نوبت آینده در تقویم قرار گرفت${conflictCount ? ` و ${conflictCount} نوبت به‌دلیل تداخل زمان‌بندی نشد` : ""}.`
-      : `Recurring routine "${title}" was updated${timeOfDay ? ` to ${timeOfDay}` : ""}. ${scheduledCount} future occurrence(s) were added to the calendar${conflictCount ? ` and ${conflictCount} could not be placed due to conflicts` : ""}.`;
-  }
-  if (action.tool === "delete_routine") {
-    const title = isRecord(result) && typeof result.title === "string" ? result.title : "برنامهٔ تکرارشونده";
-    return locale === "fa" ? `برنامهٔ تکرارشوندهٔ «${title}» بایگانی شد؛ تاریخچه حفظ شده و نوبت‌های آینده متوقف شدند.` : `Recurring routine "${title}" was archived; history was retained and future occurrences were stopped.`;
-  }
-  if (action.tool === "update_calendar_block") {
-    return locale === "fa" ? "رویداد تقویم با موفقیت به‌روزرسانی شد." : "The calendar event was updated successfully.";
-  }
-  if (action.tool === "delete_calendar_block") {
-    return locale === "fa" ? "رویداد از تقویم حذف شد؛ تسک مرتبط، در صورت وجود، حفظ شده است." : "The calendar block was removed. Its linked task, if any, was kept.";
-  }
-  if (action.tool === "commit_schedule") {
-    return locale === "fa" ? "بازهٔ زمانی با موفقیت در تقویم NEXORA ثبت شد." : "The calendar block was saved successfully in NEXORA.";
-  }
-  return locale === "fa" ? `«${action.summary ?? action.tool}» با موفقیت اجرا شد.` : `${action.summary ?? action.tool} was applied successfully.`;
-}
 
 type PendingTaskArgs = {
   title: string;
@@ -506,139 +286,6 @@ function parsePendingTaskArgs(action: { args: Prisma.JsonValue }): PendingTaskAr
   return parsed.data as PendingTaskArgs;
 }
 
-function formatCalendarRange(start: Date, end: Date, locale: string, timezone: string): string {
-  const date = new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-US", { dateStyle: "medium", timeZone: timezone }).format(start);
-  const time = new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: timezone });
-  return `${date}، ${time.format(start)} تا ${time.format(end)}`;
-}
-
-async function prepareDeterministicCalendarMutation(input: {
-  userId: string;
-  workspaceId: string;
-  contextText: string;
-  lastUserText: string;
-  mutation: "move" | "delete";
-  now: Date;
-  timezone: string;
-  locale: string;
-  referencesPreviousContext: boolean;
-}) {
-  const readTool = getTool("get_my_work_calendar");
-  const from = new Date(input.now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  const to = new Date(input.now.getTime() + 24 * 24 * 60 * 60 * 1000);
-  const parsedRead = readTool?.schema.safeParse({ from: from.toISOString(), to: to.toISOString(), limit: 60 });
-  if (!readTool || !parsedRead?.success) {
-    return { reply: input.locale === "fa" ? "در حال حاضر نتوانستم تقویم را برای پیدا کردن رویداد بررسی کنم؛ هیچ تغییری ثبت نشده است." : "I could not verify the calendar right now; no change was made.", toolsUsed: [] as string[], pendingActions: [] as Awaited<ReturnType<typeof loadActions>> };
-  }
-
-  let calendarResult: unknown;
-  try {
-    calendarResult = await readTool.execute(input.userId, parsedRead.data as never, input.workspaceId);
-  } catch (error) {
-    logger.warn({ err: error, feature: "chat", tool: "get_my_work_calendar" }, "Calendar lookup failed before a deterministic mutation");
-    return {
-      reply: input.locale === "fa" ? "نتوانستم تقویم را با اطمینان بررسی کنم؛ برای جلوگیری از تغییر اشتباه، هیچ اقدامی انجام ندادم." : "I could not verify the calendar safely, so I made no change.",
-      toolsUsed: [],
-      pendingActions: [] as Awaited<ReturnType<typeof loadActions>>,
-    };
-  }
-  const items = isRecord(calendarResult) && Array.isArray(calendarResult.items) ? calendarResult.items : [];
-  const sampleMayBeTruncated = isRecord(calendarResult) && calendarResult.sampleMayBeTruncated === true;
-  const blocks = items.filter((item): item is Record<string, unknown> =>
-    isRecord(item) && item.kind === "schedule_block" && typeof item.id === "string" && typeof item.title === "string",
-  );
-  const externalEvents = items.filter((item): item is Record<string, unknown> =>
-    isRecord(item) && item.kind === "external_event" && typeof item.title === "string",
-  );
-  const normalizedContext = normalizeDialogueText(input.contextText);
-  const titleMatches = blocks.filter((block) => {
-    const title = normalizeDialogueText(String(block.title));
-    return title.length >= 2 && normalizedContext.includes(title);
-  });
-  const externalMatches = externalEvents.filter((event) => {
-    const title = normalizeDialogueText(String(event.title));
-    return title.length >= 2 && normalizedContext.includes(title);
-  });
-  if (sampleMayBeTruncated) {
-    return {
-      reply: input.locale === "fa"
-        ? "تعداد رویدادهای بازه زیاد است و فهرست تقویم کامل نیست. روز یا ساعت فعلی رویداد را هم بگو تا فقط مورد درست را تغییر بدهم."
-        : "There are too many calendar items in this range to safely identify one. Please add the event's current date or time so I can narrow the lookup.",
-      toolsUsed: ["get_my_work_calendar"],
-      pendingActions: [] as Awaited<ReturnType<typeof loadActions>>,
-    };
-  }
-
-  let candidates = titleMatches;
-  if (candidates.length === 0 && blocks.length === 1 && input.referencesPreviousContext) candidates = blocks;
-  if (candidates.length > 1) {
-    const labels = candidates.slice(0, 5).map((block) => {
-      const start = typeof block.startsAt === "string" ? new Date(block.startsAt) : null;
-      const time = start && Number.isFinite(start.getTime())
-        ? new Intl.DateTimeFormat(input.locale === "fa" ? "fa-IR" : "en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: input.timezone }).format(start)
-        : "";
-      return `«${String(block.title)}»${time ? ` (${time})` : ""}`;
-    });
-    return {
-      reply: input.locale === "fa"
-        ? `چند رویداد مشابه پیدا کردم: ${labels.join("، ")}. کدام‌یک را تغییر بدهم؟`
-        : `I found multiple matching events: ${labels.join(", ")}. Which one should I change?`,
-      toolsUsed: ["get_my_work_calendar"],
-      pendingActions: [] as Awaited<ReturnType<typeof loadActions>>,
-    };
-  }
-  if (candidates.length === 0) {
-    const external = externalMatches[0];
-    return {
-      reply: external
-        ? input.locale === "fa"
-          ? `رویداد «${String(external.title)}» از یک تقویم خارجی متصل‌شده آمده است. در حال حاضر فقط بلوک‌های داخلی NEXORA را می‌توانم از این مسیر تغییر بدهم؛ هیچ تغییری ثبت نشده است.`
-          : `"${String(external.title)}" is from a connected external calendar. This workflow can currently change NEXORA's internal blocks only; no change was made.`
-        : input.locale === "fa"
-          ? "رویداد داخلی منطبق را در تقویم پیدا نکردم. عنوان دقیق یا روز و ساعت فعلی آن را بگو تا مورد اشتباه تغییر نکند."
-          : "I could not find a matching internal calendar block. Please provide its exact title or current date and time so I do not change the wrong event.",
-      toolsUsed: ["get_my_work_calendar"],
-      pendingActions: [] as Awaited<ReturnType<typeof loadActions>>,
-    };
-  }
-
-  const block = candidates[0]!;
-  const toolName = input.mutation === "move" ? "update_calendar_block" : "delete_calendar_block";
-  let args: Record<string, unknown> = { blockId: String(block.id) };
-  if (input.mutation === "move") {
-    const targetDate = inferCalendarMutationTargetDate({
-      contextText: input.contextText,
-      lastUserText: input.lastUserText,
-      now: input.now,
-      timezone: input.timezone,
-      affirmativeReply: isAffirmativeReply(input.lastUserText),
-    });
-    if (!targetDate) {
-      return {
-        reply: input.locale === "fa" ? `رویداد «${String(block.title)}» پیدا شد. آن را برای چه روزی منتقل کنم؟` : `I found "${String(block.title)}". What date should I move it to?`,
-        toolsUsed: ["get_my_work_calendar"],
-        pendingActions: [] as Awaited<ReturnType<typeof loadActions>>,
-      };
-    }
-    args = { ...args, targetDate };
-  }
-
-  const queued = await queuePendingAction(input.userId, input.workspaceId, toolName, args, input.now, true);
-  const pendingActions = await loadActions(input.userId, [queued.action.id], input.workspaceId);
-  const start = typeof block.startsAt === "string" ? new Date(block.startsAt) : undefined;
-  const end = typeof block.endsAt === "string" ? new Date(block.endsAt) : undefined;
-  const oldRange = start && end && Number.isFinite(start.getTime()) && Number.isFinite(end.getTime())
-    ? formatCalendarRange(start, end, input.locale, input.timezone)
-    : "";
-  const reply = queued.executed ? actionApprovalReply(queued.action, input.locale) : input.mutation === "move"
-    ? input.locale === "fa"
-      ? `انتقال رویداد «${String(block.title)}» از ${oldRange || "زمان فعلی"} به ${args.targetDate} با حفظ ساعت قبلی آمادهٔ تأیید است. هنوز تغییری ثبت نشده؛ «تأیید و اجرا» را بزن یا همین‌جا بگو «تأیید کن».`
-      : `Moving "${String(block.title)}" from ${oldRange || "its current time"} to ${String(args.targetDate)} while preserving its local time is ready for approval. Nothing has changed yet; select Approve & apply or reply "approve".`
-    : input.locale === "fa"
-      ? `حذف بلوک «${String(block.title)}» از تقویم آمادهٔ تأیید است. خود تسک حذف نمی‌شود. برای اجرا «تأیید و اجرا» را بزن.`
-      : `Removing "${String(block.title)}" from the calendar is ready for approval. The linked task will not be deleted. Select Approve & apply to continue.`;
-  return { reply, toolsUsed: ["get_my_work_calendar", toolName], pendingActions };
-}
 
 export type ChatMessage = { role: "user" | "assistant"; content: string; pendingActionIds?: string[] };
 
@@ -1163,7 +810,6 @@ async function completeChat(
     : buildIntentContextText(boundedHistory, dialogueFrame);
   const latestTurnText = boundedHistory.at(-1)?.content ?? "";
   const currentTurnSemanticIntent = classifySemanticIntent(latestTurnText);
-  const isTaskRecallQuestion = /(?:می.?شناسی|می.?شناس(?:ی|ید)|یادت\s*(?:هست|میاد)|یادته|do\s+you\s+remember|remember\s+(?:the|that|my)\s+task|what\s+(?:was|is)\s+(?:the|that|my)\s+task|which\s+task)/iu.test(latestTurnText);
   const priorOperation = persistedDialogueState?.pendingOperation;
   const priorOperationRecord = priorOperation
     ? conversationPendingActions.find((action) => action.id === priorOperation.actionId)
@@ -1179,7 +825,7 @@ async function completeChat(
     && !currentTurnSemanticIntent.explicitMutation
     && currentTurnSemanticIntent.operation !== "write"
     && currentTurnSemanticIntent.operation !== "mixed"
-    && (currentTurnSemanticIntent.operation === "read" || isTaskRecallQuestion)
+    && currentTurnSemanticIntent.operation === "read"
     && !isTaskCreationCommand(latestTurnText),
   );
   let routingContextText = isCompletedTaskReadFollowUp ? latestTurnText : contextText;
@@ -1279,22 +925,9 @@ async function completeChat(
   const baseModelHistory = selectModelHistory(boundedHistory, dialogueFrame);
   const { user, preferences } = await (preloadedUserContext ?? loadChatUserContext(userId));
 
-  const hasExplicitTitleCue = /(?:به\s*اسم|اسمش|عنوان|موضوع|\bcalled\b|\bnamed\b|\btitled\b)/iu.test(routingContextText);
-  const hasUnparsedTaskTitleCue = deterministicSemanticIntent.domains.includes("task")
-    && deterministicSemanticIntent.action === "create"
-    && hasExplicitTitleCue
-    && !extractTaskTitle(routingContextText);
-  const hasUnparsedCalendarTitleCue = deterministicSemanticIntent.domains.includes("calendar")
-    && !deterministicSemanticIntent.domains.includes("task")
-    && ["create", "schedule"].includes(deterministicSemanticIntent.action)
-    && hasExplicitTitleCue
-    && !extractCalendarBlockTitle(routingContextText);
-  const hasUnparsedEntityCue = hasUnparsedTaskTitleCue || hasUnparsedCalendarTitleCue;
   const latestUserTurnText = boundedHistory.at(-1)?.content ?? "";
-  const normalizedLatestTurnText = normalizeDialogueText(latestUserTurnText);
   const latestAssistantForRouting = [...boundedHistory].reverse().find((message) => message.role === "assistant");
   const chatLocale = resolveChatLocale(latestUserTurnText, preferences.locale, latestAssistantForRouting?.content ?? "");
-  const latestAssistantActionScope = latestAssistantForRouting?.pendingActionIds ?? [];
   if (goalResolution.ambiguous) {
     const choices = scopedGoals.map((goal) => `“${goal.title}”`).join(chatLocale === "fa" ? " یا " : " or ");
     return {
@@ -1363,51 +996,6 @@ async function completeChat(
       toolsUsed: [], pendingActions: [], semanticIntent: currentTurnSemanticIntent,
     };
   }
-  const hasSameTimeCue = /(?:همین\s*ساعت|همون\s*ساعت|همان\s*ساعت|same\s+time|same\s+hour)/iu.test(normalizedLatestTurnText);
-  const priorTimedTaskCandidates = conversationPendingActions
-    .filter((action) => action.tool === "create_task" && (action.status === "pending" || action.status === "executed") && action.expiresAt > now)
-    .filter((action) => latestAssistantActionScope.length === 0 || latestAssistantActionScope.includes(action.id))
-    .map((action) => ({ action, args: parsePendingTaskArgs(action) }))
-    .filter((entry): entry is { action: ConversationPendingAction; args: PendingTaskArgs } => Boolean(entry.args
-      && (entry.args.startAt || entry.args.calendarBlock?.startsAt)
-      && (entry.args.dueAt || entry.args.calendarBlock?.endsAt)));
-  const priorTimedTask = priorTimedTaskCandidates.length === 1 ? priorTimedTaskCandidates[0] : undefined;
-  const priorTimedStart = dialogueStateForUnderstanding?.slots.startsAt?.value
-    ? new Date(dialogueStateForUnderstanding.slots.startsAt.value)
-    : priorTimedTask?.args.startAt ?? priorTimedTask?.args.calendarBlock?.startsAt;
-  const priorTimedEnd = dialogueStateForUnderstanding?.slots.endsAt?.value
-    ? new Date(dialogueStateForUnderstanding.slots.endsAt.value)
-    : priorTimedTask?.args.dueAt ?? priorTimedTask?.args.calendarBlock?.endsAt;
-  const sameTimeTargetDate = hasSameTimeCue
-    ? inferCalendarMutationTargetDate({ contextText, lastUserText: latestUserTurnText, now, timezone: user.timezone, affirmativeReply: false })
-    : undefined;
-  const sameTimeWindow = priorTimedStart && priorTimedEnd && sameTimeTargetDate
-    && Number.isFinite(priorTimedStart.getTime()) && Number.isFinite(priorTimedEnd.getTime())
-    ? moveLocalTimeRangeToDate(priorTimedStart, priorTimedEnd, sameTimeTargetDate, user.timezone)
-    : null;
-  const isShortTitleClarificationAnswer = dialogueStateForUnderstanding?.lastQuestion?.expectedSlot === "title"
-    && dialogueFrame.referencesPreviousContext
-    && dialogueFrame.turnKind !== "correction"
-    && isLikelyTaskTitleAnswer(latestUserTurnText);
-  const stateResolvedTitleAnswer = dialogueStateForUnderstanding?.lastQuestion?.expectedSlot === "title"
-    && dialogueStateForUnderstanding.slots.title?.source === "user"
-    && normalizeDialogueText(dialogueStateForUnderstanding.slots.title.value) === normalizedLatestTurnText;
-  const hasDeterministicallyResolvedReply = dialogueStateForUnderstanding?.lastQuestion?.expectedSlot === "title"
-    && dialogueFrame.turnKind !== "correction"
-    && (Boolean(extractTaskTitle(contextText)) || Boolean(stateResolvedTitleAnswer) || isShortTitleClarificationAnswer);
-  const hasExplicitTaskCreate = isTaskCreationCommand(latestUserTurnText) && !hasUnparsedEntityCue;
-  const hasDeterministicSameTimeTaskContinuation = Boolean(
-    dialogueFrame.referencesPreviousContext
-    && hasSameTimeCue
-    && priorTimedStart
-    && priorTimedEnd
-    && sameTimeWindow
-    && /(?:پس\s*فردا|فردا|امروز|tomorrow|today)/iu.test(normalizedLatestTurnText)
-    && Boolean(extractTaskTitle(latestUserTurnText))
-    && /(?:بذار|بزار|بگذار|قرار\s*بده|ثبت\s*کن|اضافه\s*کن|put|add|place|schedule)/iu.test(normalizedLatestTurnText),
-  );
-  const hasDeterministicallyResolvedRequest = (hasExplicitTaskCreate || hasDeterministicSameTimeTaskContinuation)
-    && !/(?:به\s*نظرت|شاید|اگه|اگر|آیا|نمی.?خوام|نمی.?خواهم|what if|maybe|should\s+i|should\s+we|do not|don't)/iu.test(normalizedLatestTurnText);
   const understandingMessages = isCompletedTaskReadFollowUp
     ? boundedHistory.slice(-2)
     : dialogueStateForUnderstanding
@@ -1416,33 +1004,18 @@ async function completeChat(
   const understandingFrame = dialogueStateForUnderstanding
     ? buildDialogueFrame(understandingMessages)
     : dialogueFrame;
-  // This follow-up is already anchored to an executed create_task action and
-  // a persisted dialogue record. A separate structured-understanding request
-  // would add another model call without improving authorization: the normal
-  // answer call receives the verified context and this turn has no write tools.
-  const hasActionContextForFollowUp = conversationPendingActions.some((action) =>
-    action.expiresAt > now && (action.status === "pending" || action.status === "executed"),
-  ) || Boolean(persistedDialogueState?.entities.taskId || persistedDialogueState?.entities.calendarBlockId || persistedDialogueState?.entities.routineId);
-  const deterministicActionFollowUp = hasActionContextForFollowUp && (
-    isPendingActionCancellation(latestTurnText)
-    || isPendingTaskTimeChangeRequest(latestTurnText)
-    || isCalendarStillOldTimeReport(latestTurnText)
-    || (assistantAskedForCalendarTime(boundedHistory) && (hasTimeRangeShape(latestTurnText) || isDayPartClarification(latestTurnText)))
-  );
-  const deterministicRecurringScheduleRequest = isDeterministicRecurringRoutineRequest(routingContextText)
-    && containsTimeRange(routingContextText);
-  const useConversationUnderstanding = !goalContextRelevant
-    && !isCompletedTaskReadFollowUp
-    && !deterministicActionFollowUp
-    && !deterministicRecurringScheduleRequest
+  // Agent-first (v18.93): understanding runs on every substantive turn —
+  // including goal and follow-up turns — so intent, domains and slots always
+  // come from the model. The only skip is a completed-task read follow-up,
+  // whose turn is already anchored to a verified executed action and stays
+  // read-only. Goal-state adjustments below still apply on top of the
+  // understanding-derived plan.
+  const useConversationUnderstanding = !isCompletedTaskReadFollowUp
     && shouldUseConversationUnderstanding({
       messages: understandingMessages,
       frame: understandingFrame,
       semanticHint: deterministicSemanticIntent,
       state: dialogueStateForUnderstanding,
-      hasUnparsedEntityCue,
-      hasDeterministicallyResolvedReply,
-      hasDeterministicallyResolvedRequest,
     });
   const conversationUnderstanding = useConversationUnderstanding
     ? await understandConversation({
@@ -1506,7 +1079,9 @@ async function completeChat(
   if (!goalPlanRequest) {
     selectedNames = isCompletedTaskReadFollowUp
       ? withCoreReadTools("workspace_insight", selectedNames)
-      : withFullToolCatalog(intent, selectedNames, semanticIntent.domains.length > 0);
+      : modelBlocksUnconfirmedWrite
+        ? selectedNames
+        : withFullToolCatalog(intent, selectedNames, semanticIntent.domains.length > 0);
   }
   if (isCompletedTaskReadFollowUp) {
     logger.info({
@@ -1518,10 +1093,12 @@ async function completeChat(
     }, "Routing a completed task reference as read-only; historical create intent is not replayed");
   }
 
-  // Read-only workspace questions and planning requests use deterministic,
-  // query-scoped prefetch wherever possible. Any query-specific tools remain
-  // available to the model instead of being silently dropped.
-  const prefetchCalls = env.AI_CHAT_PREFETCH && (intent === "workspace_insight" || intent === "planning")
+  // Agent-first prefetch (v18.93): every substantive turn (never a pure
+  // greeting) is seeded with the same broad, cue-free status reads — open
+  // work, calendar horizon, active goals/projects — so proposals and
+  // writes start from the user's overall situation. Prefetched tools stay
+  // fully available to the model for exact follow-up queries.
+  const prefetchCalls = env.AI_CHAT_PREFETCH && dialogueFrame.turnKind !== "greeting"
     ? planPrefetch(selectedNames, now, routingContextText)
     : [];
   const usePrefetch = prefetchCalls.length > 0;
@@ -1535,1235 +1112,13 @@ async function completeChat(
   // later turn. Reuse that exact pending action instead of losing its title,
   // date or task identity and asking the user to repeat the request.
   const lastUserText = boundedHistory.at(-1)?.content ?? "";
-  const userMessageTexts = boundedHistory.filter((message) => message.role === "user").map((message) => normalizeDialogueText(message.content));
-  const normalizedLatestUserText = normalizeDialogueText(lastUserText);
-  const nluTaskTitleSlot = trustedConversationUnderstanding?.slots.taskTitle ?? null;
-  const latestNluTaskTitle = nluTaskTitleSlot
-    && normalizedLatestUserText.includes(normalizeDialogueText(nluTaskTitleSlot.evidence))
-    ? nluTaskTitleSlot.value
+  // Agent-first context (v18.93): this conversation's still-pending actions
+  // are factual prompt context for the agent (ids resolvable via
+  // list_pending_actions), never a routing signal.
+  const activePendingConversationActions = conversationPendingActions.filter((action) => action.status === "pending" && action.expiresAt > now);
+  const pendingTaskAction = activePendingConversationActions.filter((action) => action.tool === "create_task").length === 1
+    ? activePendingConversationActions.find((action) => action.tool === "create_task")
     : undefined;
-  const contextualNluTaskTitle = nluTaskTitleSlot
-    && userMessageTexts.some((message) => message.includes(normalizeDialogueText(nluTaskTitleSlot.evidence)))
-    ? nluTaskTitleSlot.value
-    : undefined;
-  const nluCalendarTitleSlot = trustedConversationUnderstanding?.slots.calendarTitle ?? null;
-  const latestNluCalendarTitle = nluCalendarTitleSlot
-    && normalizedLatestUserText.includes(normalizeDialogueText(nluCalendarTitleSlot.evidence))
-    ? nluCalendarTitleSlot.value
-    : undefined;
-  const contextualNluCalendarTitle = nluCalendarTitleSlot
-    && userMessageTexts.some((message) => message.includes(normalizeDialogueText(nluCalendarTitleSlot.evidence)))
-    ? nluCalendarTitleSlot.value
-    : undefined;
-  const dayPartAnswer = dayPartAnswerAfterClarification(boundedHistory);
-  const baseResolvedCalendarText = dayPartAnswer
-    ? applyCalendarDayPartClarification(contextText, dayPartAnswer)
-    : assistantAskedForDayPart(boundedHistory)
-      ? applyCalendarDayPartClarification(contextText, lastUserText)
-      : contextText;
-  const normalizedTimeRangeSlot = trustedConversationUnderstanding?.slots.normalizedTimeRange24 ?? null;
-  const normalizedTimeRangeEvidence = normalizedTimeRangeSlot ? normalizeDialogueText(normalizedTimeRangeSlot.evidence) : "";
-  const normalizedTimeRangeIsRelevant = Boolean(
-    normalizedTimeRangeSlot
-    && trustedConversationUnderstanding
-    && trustedConversationUnderstanding.confidence >= 0.82
-    && normalizedTimeRangeEvidence.length >= 2
-    && (normalizedLatestUserText.includes(normalizedTimeRangeEvidence)
-      || (dialogueFrame.referencesPreviousContext && userMessageTexts.some((message) => message.includes(normalizedTimeRangeEvidence)))),
-  );
-  const resolvedCalendarText = normalizedTimeRangeIsRelevant && normalizedTimeRangeSlot
-    ? `${baseResolvedCalendarText}\n${normalizedTimeRangeSlot.value.replace(/[–—-]/u, " تا ")}`
-    : baseResolvedCalendarText;
-  const latestAssistantMessage = latestAssistantForRouting;
-  const latestAssistantText = normalizeDialogueText(latestAssistantMessage?.content ?? "");
-  const assistantAskedForTaskTitle = /(?:عنوان\s*(?:تسک|وظیفه|کار)|اسم\s*(?:تسک|کار)|(?:اسم|عنوان)ش?\s*(?:چی|چه)\s*(?:باشه|بشه|بذارم|بگذارم)?|چه\s*(?:عنوانی|اسمی)\s*(?:برای\s*)?(?:تسک|کار)|what(?:'s| is) the task title|what should i call the task)/iu.test(latestAssistantText);
-  const hasTaskCreationInConversation = isTaskCreationCommand(routingContextText);
-  const isTaskTitleClarification = assistantAskedForTaskTitle && hasTaskCreationInConversation
-    && !/^(?:صبح|بامداد|ظهر|عصر|بعدازظهر|بعد از ظهر|شب|فردا|امروز|پس فردا|ساعت\s*\d|\d{1,2}(?::\d{2})?)$/iu.test(normalizeDialogueText(lastUserText));
-  const hasActionScope = Array.isArray(latestAssistantMessage?.pendingActionIds);
-  const latestAssistantActionIds = latestAssistantMessage?.pendingActionIds ?? [];
-  const allPendingConversationActions = conversationPendingActions.filter((action) => action.status === "pending" && action.expiresAt > now);
-  const canResolveUnscopedPendingAction = isTaskReference(lastUserText)
-    || isPendingActionReference(lastUserText)
-    || isCalendarStillOldTimeReport(lastUserText)
-    || isCalendarAttachmentRequest(lastUserText)
-    || (assistantAskedForCalendarTime(boundedHistory) && (hasTimeRangeShape(lastUserText) || isDayPartClarification(lastUserText)))
-    || (assistantAskedForFinalApproval(boundedHistory) && (isAffirmativeReply(lastUserText) || dialogueFrame.turnKind === "correction"));
-  // An empty action scope normally means a new clarification chain. However,
-  // an explicit pronoun/correction or a time-range answer may still refer to a
-  // pending action from the same conversation. Resolve it only when the user
-  // clearly references that prior item, never merely because an old action exists.
-  const activePendingConversationActions = hasActionScope && latestAssistantActionIds.length > 0
-    ? allPendingConversationActions.filter((action) => latestAssistantActionIds.includes(action.id))
-    : canResolveUnscopedPendingAction ? allPendingConversationActions : [];
-  const pendingTaskActions = activePendingConversationActions.filter((action) => action.tool === "create_task");
-  const fallbackPendingTaskActions = pendingTaskActions.length
-    ? pendingTaskActions
-    : (isTaskReference(lastUserText) || isPendingActionReference(lastUserText) || isCalendarAttachmentRequest(lastUserText) || (assistantAskedForCalendarTime(boundedHistory) && (hasTimeRangeShape(lastUserText) || isDayPartClarification(lastUserText)))
-      ? allPendingConversationActions.filter((action) => action.tool === "create_task")
-      : []);
-  const latestUserTaskTitle = extractTaskTitle(lastUserText);
-  const isDistinctTaskCreation = (Boolean(latestUserTaskTitle) || isTaskCreationCommand(lastUserText))
-    && !isTaskReference(lastUserText)
-    && !isAffirmativeReply(lastUserText);
-  const pendingTaskAction = !isDistinctTaskCreation && fallbackPendingTaskActions.length === 1 ? fallbackPendingTaskActions[0] : undefined;
-
-  // "Delete it" while a task is still waiting for approval means cancel the
-  // proposed creation. There is no persisted task to delete yet. Reject the
-  // exact conversation-scoped action instead of replaying create_task.
-  const cancellablePendingCreates = activePendingConversationActions.filter((action) => action.tool === "create_task" || action.tool === "create_routine");
-  if (isPendingActionCancellation(lastUserText) && cancellablePendingCreates.length === 1) {
-    const action = cancellablePendingCreates[0]!;
-    const rejected = await rejectAction(userId, action.id, action.workspaceId, now);
-    const actionArgs = isRecord(action.args) ? action.args : {};
-    const title = action.tool === "create_task" ? parsePendingTaskArgs(action)?.title : typeof actionArgs.title === "string" ? actionArgs.title : undefined;
-    const isRoutineCreation = action.tool === "create_routine";
-    return {
-      reply: chatLocale === "fa"
-        ? isRoutineCreation
-          ? `درخواست ساخت برنامهٔ تکرارشونده${title ? ` «${title}»` : ""} را لغو کردم؛ هنوز تأیید نشده بود، بنابراین هیچ Routine یا نوبت تقویمی ساخته نشد.`
-          : `درخواست ساخت${title ? ` تسک «${title}»` : " تسک"} را لغو کردم؛ چون هنوز تأیید نشده بود، هیچ تسکی ساخته نشده و چیزی هم از تقویم حذف نشد.`
-        : isRoutineCreation
-          ? `I cancelled the pending recurring routine${title ? ` "${title}"` : ""}. It was not approved, so no routine or calendar occurrence was created.`
-          : `I cancelled the pending task creation${title ? ` for "${title}"` : ""}. It had not been approved, so no task was created and nothing was removed from the calendar.`,
-      toolsUsed: [],
-      pendingActions: [rejected],
-      semanticIntent,
-    };
-  }
-  if (isPendingActionCancellation(lastUserText) && cancellablePendingCreates.length > 1) {
-    const titles = cancellablePendingCreates.map((action) => {
-      if (action.tool === "create_task") return parsePendingTaskArgs(action)?.title;
-      return isRecord(action.args) && typeof action.args.title === "string" ? action.args.title : undefined;
-    }).filter((title): title is string => Boolean(title));
-    return {
-      reply: chatLocale === "fa"
-        ? `چند عملیات ساخت در انتظار تأیید است${titles.length ? `: ${titles.join("، ")}` : ""}. بگو کدام را لغو کنم.`
-        : `Several creation actions are waiting for approval${titles.length ? `: ${titles.join(", ")}` : ""}. Tell me which one to cancel.`,
-      toolsUsed: [],
-      pendingActions: (await Promise.all(cancellablePendingCreates.map((action) => loadActions(userId, [action.id], action.workspaceId)))).flat(),
-      semanticIntent,
-    };
-  }
-
-  const pendingRoutineAction = activePendingConversationActions.find((action) => action.tool === "create_routine");
-  if (pendingRoutineAction && isCalendarStillOldTimeReport(lastUserText)) {
-    return {
-      reply: chatLocale === "fa" ? "برنامهٔ تکرارشونده هنوز در انتظار تأیید است؛ زمان قبلی تا تأیید نسخهٔ جدید در تقویم باقی می‌ماند." : "The recurring routine is still awaiting approval; the previous calendar time remains until the revised version is approved.",
-      toolsUsed: [],
-      pendingActions: await loadActions(userId, [pendingRoutineAction.id], pendingRoutineAction.workspaceId),
-      semanticIntent,
-    };
-  }
-  if (pendingRoutineAction && (isPendingTaskTimeChangeRequest(lastUserText) || (assistantAskedForCalendarTime(boundedHistory) && (hasTimeRangeShape(lastUserText) || isDayPartClarification(lastUserText))))) {
-    const args = isRecord(pendingRoutineAction.args) ? pendingRoutineAction.args : {};
-    const startDate = typeof args.startDate === "string" ? args.startDate : toLocalIsoDate(now, user.timezone);
-    const [year, month, day] = startDate.split("-").map(Number) as [number, number, number];
-    const fallbackDate = zonedTimeToUtc({ year, month, day, hour: 12, minute: 0 }, user.timezone);
-    if (!hasTimeRangeShape(lastUserText) && !isDayPartClarification(lastUserText)) {
-      return {
-        reply: chatLocale === "fa" ? `ساعت فعلی برنامهٔ «${String(args.title ?? "مطالعه")}» ${String(args.timeOfDay ?? "مشخص نشده")} است. زمان جدید را برای چه روز و چه ساعتی می‌خواهی؟ ساعت شروع و پایان را بگو.` : `The current time for "${String(args.title ?? "the routine")}" is ${String(args.timeOfDay ?? "not set")}. What new start and end times should I use?`,
-        toolsUsed: [],
-        pendingActions: await loadActions(userId, [pendingRoutineAction.id], pendingRoutineAction.workspaceId),
-        semanticIntent,
-      };
-    }
-    const calendarTimeInput = applyCalendarDayPartClarification(resolvedCalendarText, lastUserText);
-    const parsedWindow = parseCalendarWindow(calendarTimeInput, now, user.timezone, fallbackDate);
-    if (parsedWindow && "clarification" in parsedWindow) {
-      return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: await loadActions(userId, [pendingRoutineAction.id], pendingRoutineAction.workspaceId), semanticIntent };
-    }
-    if (parsedWindow && "startsAt" in parsedWindow) {
-      const durationMinutes = Math.round((parsedWindow.endsAt.getTime() - parsedWindow.startsAt.getTime()) / 60_000);
-      if (durationMinutes < 1 || durationMinutes > 720) {
-        return { reply: chatLocale === "fa" ? "مدت هر نوبت باید بین ۱ دقیقه تا ۱۲ ساعت باشد." : "Each occurrence must be between 1 minute and 12 hours.", toolsUsed: [], pendingActions: await loadActions(userId, [pendingRoutineAction.id], pendingRoutineAction.workspaceId), semanticIntent };
-      }
-      const timeOfDay = toLocalIsoDateTime(parsedWindow.startsAt, user.timezone).slice(11, 16);
-      const nextArgs = { ...args, timeOfDay, durationMinutes };
-      const updated = await updatePendingActionArgs(userId, pendingRoutineAction, nextArgs, now);
-      if (updated.count === 1) {
-        return {
-          reply: chatLocale === "fa" ? `زمان برنامهٔ تکرارشونده به ${timeOfDay} با مدت ${durationMinutes} دقیقه تغییر کرد. همان درخواست قبلی به‌روزرسانی شد؛ برای ثبت، نسخهٔ جدید را تأیید کن.` : `The recurring routine is now set for ${timeOfDay} for ${durationMinutes} minutes. I updated the same pending action; approve the revised version to save it.`,
-          toolsUsed: [],
-          pendingActions: await loadActions(userId, [pendingRoutineAction.id], pendingRoutineAction.workspaceId),
-          semanticIntent,
-        };
-      }
-    }
-  }
-
-  const pendingCalendarUpdateAction = activePendingConversationActions.find((action) => action.tool === "update_calendar_block");
-  if (pendingCalendarUpdateAction && isCalendarStillOldTimeReport(lastUserText)) {
-    return {
-      reply: chatLocale === "fa"
-        ? "درخواست جابه‌جایی آمادهٔ تأیید است؛ تا وقتی آن را تأیید نکنی، زمان قبلی در تقویم باقی می‌ماند. این به معنی شکست تغییر نیست؛ هنوز عمداً اعمال نشده است."
-        : "The calendar move is waiting for approval. The old time remains visible until you approve it; the change has not been applied yet.",
-      toolsUsed: [],
-      pendingActions: await loadActions(userId, [pendingCalendarUpdateAction.id], pendingCalendarUpdateAction.workspaceId),
-      semanticIntent,
-    };
-  }
-  if (pendingCalendarUpdateAction && (hasTimeRangeShape(lastUserText) || isDayPartClarification(lastUserText))) {
-    const args = isRecord(pendingCalendarUpdateAction.args) ? pendingCalendarUpdateAction.args : {};
-    const blockId = typeof args.blockId === "string" ? args.blockId : undefined;
-    const block = blockId ? await prisma.scheduleBlock.findFirst({ where: { id: blockId, userId }, select: { startsAt: true } }) : null;
-    let fallbackDate = typeof args.startsAt === "string" ? new Date(args.startsAt) : block?.startsAt;
-    if (!args.startsAt && typeof args.targetDate === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(args.targetDate)) {
-      const [year, month, day] = args.targetDate.split("-").map(Number) as [number, number, number];
-      fallbackDate = zonedTimeToUtc({ year, month, day, hour: 12, minute: 0 }, user.timezone);
-    } else if (!args.startsAt && typeof args.targetDay === "string") {
-      const target = addDays(localDate(now, user.timezone), args.targetDay === "day_after_tomorrow" ? 2 : args.targetDay === "tomorrow" ? 1 : 0);
-      fallbackDate = zonedTimeToUtc({ year: target.year, month: target.month, day: target.day, hour: 12, minute: 0 }, user.timezone);
-    }
-    const calendarTimeInput = applyCalendarDayPartClarification(resolvedCalendarText, lastUserText);
-    const parsedWindow = parseCalendarWindow(calendarTimeInput, now, user.timezone, fallbackDate);
-    if (parsedWindow && "clarification" in parsedWindow) {
-      return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: await loadActions(userId, [pendingCalendarUpdateAction.id], pendingCalendarUpdateAction.workspaceId), semanticIntent };
-    }
-    if (parsedWindow && "startsAt" in parsedWindow && blockId) {
-      const nextArgs: Record<string, unknown> = {
-        ...args,
-        startsAt: parsedWindow.startsAt.toISOString(),
-        endsAt: parsedWindow.endsAt.toISOString(),
-      };
-      delete nextArgs.targetDate;
-      delete nextArgs.targetDay;
-      const updated = await updatePendingActionArgs(userId, pendingCalendarUpdateAction, nextArgs, now);
-      if (updated.count === 1) {
-        const range = formatCalendarRange(parsedWindow.startsAt, parsedWindow.endsAt, chatLocale, user.timezone);
-        return {
-          reply: chatLocale === "fa"
-            ? `زمان جدید ${range} در همان درخواست جابه‌جایی ثبت شد. زمان قبلی تا تأیید تو در تقویم می‌ماند؛ برای اعمال تغییر «تأیید و اجرا» را بزن.`
-            : `I updated the existing move request to ${range}. The old time remains until you approve; select Approve & apply to move it.`,
-          toolsUsed: [],
-          pendingActions: await loadActions(userId, [pendingCalendarUpdateAction.id], pendingCalendarUpdateAction.workspaceId),
-          semanticIntent,
-        };
-      }
-    }
-  }
-
-  if (activePendingConversationActions.length === 1 && isAffirmativeReply(lastUserText) && assistantAskedForFinalApproval(boundedHistory)) {
-    const approved = await approveAction(userId, activePendingConversationActions[0]!.id, workspaceId, now);
-    return {
-      reply: actionApprovalReply(approved, chatLocale),
-      toolsUsed: [approved.tool],
-      pendingActions: [approved],
-      semanticIntent,
-    };
-  }
-  if (activePendingConversationActions.length > 1 && isAffirmativeReply(lastUserText) && assistantAskedForFinalApproval(boundedHistory)) {
-    return {
-      reply: chatLocale === "fa" ? "چند تغییر در انتظار تأیید است. لطفاً مورد موردنظر را در مرکز بررسی تغییرات جداگانه تأیید کن." : "Several changes are waiting for approval. Please approve the intended item in Action review.",
-      toolsUsed: [],
-      pendingActions: await loadActions(userId, activePendingConversationActions.map((action) => action.id), workspaceId),
-      semanticIntent,
-    };
-  }
-  // If the user confirms after approving from the Action Center, verify the
-  // persisted calendar block instead of asking for approval again or claiming
-  // that the UI confirmation is invisible to the assistant.
-  const completedDialogueOperation = persistedDialogueState?.pendingOperation;
-  const executedActionTaskIds = new Set<string>();
-  const executedActionBlockIds = new Set<string>();
-  const executedActionRoutineIds = new Set<string>();
-  for (const action of conversationPendingActions) {
-    if (action.status !== "executed" || !isRecord(action.result)) continue;
-    const result = action.result;
-    const task = isRecord(result.task) ? result.task : undefined;
-    if (typeof result.routineId === "string") executedActionRoutineIds.add(result.routineId);
-    if (typeof result.taskId === "string") executedActionTaskIds.add(result.taskId);
-    else if (typeof task?.id === "string") executedActionTaskIds.add(task.id);
-    const block = isRecord(result.calendarBlock) ? result.calendarBlock
-      : isRecord(result.scheduleBlock) ? result.scheduleBlock : undefined;
-    if (typeof result.blockId === "string") executedActionBlockIds.add(result.blockId);
-    else if (typeof block?.id === "string") executedActionBlockIds.add(block.id);
-    if (Array.isArray(result.blocks)) {
-      for (const item of result.blocks) {
-        if (isRecord(item) && typeof item.taskId === "string") executedActionTaskIds.add(item.taskId);
-        if (isRecord(item) && typeof item.id === "string") executedActionBlockIds.add(item.id);
-      }
-    }
-  }
-  const completedDialogueTaskId = persistedDialogueState?.entities.taskId
-    ?? (executedActionTaskIds.size === 1 ? [...executedActionTaskIds][0] : undefined);
-  let completedDialogueBlockId = persistedDialogueState?.entities.calendarBlockId
-    ?? (executedActionBlockIds.size === 1 ? [...executedActionBlockIds][0] : undefined);
-  // Older conversation state versions may retain the verified task ID but
-  // omit its linked block ID. Recover only a single planned block linked to
-  // that exact, verified task; never choose between multiple calendar blocks.
-  const isCalendarTimeFollowUp = isPendingTaskTimeChangeRequest(lastUserText)
-    || (assistantAskedForCalendarTime(boundedHistory) && (hasTimeRangeShape(lastUserText) || isDayPartClarification(lastUserText)))
-    || detectCalendarMutationKind(lastUserText) === "move";
-  if (!completedDialogueBlockId && completedDialogueTaskId && isCalendarTimeFollowUp) {
-    const linkedBlocks = await prisma.scheduleBlock.findMany({
-      where: { userId, taskId: completedDialogueTaskId, status: "planned" },
-      select: { id: true },
-      orderBy: { startsAt: "desc" },
-      take: 2,
-    });
-    if (linkedBlocks.length === 1) completedDialogueBlockId = linkedBlocks[0]!.id;
-  }
-  const completedDialogueRoutineId = persistedDialogueState?.entities.routineId
-    ?? (executedActionRoutineIds.size === 1 ? [...executedActionRoutineIds][0] : undefined);
-
-  // If the user now deletes an already-saved item, first discard any still-
-  // pending schedule edit for that same verified entity so a stale approval
-  // card cannot later move an item the user has asked to remove.
-  if (isPendingActionCancellation(lastUserText)) {
-    const staleScheduleEdits = activePendingConversationActions.filter((action) => {
-      if (action.tool === "update_calendar_block" && completedDialogueBlockId) {
-        return isRecord(action.args) && action.args.blockId === completedDialogueBlockId;
-      }
-      if (action.tool === "update_routine" && completedDialogueRoutineId) {
-        return isRecord(action.args) && action.args.routineId === completedDialogueRoutineId;
-      }
-      return false;
-    });
-    for (const action of staleScheduleEdits) await rejectAction(userId, action.id, action.workspaceId, now);
-  }
-
-  // Once a task has actually been approved, pronoun-based follow-ups are
-  // resolved against the IDs captured from the verified action result. Never
-  // ask the model to guess which task or calendar block "it" refers to.
-  const isVerifiedCalendarMoveRequest = Boolean(completedDialogueBlockId) && detectCalendarMutationKind(lastUserText) === "move";
-  const asksToDeleteVerifiedCalendarBlock = Boolean(completedDialogueBlockId)
-    && !isVerifiedCalendarMoveRequest
-    && /(?:از\s*(?:توی\s*)?تقویم|تقویم).{0,30}(?:حذف|پاک|بردار|لغو)|(?:remove|delete|cancel).{0,25}(?:from|off)\s+(?:the|my)\s+calendar/iu.test(normalizeDialogueText(lastUserText));
-  if (asksToDeleteVerifiedCalendarBlock && completedDialogueBlockId) {
-    const block = await prisma.scheduleBlock.findFirst({ where: { id: completedDialogueBlockId, userId, status: "planned" }, select: { id: true, workspaceId: true, title: true } });
-    if (block) {
-      const queued = await queuePendingAction(userId, block.workspaceId, "delete_calendar_block", { blockId: block.id }, now, true);
-      return {
-        reply: queued.executed ? actionApprovalReply(queued.action, chatLocale) : chatLocale === "fa" ? `حذف بلوک «${block.title}» از تقویم آمادهٔ تأیید است؛ خود تسک حفظ می‌شود. برای اعمال، «تأیید و اجرا» را بزن.` : `Removing "${block.title}" from the calendar is ready for approval; the task itself will remain. Select Approve & apply to continue.`,
-        toolsUsed: ["delete_calendar_block"],
-        pendingActions: await loadActions(userId, [queued.action.id], block.workspaceId),
-        semanticIntent,
-        verifiedEntities: { ...(completedDialogueTaskId ? { taskId: completedDialogueTaskId } : {}), calendarBlockId: block.id },
-      };
-    }
-  }
-
-  if (completedDialogueTaskId && isPendingActionCancellation(lastUserText) && !asksToDeleteVerifiedCalendarBlock && !isVerifiedCalendarMoveRequest) {
-    const task = await prisma.task.findFirst({ where: { id: completedDialogueTaskId }, select: { id: true, title: true, workspaceId: true } });
-    if (task) {
-      try {
-        const access = await getWorkspaceAccess(userId, task.workspaceId);
-        if (access.role !== "guest") {
-          const queued = await queuePendingAction(userId, task.workspaceId, "delete_task", { taskId: task.id }, now, true);
-          return {
-            reply: queued.executed ? actionApprovalReply(queued.action, chatLocale) : chatLocale === "fa" ? `حذف تسک «${task.title}» آمادهٔ تأیید است. تا تأیید تو، تسک و زمان‌بندی آن باقی می‌ماند.` : `Deleting task "${task.title}" is ready for approval. It and its schedule will remain until you approve.`,
-            toolsUsed: ["delete_task"],
-            pendingActions: await loadActions(userId, [queued.action.id], task.workspaceId),
-            semanticIntent,
-            verifiedEntities: { taskId: task.id },
-          };
-        }
-      } catch {
-        // Fall through to the normal safe router when the verified task is no
-        // longer accessible; do not leak whether it exists in another workspace.
-      }
-    }
-  }
-
-  if (completedDialogueRoutineId && isPendingActionCancellation(lastUserText) && !completedDialogueTaskId) {
-    const routine = await prisma.routine.findFirst({ where: { id: completedDialogueRoutineId, userId, isActive: true }, select: { id: true, title: true } });
-    if (routine) {
-      const personalWorkspaceId = await getPersonalWorkspaceId(userId);
-      const queued = await queuePendingAction(userId, personalWorkspaceId, "delete_routine", { routineId: routine.id }, now, true);
-      return {
-        reply: queued.executed ? actionApprovalReply(queued.action, chatLocale) : chatLocale === "fa" ? `بایگانی برنامهٔ تکرارشوندهٔ «${routine.title}» آمادهٔ تأیید است. نوبت‌های آینده و بلوک‌های برنامه‌ریزی‌شده حذف می‌شوند، اما تاریخچهٔ قبلی حفظ می‌شود.` : `Archiving recurring routine "${routine.title}" is ready for approval. Future occurrences and planned calendar blocks will stop, while history is retained.`,
-        toolsUsed: ["delete_routine"],
-        pendingActions: await loadActions(userId, [queued.action.id], personalWorkspaceId),
-        semanticIntent,
-        verifiedEntities: { routineId: routine.id },
-      };
-    }
-  }
-
-  const answeredVerifiedRoutineTimeQuestion = assistantAskedForCalendarTime(boundedHistory)
-    && (hasTimeRangeShape(lastUserText) || isDayPartClarification(lastUserText));
-  const asksToChangeVerifiedRoutine = Boolean(completedDialogueRoutineId)
-    && (isPendingTaskTimeChangeRequest(lastUserText)
-      || answeredVerifiedRoutineTimeQuestion
-      || (persistedDialogueState?.lastQuestion?.expectedSlot === "date_time" && (hasTimeRangeShape(lastUserText) || isDayPartClarification(lastUserText))));
-  if (asksToChangeVerifiedRoutine && completedDialogueRoutineId) {
-    const routine = await prisma.routine.findFirst({
-      where: { id: completedDialogueRoutineId, userId, isActive: true },
-      select: { id: true, title: true, startDate: true, timeOfDay: true, durationMinutes: true },
-    });
-    if (!routine) {
-      return { reply: chatLocale === "fa" ? "برنامهٔ تکرارشوندهٔ قبلی دیگر فعال نیست؛ تغییری اعمال نکردم." : "The previous recurring routine is no longer active; I made no change.", toolsUsed: [], pendingActions: [], semanticIntent };
-    }
-    if (!hasTimeRangeShape(lastUserText) && !isDayPartClarification(lastUserText)) {
-      return {
-        reply: chatLocale === "fa" ? `زمان فعلی «${routine.title}» ${routine.timeOfDay ?? "مشخص نشده"} با مدت ${routine.durationMinutes} دقیقه است. زمان جدید را برای چه روز و چه ساعتی می‌خواهی؟ ساعت شروع و پایان را بگو.` : `The current time for "${routine.title}" is ${routine.timeOfDay ?? "not set"} for ${routine.durationMinutes} minutes. What new start and end times should I use?`,
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-        verifiedEntities: { routineId: routine.id },
-      };
-    }
-    const fallbackDate = zonedTimeToUtc({ year: routine.startDate.getUTCFullYear(), month: routine.startDate.getUTCMonth() + 1, day: routine.startDate.getUTCDate(), hour: 12, minute: 0 }, user.timezone);
-    const calendarTimeInput = applyCalendarDayPartClarification(resolvedCalendarText, lastUserText);
-    const parsedWindow = parseCalendarWindow(calendarTimeInput, now, user.timezone, fallbackDate);
-    if (parsedWindow && "clarification" in parsedWindow) {
-      return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: [], semanticIntent, verifiedEntities: { routineId: routine.id } };
-    }
-    if (parsedWindow && "startsAt" in parsedWindow) {
-      const durationMinutes = Math.round((parsedWindow.endsAt.getTime() - parsedWindow.startsAt.getTime()) / 60_000);
-      if (durationMinutes < 1 || durationMinutes > 720) {
-        return { reply: chatLocale === "fa" ? "مدت هر نوبت باید بین ۱ دقیقه تا ۱۲ ساعت باشد." : "Each occurrence must be between 1 minute and 12 hours.", toolsUsed: [], pendingActions: [], semanticIntent, verifiedEntities: { routineId: routine.id } };
-      }
-      const timeOfDay = toLocalIsoDateTime(parsedWindow.startsAt, user.timezone).slice(11, 16);
-      const personalWorkspaceId = await getPersonalWorkspaceId(userId);
-      const queued = await queuePendingAction(userId, personalWorkspaceId, "update_routine", {
-        routineId: routine.id,
-        updates: { timeOfDay, durationMinutes },
-      }, now, true);
-      return {
-        reply: queued.executed ? actionApprovalReply(queued.action, chatLocale) : chatLocale === "fa" ? `تغییر زمان برنامهٔ «${routine.title}» به ${timeOfDay} با مدت ${durationMinutes} دقیقه آمادهٔ تأیید است. نوبت‌های آینده پس از تأیید دوباره زمان‌بندی می‌شوند.` : `Updating "${routine.title}" to ${timeOfDay} for ${durationMinutes} minutes is ready for approval. Future occurrences will be rescheduled after approval.`,
-        toolsUsed: ["update_routine"],
-        pendingActions: await loadActions(userId, [queued.action.id], personalWorkspaceId),
-        semanticIntent,
-        verifiedEntities: { routineId: routine.id },
-      };
-    }
-  }
-
-  const answeredVerifiedScheduleTimeQuestion = assistantAskedForCalendarTime(boundedHistory)
-    && (hasTimeRangeShape(lastUserText) || isDayPartClarification(lastUserText));
-  const asksToChangeVerifiedSchedule = Boolean(completedDialogueBlockId)
-    && (isPendingTaskTimeChangeRequest(lastUserText)
-      || isVerifiedCalendarMoveRequest
-      || answeredVerifiedScheduleTimeQuestion
-      || (persistedDialogueState?.lastQuestion?.expectedSlot === "date_time" && (hasTimeRangeShape(lastUserText) || isDayPartClarification(lastUserText))));
-  if (asksToChangeVerifiedSchedule && completedDialogueBlockId) {
-    const block = await prisma.scheduleBlock.findFirst({
-      where: { id: completedDialogueBlockId, userId, status: "planned" },
-      select: { id: true, workspaceId: true, title: true, startsAt: true, endsAt: true },
-    });
-    if (!block) {
-      return {
-        reply: chatLocale === "fa" ? "بلوک تقویم قبلی را با شناسهٔ ثبت‌شده پیدا نکردم؛ برای جلوگیری از تغییر اشتباه، چیزی را جابه‌جا نکردم. عنوان و زمان فعلی آن را بگو تا دوباره بررسی کنم." : "I could not find the previously verified calendar block, so I made no change. Tell me its title and current time so I can verify it again.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-    if (!hasTimeRangeShape(lastUserText) && !isDayPartClarification(lastUserText)) {
-      if (isVerifiedCalendarMoveRequest) {
-        const target = parseDateOnlyDueAt(lastUserText, now, user.timezone);
-        if (target) {
-          const targetDate = toLocalIsoDate(target, user.timezone);
-          const queued = await queuePendingAction(userId, block.workspaceId, "update_calendar_block", { blockId: block.id, targetDate }, now, true);
-          return {
-            reply: queued.executed ? actionApprovalReply(queued.action, chatLocale) : chatLocale === "fa" ? `انتقال «${block.title}» به ${targetDate} با حفظ ساعت فعلی آمادهٔ تأیید است.` : `Moving "${block.title}" to ${targetDate} while preserving its current time is ready for approval.`,
-            toolsUsed: ["update_calendar_block"],
-            pendingActions: await loadActions(userId, [queued.action.id], block.workspaceId),
-            semanticIntent,
-            verifiedEntities: { ...(completedDialogueTaskId ? { taskId: completedDialogueTaskId } : {}), calendarBlockId: block.id },
-          };
-        }
-        return {
-          reply: chatLocale === "fa" ? `می‌خواهی «${block.title}» را به چه روزی منتقل کنم؟ ساعت فعلی حفظ می‌شود.` : `What day should I move "${block.title}" to? Its current time will be preserved.`,
-          toolsUsed: [],
-          pendingActions: [],
-          semanticIntent,
-          verifiedEntities: { ...(completedDialogueTaskId ? { taskId: completedDialogueTaskId } : {}), calendarBlockId: block.id },
-        };
-      }
-      const currentRange = formatCalendarRange(block.startsAt, block.endsAt, chatLocale, user.timezone);
-      return {
-        reply: chatLocale === "fa" ? `زمان فعلی «${block.title}» ${currentRange} است. زمان جدید را برای چه روز و چه ساعتی می‌خواهی؟ ساعت شروع و پایان را بگو؛ اگر روزی مشخص نکنی، تاریخ فعلی حفظ می‌شود.` : `The current time for "${block.title}" is ${currentRange}. What day and new start/end times should I use? If you do not specify another day, I will keep the current date.`,
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-        verifiedEntities: { ...(completedDialogueTaskId ? { taskId: completedDialogueTaskId } : {}), calendarBlockId: block.id },
-      };
-    }
-    const calendarTimeInput = applyCalendarDayPartClarification(resolvedCalendarText, lastUserText);
-    const parsedWindow = parseCalendarWindow(calendarTimeInput, now, user.timezone, block.startsAt);
-    if (parsedWindow && "clarification" in parsedWindow) {
-      return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: [], semanticIntent, verifiedEntities: { ...(completedDialogueTaskId ? { taskId: completedDialogueTaskId } : {}), calendarBlockId: block.id } };
-    }
-    if (parsedWindow && "startsAt" in parsedWindow) {
-      const queued = await queuePendingAction(userId, block.workspaceId, "update_calendar_block", {
-        blockId: block.id,
-        startsAt: parsedWindow.startsAt.toISOString(),
-        endsAt: parsedWindow.endsAt.toISOString(),
-      }, now, true);
-      const range = formatCalendarRange(parsedWindow.startsAt, parsedWindow.endsAt, chatLocale, user.timezone);
-      return {
-        reply: queued.executed ? actionApprovalReply(queued.action, chatLocale) : chatLocale === "fa" ? `انتقال «${block.title}» به ${range} آمادهٔ تأیید است. تا وقتی تأیید نکنی، زمان قبلی در تقویم باقی می‌ماند.` : `Moving "${block.title}" to ${range} is ready for approval. The old time remains until you approve.`,
-        toolsUsed: ["update_calendar_block"],
-        pendingActions: await loadActions(userId, [queued.action.id], block.workspaceId),
-        semanticIntent,
-        verifiedEntities: { ...(completedDialogueTaskId ? { taskId: completedDialogueTaskId } : {}), calendarBlockId: block.id },
-      };
-    }
-  }
-
-  // Repeated personal time blocks are represented by a Routine, not by
-  // pretending that one task record is seven independent tasks. The existing
-  // routine engine creates dated occurrences and calendar blocks for the
-  // requested range, with conflict checks and the normal approval lifecycle.
-  // v18.92: an approval answer («تایید میدم بذارش تو برنامم») to a routine
-  // that was already specified conversationally must not re-ask for the
-  // time range — when no window parses from the current turn, fall through
-  // to the model loop, which has the dialogue slots and full toolbox.
-  const routineWindowProbe = parseCalendarWindow(resolvedCalendarText, now, user.timezone, now);
-  const affirmationWithoutRoutineWindow = isAffirmativeReply(lastUserText)
-    && (!routineWindowProbe || "clarification" in routineWindowProbe);
-  if (isDeterministicRecurringRoutineRequest(routingContextText) && !affirmationWithoutRoutineWindow) {
-    const cleanRoutineTitle = (value?: string) => value
-      ?.replace(/^(?:(?:به|با)\s*)?(?:عنوان|موضوع)\s*/iu, "")
-      .replace(/^(?:برنامه|زمان|وقت|بازه)\s+/u, "")
-      .trim();
-    // Title recovery (v18.92): multi-turn routine creation asks for the name
-    // conversationally (model turn), so the deterministic extractor over the
-    // routing context loses it — the user answered «ورزش32» two turns ago and
-    // the approval turn must not ask again. Recover, in order: an explicit
-    // "اسمش/عنوانش X" mention, persisted dialogue title slots, then the short
-    // user reply that followed an assistant name/title question in history.
-    const explicitNameMention = /(?:اسمش|عنوانش|به\s*نام|با\s*عنوان)\s*([^\n,؛.!؟]+)/iu.exec(routingContextText)?.[1];
-    const historyTitleAnswer = (() => {
-      for (let i = boundedHistory.length - 1; i > 0 && i >= boundedHistory.length - 10; i--) {
-        const message = boundedHistory[i]!;
-        if (message.role !== "user") continue;
-        const previous = boundedHistory[i - 1];
-        if (!previous || previous.role !== "assistant") return undefined;
-        if (!/(اسم|عنوان|نام|بنمایم|what should i|call it|name (?:it|the))/iu.test(previous.content)) continue;
-        const answer = message.content.trim().replace(/^[«"']+|[»"']+$/gu, "").trim();
-        if (!answer || answer.length > 40) return undefined;
-        if (containsTimeRange(answer) || hasTimeRangeShape(answer)) return undefined;
-        if (isAffirmativeReply(answer) || isPendingActionCancellation(answer)) return undefined;
-        if (/(?:ساعت|دقیقه|صبح|عصر|شب|فردا|امروز)/u.test(answer)) return undefined;
-        return answer;
-      }
-      return undefined;
-    })();
-    const title = cleanRoutineTitle(extractTaskTitle(routingContextText) ?? extractCalendarBlockTitle(routingContextText))
-      || cleanRoutineTitle(explicitNameMention)
-      || cleanRoutineTitle(persistedDialogueState?.slots.title?.value)
-      || cleanRoutineTitle(persistedDialogueState?.slots.calendarTitle?.value)
-      || cleanRoutineTitle(persistedDialogueState?.slots.taskTitle?.value)
-      || cleanRoutineTitle(historyTitleAnswer);
-    if (!title) {
-      return {
-        reply: chatLocale === "fa" ? "حتماً. عنوان برنامهٔ تکرارشونده چه باشد؟" : "Sure. What should I call the recurring activity?",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-    // "this week" supplies a grounded date window even when no individual
-    // weekday is named; use the current local day as the first occurrence.
-    // Use the trusted, normalized time slot when conversation understanding
-    // has resolved a colloquial day-part. The raw user wording remains the
-    // source for title/date evidence; only the time range is normalized.
-    const parsedWindow = parseCalendarWindow(resolvedCalendarText, now, user.timezone, now);
-    if (!parsedWindow) {
-      return {
-        reply: chatLocale === "fa" ? "برای برنامهٔ تکرارشونده، بازهٔ شروع و پایان را دقیق بگو؛ مثلاً هر شب از ۲۲:۰۰ تا ۲۳:۰۰." : "Please provide an exact start/end time range for the recurring activity, for example every night from 22:00 to 23:00.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-    if ("clarification" in parsedWindow) {
-      return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: [], semanticIntent };
-    }
-    const durationMinutes = Math.round((parsedWindow.endsAt.getTime() - parsedWindow.startsAt.getTime()) / 60_000);
-    if (durationMinutes < 1 || durationMinutes > 720) {
-      return {
-        reply: chatLocale === "fa" ? "مدت هر نوبت باید بین ۱ دقیقه تا ۱۲ ساعت باشد. بازهٔ دقیق‌تری مشخص کن." : "Each occurrence must be between 1 minute and 12 hours. Please provide a shorter time range.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-    const today = localDate(now, user.timezone);
-    const weekOffset = (today.weekday - preferences.weekStartsOn + 7) % 7;
-    const daysUntilWeekEnd = 6 - weekOffset;
-    const weekEnd = addDays(today, daysUntilWeekEnd);
-    const requestedLocalDate = toLocalIsoDateTime(parsedWindow.startsAt, user.timezone).slice(0, 10);
-    const nextLocalDay = addDays(today, 1);
-    const nextLocalDate = `${nextLocalDay.year}-${String(nextLocalDay.month).padStart(2, "0")}-${String(nextLocalDay.day).padStart(2, "0")}`;
-    const startDate = parsedWindow.startsAt > now ? requestedLocalDate : nextLocalDate;
-    const endDate = `${weekEnd.year}-${String(weekEnd.month).padStart(2, "0")}-${String(weekEnd.day).padStart(2, "0")}`;
-    if (startDate > endDate) {
-      return {
-        reply: chatLocale === "fa" ? "برای این هفته زمان آینده‌ای در این بازه باقی نمانده است. می‌توانم برنامه را از هفتهٔ بعد شروع کنم." : "There are no future occurrences left this week at that time. I can start the recurring activity next week instead.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-    const timeOfDay = toLocalIsoDateTime(parsedWindow.startsAt, user.timezone).slice(11, 16);
-    const personalWorkspaceId = await getPersonalWorkspaceId(userId);
-    const queued = await queuePendingAction(userId, personalWorkspaceId, "create_routine", {
-      title,
-      frequency: "daily",
-      interval: 1,
-      weekdays: [],
-      startDate,
-      endDate,
-      timeOfDay,
-      durationMinutes,
-      isActive: true,
-    }, now, true);
-    return {
-      reply: queued.executed ? actionApprovalReply(queued.action, chatLocale) : chatLocale === "fa"
-        ? `برنامهٔ تکرارشوندهٔ «${title}» هر روز از ${timeOfDay} به مدت ${durationMinutes} دقیقه تا پایان هفته آمادهٔ تأیید است. این مورد به‌صورت برنامهٔ تکرارشونده در تقویم ثبت می‌شود، نه چند تسک جداگانه. هنوز هیچ نوبتی ساخته نشده؛ برای ثبت، «تأیید و اجرا» را بزن.`
-        : `The recurring activity "${title}" is ready for approval every day at ${timeOfDay} for ${durationMinutes} minutes through the end of this week. It will be a recurring calendar routine, not separate task records. Nothing has been created yet; select Approve & apply to continue.`,
-      toolsUsed: ["create_routine"],
-      pendingActions: await loadActions(userId, [queued.action.id], personalWorkspaceId),
-      semanticIntent,
-    };
-  }
-
-  const hasCompletedCalendarAction = completedDialogueOperation?.tool === "commit_schedule"
-    || (completedDialogueOperation?.tool === "create_task" && Boolean(completedDialogueBlockId));
-  if (activePendingConversationActions.length === 0
-    && isAffirmativeReply(lastUserText)
-    && assistantAskedForFinalApproval(boundedHistory)
-    && completedDialogueOperation?.status === "executed"
-    && hasCompletedCalendarAction
-    && (completedDialogueBlockId || completedDialogueTaskId)) {
-    const confirmedBlock = await prisma.scheduleBlock.findFirst({
-      where: completedDialogueBlockId
-        ? { id: completedDialogueBlockId, userId, status: "planned" }
-        : { userId, taskId: completedDialogueTaskId!, status: "planned" },
-      orderBy: { startsAt: "desc" },
-      select: { id: true, title: true, startsAt: true, endsAt: true },
-    });
-    if (confirmedBlock) {
-      const range = formatCalendarRange(confirmedBlock.startsAt, confirmedBlock.endsAt, chatLocale, user.timezone);
-      return {
-        reply: chatLocale === "fa"
-          ? `بله، تأیید قبلی ثبت شده و «${confirmedBlock.title}» برای ${range} در تقویم NEXORA ذخیره شده است.`
-          : `Yes, the approval was recorded and "${confirmedBlock.title}" for ${range} is saved in the NEXORA calendar.`,
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-        verifiedEntities: { ...(completedDialogueTaskId ? { taskId: completedDialogueTaskId } : {}), calendarBlockId: confirmedBlock.id },
-      };
-    }
-    return {
-      reply: chatLocale === "fa"
-        ? "تأیید ثبت شده، اما هنوز بلوک تقویم را در داده‌های ذخیره‌شده پیدا نکردم؛ بنابراین موفقیت ثبت را تأیید نمی‌کنم. لطفاً وضعیت اقدام را در بررسی اقدامات بازبینی کن."
-        : "The approval is recorded, but I could not verify a persisted calendar block, so I cannot confirm that it was saved. Please review the action status.",
-      toolsUsed: [],
-      pendingActions: [],
-      semanticIntent,
-      verifiedEntities: { ...(completedDialogueTaskId ? { taskId: completedDialogueTaskId } : {}), ...(completedDialogueBlockId ? { calendarBlockId: completedDialogueBlockId } : {}) },
-    };
-  }
-  if (!isDistinctTaskCreation && fallbackPendingTaskActions.length > 1 && (isCalendarAttachmentRequest(lastUserText) || isTaskReference(lastUserText))) {
-    const titles = fallbackPendingTaskActions.map((action) => parsePendingTaskArgs(action)?.title).filter((title): title is string => Boolean(title));
-    return {
-      reply: chatLocale === "fa"
-        ? `چند تسک در انتظار تأیید وجود دارد (${titles.join("، ")}). مشخص کن کدام‌یک را به تقویم اضافه کنم؟`
-        : `There are multiple pending tasks (${titles.join(", ")}). Which one should I add to the calendar?`,
-      toolsUsed: [],
-      pendingActions: await loadActions(userId, fallbackPendingTaskActions.map((action) => action.id), workspaceId),
-      semanticIntent,
-    };
-  }
-  if (!modelBlocksUnconfirmedWrite && pendingTaskAction) {
-    const pendingTaskArgs = parsePendingTaskArgs(pendingTaskAction);
-    if (pendingTaskArgs) {
-      const titleCorrection = trustedConversationUnderstanding?.slots.taskTitle;
-      const titleCorrectionIsFromLatestTurn = Boolean(
-        titleCorrection
-        && (dialogueFrame.turnKind === "correction" || dialogueStateForUnderstanding?.lastQuestion?.expectedSlot === "title")
-        && normalizeDialogueText(lastUserText).includes(normalizeDialogueText(titleCorrection.evidence)),
-      );
-      if (titleCorrection && titleCorrectionIsFromLatestTurn && titleCorrection.value !== pendingTaskArgs.title) {
-        const updated = await prisma.$transaction(async (tx) => {
-          await lockUserMutation(tx, userId);
-          return tx.aiPendingAction.updateMany({
-            where: { id: pendingTaskAction.id, userId, workspaceId: pendingTaskAction.workspaceId, status: "pending", expiresAt: { gt: now } },
-            data: { args: JSON.parse(JSON.stringify({ ...pendingTaskArgs, title: titleCorrection.value })) as Prisma.InputJsonValue },
-          });
-        });
-        if (updated.count === 1) {
-          return {
-            reply: chatLocale === "fa"
-              ? `عنوان تسک را به «${titleCorrection.value}» اصلاح کردم و زمان‌بندی قبلی را حفظ کردم. نسخهٔ اصلاح‌شده برای تأیید آماده است؛ هنوز تغییری اجرا نشده است.`
-              : `I changed the task title to "${titleCorrection.value}" and kept its existing schedule. The corrected action is ready for approval; nothing has been executed yet.`,
-            toolsUsed: [],
-            pendingActions: await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId),
-            semanticIntent,
-          };
-        }
-        return {
-          reply: chatLocale === "fa"
-            ? "این اقدام هم‌زمان تغییر کرده یا منقضی شده است؛ برای جلوگیری از بازنویسی تغییر جدید، عنوان را اصلاح نکردم."
-            : "This action changed or expired, so I did not overwrite a newer update.",
-          toolsUsed: [],
-          pendingActions: [],
-          semanticIntent,
-        };
-      }
-      const existingStart = pendingTaskArgs.startAt ?? pendingTaskArgs.calendarBlock?.startsAt;
-      const existingEnd = pendingTaskArgs.dueAt ?? pendingTaskArgs.calendarBlock?.endsAt;
-      const hasConflictingTimeContext = hasConflictingNoonRange(resolvedCalendarText)
-        || hasLegacyConflictingNoonClarification(boundedHistory, pendingTaskArgs.title);
-      const assistantAskedCalendarConfirmation = assistantAskedToConfirmCalendar(boundedHistory);
-      const shouldAttachCalendar = (isAffirmativeReply(lastUserText) || isTaskReference(lastUserText)) && assistantAskedCalendarConfirmation;
-      const asksForSameTask = isTaskReference(lastUserText) && assistantAskedForCalendarTime(boundedHistory);
-      const asksToAddCalendar = isCalendarAttachmentRequest(lastUserText);
-      const shouldAutoAttachCalendar = asksToAddCalendar && !hasConflictingTimeContext;
-      const asksForSameTime = /(?:همین\s*ساعت|همون\s*ساعت|همان\s*ساعت|same\s+time|same\s+hour)/iu.test(normalizeDialogueText(lastUserText));
-      const pendingCalendarMutation = detectCalendarMutationKind(lastUserText);
-      const asksToMovePendingSchedule = pendingCalendarMutation === "move";
-      const asksToChangePendingTaskTime = isPendingTaskTimeChangeRequest(lastUserText);
-      if (asksToChangePendingTaskTime && existingStart && existingEnd) {
-        const parsedWindow = parseCalendarWindow(lastUserText, now, user.timezone, existingStart);
-        if (parsedWindow && "clarification" in parsedWindow) {
-          return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId), semanticIntent };
-        }
-        if (parsedWindow && "startsAt" in parsedWindow) {
-          const nextArgs = {
-            ...pendingTaskArgs,
-            startAt: parsedWindow.startsAt,
-            dueAt: parsedWindow.endsAt,
-            ...(pendingTaskArgs.calendarBlock ? { calendarBlock: { startsAt: parsedWindow.startsAt.toISOString(), endsAt: parsedWindow.endsAt.toISOString() } } : {}),
-          };
-          const updated = await updatePendingActionArgs(userId, pendingTaskAction, nextArgs, now);
-          if (updated.count === 1) {
-            const range = formatCalendarRange(parsedWindow.startsAt, parsedWindow.endsAt, chatLocale, user.timezone);
-            return {
-              reply: chatLocale === "fa"
-                ? `زمان تسک «${pendingTaskArgs.title}» به ${range} تغییر کرد و همان اقدام قبلی به‌روزرسانی شد. هنوز چیزی ثبت نشده؛ نسخهٔ جدید را تأیید کن.`
-                : `I updated the existing pending action for "${pendingTaskArgs.title}" to ${range}. Nothing has been saved yet; approve the revised action to apply it.`,
-              toolsUsed: [],
-              pendingActions: await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId),
-              semanticIntent,
-            };
-          }
-          return {
-            reply: chatLocale === "fa" ? "این درخواست هم‌زمان تغییر کرده یا منقضی شده است؛ زمان را تغییر ندادم." : "This action changed or expired; I did not change its time.",
-            toolsUsed: [],
-            pendingActions: [],
-            semanticIntent,
-          };
-        }
-        return {
-          reply: chatLocale === "fa"
-            ? `بازهٔ فعلی تسک «${pendingTaskArgs.title}» ${formatCalendarRange(existingStart, existingEnd, chatLocale, user.timezone)} است. زمان جدید را برای چه روز و چه ساعتی می‌خواهی؟ ساعت شروع و پایان را بگو.`
-            : `The current time for "${pendingTaskArgs.title}" is ${formatCalendarRange(existingStart, existingEnd, chatLocale, user.timezone)}. What new date and start/end times should I use?`,
-          toolsUsed: [],
-          pendingActions: await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId),
-          semanticIntent,
-        };
-      }
-      if (pendingTaskAction && isCalendarStillOldTimeReport(lastUserText)) {
-        return {
-          reply: chatLocale === "fa"
-            ? "این تسک هنوز فقط در انتظار تأیید است؛ تا وقتی نسخهٔ جدید را تأیید نکنی، هیچ تغییری در تقویم اعمال نمی‌شود. اگر یک بلوک قدیمیِ ثبت‌شده برای همین تسک وجود دارد، می‌توانم همان بلوک را جداگانه بررسی و جابه‌جا کنم."
-            : "This task is still only awaiting approval. The calendar will not change until you approve the revised action. If an older saved block exists for this task, I can verify and move that exact block separately.",
-          toolsUsed: [],
-          pendingActions: await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId),
-          semanticIntent,
-        };
-      }
-      if (pendingTaskArgs.calendarBlock && pendingCalendarMutation === "delete") {
-        const nextArgs = { ...pendingTaskArgs };
-        delete nextArgs.calendarBlock;
-        const updated = await updatePendingActionArgs(userId, pendingTaskAction, nextArgs, now);
-        if (updated.count === 1) {
-          return {
-            reply: chatLocale === "fa"
-              ? `بلوک تقویم از عملیات در انتظار تأیید حذف شد؛ خود تسک «${pendingTaskArgs.title}» و موعد آن حفظ می‌شود. برای ثبت تسک بدون بلوک تقویم، «تأیید و اجرا» را بزن.`
-              : `The calendar block was removed from the pending action. Task "${pendingTaskArgs.title}" and its due time will be kept. Approve to create the task without a calendar block.`,
-            toolsUsed: [],
-            pendingActions: await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId),
-            semanticIntent,
-          };
-        }
-        return {
-          reply: chatLocale === "fa" ? "عملیات در انتظار تأیید تغییر کرده یا منقضی شده است؛ تغییری اعمال نکردم." : "The pending action changed or expired; I made no change.",
-          toolsUsed: [],
-          pendingActions: [],
-          semanticIntent,
-        };
-      }
-      const requestedTargetDate = (asksForSameTime || asksToMovePendingSchedule)
-        ? inferCalendarMutationTargetDate({
-            contextText,
-            lastUserText,
-            now,
-            timezone: user.timezone,
-            affirmativeReply: false,
-          })
-        : undefined;
-      if (existingStart && existingEnd && requestedTargetDate && (isTaskReference(lastUserText) || pendingTaskArgs.calendarBlock || asksToAddCalendar || asksToMovePendingSchedule)) {
-        const moved = moveLocalTimeRangeToDate(existingStart, existingEnd, requestedTargetDate, user.timezone);
-        const nextArgs = {
-          ...pendingTaskArgs,
-          startAt: moved.startsAt,
-          dueAt: moved.endsAt,
-          ...(pendingTaskArgs.calendarBlock || asksToAddCalendar ? { calendarBlock: { startsAt: moved.startsAt.toISOString(), endsAt: moved.endsAt.toISOString() } } : {}),
-        };
-        const updated = await updatePendingActionArgs(userId, pendingTaskAction, nextArgs, now);
-        if (updated.count === 1) {
-          const pending = await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId);
-          const range = formatCalendarRange(moved.startsAt, moved.endsAt, chatLocale, user.timezone);
-          return {
-            reply: chatLocale === "fa"
-              ? `زمان تسک «${pendingTaskArgs.title}» با حفظ ساعت قبلی به ${range} تغییر کرد${pendingTaskArgs.calendarBlock || asksToAddCalendar ? " و بلوک تقویم آن هم به‌روزرسانی شد" : ""}. تغییر آمادهٔ تأیید است؛ هنوز ذخیره نشده است.`
-              : `The time for "${pendingTaskArgs.title}" was moved to ${range} while preserving the original clock time${pendingTaskArgs.calendarBlock || asksToAddCalendar ? ", including its calendar block" : ""}. The change is ready for approval and has not been saved.`,
-            toolsUsed: [],
-            pendingActions: pending,
-            semanticIntent,
-          };
-        }
-        return {
-          reply: chatLocale === "fa" ? "این تسک هم‌زمان تغییر کرده یا منقضی شده است؛ تغییری اعمال نکردم. وضعیت را در مرکز بررسی تغییرات بررسی کن." : "This task action changed or expired; I made no change. Check Action review.",
-          toolsUsed: [],
-          pendingActions: [],
-          semanticIntent,
-        };
-      }
-
-      if (pendingTaskArgs.calendarBlock && (asksToAddCalendar || asksForSameTask || shouldAttachCalendar || isAffirmativeReply(lastUserText))) {
-        const pending = await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId);
-        return {
-          reply: chatLocale === "fa"
-            ? `ثبت تسک «${pendingTaskArgs.title}» و بلوک تقویم آن از قبل در یک عملیات آمادهٔ تأیید است. برای اجرای هر دو، در «مرکز بررسی تغییرات» «تأیید و اجرا» را بزن.`
-            : `Task "${pendingTaskArgs.title}" and its linked calendar block are already prepared as one approval action. Select Approve & apply in Action review to execute both.`,
-          toolsUsed: [],
-          pendingActions: pending,
-          semanticIntent,
-        };
-      }
-
-      if ((shouldAttachCalendar || shouldAutoAttachCalendar) && existingStart && existingEnd) {
-        const nextArgs = {
-          ...pendingTaskArgs,
-          startAt: existingStart,
-          dueAt: existingEnd,
-          calendarBlock: { startsAt: existingStart.toISOString(), endsAt: existingEnd.toISOString() },
-        };
-        const updated = await updatePendingActionArgs(userId, pendingTaskAction, nextArgs, now);
-        if (updated.count === 1) {
-          const pending = await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId);
-          const range = formatCalendarRange(existingStart, existingEnd, chatLocale, user.timezone);
-          return {
-            reply: chatLocale === "fa"
-              ? `تسک «${pendingTaskArgs.title}» همراه با ثبت در تقویم برای ${range} آمادهٔ تأیید نهایی است. هنوز هیچ تغییری اعمال نشده؛ در «مرکز بررسی تغییرات» روی «تأیید و اجرا» بزن.`
-              : `Task "${pendingTaskArgs.title}" and its calendar block for ${range} are ready for final approval. Nothing has been applied yet; select Approve & apply in Action review.`,
-            toolsUsed: [],
-            pendingActions: pending,
-            semanticIntent,
-          };
-        }
-        return {
-          reply: chatLocale === "fa"
-            ? "این عملیات هم‌زمان تغییر کرده یا منقضی شده است؛ برای جلوگیری از ثبت تکراری، عملیات جدیدی نساختم. وضعیت را در مرکز بررسی تغییرات بررسی کن."
-            : "This action changed or expired while being updated. I did not create a duplicate; check its status in Action review.",
-          toolsUsed: [],
-          pendingActions: [],
-          semanticIntent,
-        };
-      }
-
-      if ((asksToAddCalendar && (hasConflictingTimeContext || !existingStart || !existingEnd) || asksForSameTask) && !shouldAttachCalendar && !shouldAutoAttachCalendar) {
-        const pending = await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId);
-        if (existingStart && existingEnd) {
-          const range = formatCalendarRange(existingStart, existingEnd, chatLocale, user.timezone);
-          return {
-            reply: chatLocale === "fa"
-              ? `برای تسک «${pendingTaskArgs.title}»، بازهٔ ثبت‌شده ${range} است. همین بازه را به تقویم هم اضافه کنم؟`
-              : `The saved time for "${pendingTaskArgs.title}" is ${range}. Should I add this same time to the calendar too?`,
-            toolsUsed: [],
-            pendingActions: pending,
-            semanticIntent,
-          };
-        }
-        return {
-          reply: chatLocale === "fa"
-            ? `تسک «${pendingTaskArgs.title}» هنوز زمان مشخصی ندارد. چه روز و چه ساعتی را برای قرار دادن آن در تقویم در نظر داری؟`
-            : `Task "${pendingTaskArgs.title}" has no scheduled time yet. What day and time should I put on the calendar?`,
-          toolsUsed: [],
-          pendingActions: pending,
-          semanticIntent,
-        };
-      }
-
-      // If the user supplies a concrete time in response to the calendar
-      // question, update the existing task action and keep one approval step.
-      if (assistantAskedForCalendarTime(boundedHistory)) {
-        const calendarTimeInput = applyCalendarDayPartClarification(resolvedCalendarText, lastUserText);
-        const parsedWindow = parseCalendarWindow(calendarTimeInput, now, user.timezone, existingStart);
-        if (parsedWindow && "clarification" in parsedWindow) {
-          const pending = await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId);
-          return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: pending, semanticIntent };
-        }
-        if (!parsedWindow) {
-          const pending = await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId);
-          return {
-            reply: chatLocale === "fa"
-              ? "لطفاً روز و بازهٔ دقیق را مشخص کن؛ مثلاً «فردا ساعت ۱۸:۰۰ تا ۱۹:۰۰»."
-              : "Please provide the exact day and time range, for example: tomorrow from 18:00 to 19:00.",
-            toolsUsed: [],
-            pendingActions: pending,
-            semanticIntent,
-          };
-        }
-        if (parsedWindow && "startsAt" in parsedWindow) {
-          const nextArgs = {
-            ...pendingTaskArgs,
-            startAt: parsedWindow.startsAt,
-            dueAt: parsedWindow.endsAt,
-            calendarBlock: { startsAt: parsedWindow.startsAt.toISOString(), endsAt: parsedWindow.endsAt.toISOString() },
-          };
-          const updated = await updatePendingActionArgs(userId, pendingTaskAction, nextArgs, now);
-          if (updated.count === 1) {
-            const pending = await loadActions(userId, [pendingTaskAction.id], pendingTaskAction.workspaceId);
-            const range = formatCalendarRange(parsedWindow.startsAt, parsedWindow.endsAt, chatLocale, user.timezone);
-            return {
-              reply: chatLocale === "fa"
-                ? `زمان تسک «${pendingTaskArgs.title}» به ${range} تنظیم شد و ثبت تسک و بلوک تقویم با هم برای تأیید آماده‌اند. هنوز چیزی ثبت نشده؛ در «مرکز بررسی تغییرات» «تأیید و اجرا» را بزن.`
-                : `Task "${pendingTaskArgs.title}" is set for ${range}. Task creation and the linked calendar block are ready for one approval. Nothing has been saved yet.`,
-              toolsUsed: [],
-              pendingActions: pending,
-              semanticIntent,
-            };
-          }
-          return {
-            reply: chatLocale === "fa"
-              ? "این عملیات هم‌زمان تغییر کرده یا منقضی شده است؛ برای جلوگیری از ثبت تکراری، عملیات جدیدی نساختم. وضعیت را در مرکز بررسی تغییرات بررسی کن."
-              : "This action changed or expired while being updated. I did not create a duplicate; check its status in Action review.",
-            toolsUsed: [],
-            pendingActions: [],
-            semanticIntent,
-          };
-        }
-      }
-    }
-  }
-
-  // Repair legacy conversations where a timed task was already approved and
-  // persisted without its linked calendar block. Prefer the durable dialogue
-  // entity; if a legacy conversation has no state row yet, recover the ID only
-  // from a unique, executed create_task action explicitly referenced by this
-  // conversation's persisted assistant messages. Never use a model-supplied ID
-  // or a fuzzy title match.
-  const executedTaskIds = [...new Set(conversationPendingActions
-    .filter((action) => action.tool === "create_task" && action.status === "executed")
-    .map((action) => {
-      if (!isRecord(action.result)) return undefined;
-      if (typeof action.result.taskId === "string") return action.result.taskId;
-      const taskResult = isRecord(action.result.task) ? action.result.task : undefined;
-      return typeof taskResult?.id === "string" ? taskResult.id : undefined;
-    })
-    .filter((id): id is string => typeof id === "string"))];
-  const verifiedRepairTaskId = persistedDialogueState?.entities.taskId
-    ?? (executedTaskIds.length === 1 ? executedTaskIds[0] : undefined);
-  if (!pendingTaskAction && isCalendarMissingReport(lastUserText) && verifiedRepairTaskId) {
-    const task = await prisma.task.findFirst({
-      where: {
-        id: verifiedRepairTaskId,
-        OR: [
-          { userId, workspace: { type: "personal", ownerId: userId } },
-          { assigneeId: userId, workspace: { type: "team", members: { some: { userId, role: { not: "guest" } } } } },
-        ],
-      },
-      select: { id: true, title: true, startAt: true, dueAt: true, workspaceId: true, status: true },
-    });
-    if (!task) {
-      return {
-        reply: chatLocale === "fa"
-          ? "تسک قبلی را در فضاهای کاری مجاز پیدا نکردم؛ برای جلوگیری از تغییر اشتباه، چیزی به تقویم اضافه نکردم. عنوان تسک را بگو تا دقیق بررسی کنم."
-          : "I could not find the previous task in a workspace you can access, so I made no calendar change. Tell me its title and I will verify it.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-
-    const existingBlock = await prisma.scheduleBlock.findFirst({
-      where: { userId, taskId: task.id, status: { in: ["planned", "completed"] } },
-      orderBy: { startsAt: "desc" },
-      select: { id: true, title: true, startsAt: true, endsAt: true, status: true },
-    });
-    if (existingBlock) {
-      const range = formatCalendarRange(existingBlock.startsAt, existingBlock.endsAt, chatLocale, user.timezone);
-      return {
-        reply: chatLocale === "fa"
-          ? `بلوک «${existingBlock.title}» برای تسک «${task.title}» از قبل در تقویم NEXORA ثبت شده است (${range}). برای جلوگیری از ایجاد مورد تکراری، بلوک دیگری نساختم. اگر هنوز در صفحه تقویم نمی‌بینی، صفحه را تازه‌سازی کن و فضای کاری و هفته درست را بررسی کن.`
-          : `The calendar block for "${task.title}" is already saved in NEXORA (${range}). I did not create a duplicate. If it is not visible, refresh the calendar and check the selected workspace and week.`,
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-        verifiedEntities: { taskId: task.id, calendarBlockId: existingBlock.id },
-      };
-    }
-
-    if (task.status !== "todo" && task.status !== "in_progress") {
-      return {
-        reply: chatLocale === "fa"
-          ? `تسک «${task.title}» در وضعیت قابل زمان‌بندی نیست؛ وضعیت فعلی آن ${task.status} است و بلوک جدیدی به تقویم اضافه نکردم.`
-          : `Task "${task.title}" is not schedulable in its current status (${task.status}); I did not add a calendar block.`,
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-        verifiedEntities: { taskId: task.id },
-      };
-    }
-
-    if (!task.startAt || !task.dueAt || task.dueAt <= task.startAt) {
-      return {
-        reply: chatLocale === "fa"
-          ? `تسک «${task.title}» وجود دارد، اما بازه شروع و پایان دقیقی برای ثبت در تقویم ندارد. لطفاً روز و ساعت شروع و پایان را مشخص کن.`
-          : `Task "${task.title}" exists, but it has no exact start/end range to place on the calendar. Please provide the date and start/end times.`,
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-        verifiedEntities: { taskId: task.id },
-      };
-    }
-
-    const queued = await queuePendingAction(userId, task.workspaceId, "commit_schedule", {
-      blocks: [{
-        taskId: task.id,
-        title: task.title,
-        startsAt: task.startAt,
-        endsAt: task.dueAt,
-      }],
-    }, now, true);
-    const pendingActions = await loadActions(userId, [queued.action.id], task.workspaceId);
-    const range = formatCalendarRange(task.startAt, task.dueAt, chatLocale, user.timezone);
-    return {
-      reply: queued.executed ? actionApprovalReply(queued.action, chatLocale) : chatLocale === "fa"
-        ? `تسک «${task.title}» قبلاً ساخته شده، اما بلوک تقویم آن ثبت نشده بود. حالا فقط افزودن همان تسک به تقویم برای ${range} آماده تأیید است؛ تسک جدید یا تکراری ساخته نمی‌شود. برای ثبت بلوک، این اقدام را در «بررسی اقدامات» تأیید کن.`
-        : `Task "${task.title}" already exists, but its calendar block was missing. I prepared only the calendar entry for ${range}; no duplicate task will be created. Approve this calendar action to save it.`,
-      toolsUsed: ["commit_schedule"],
-      pendingActions,
-      semanticIntent,
-      verifiedEntities: { taskId: task.id },
-    };
-  }
-
-  // Do not let a model guess whether "9–10" means morning or evening. This
-  // guard runs before any model/tool call and keeps the clarification in the
-  // same saved conversation so the answer can resume the original request.
-  // Agent-first (v18.91): "create_task is offered" no longer proves this is
-  // a task turn (the full catalog is offered on work turns). Task-specific
-  // deterministic detours gate on the understood domain instead.
-  const turnIsTaskDomain = semanticIntent.domains.includes("task")
-    || Boolean(trustedConversationUnderstanding?.domains.includes("task"));
-  if (hasConflictingNoonRange(resolvedCalendarText) && (turnIsTaskDomain || semanticIntent.domains.includes("calendar") || Boolean(pendingTaskAction))) {
-    const clarification = chatLocale === "fa"
-      ? "ساعت «ظهر» با بازهٔ ۶ تا ۷ سازگار نیست. منظورت ۶ تا ۷ عصر (۱۸:۰۰ تا ۱۹:۰۰) است یا ۱۲:۰۰ تا ۱۳:۰۰؟"
-      : "That noon clarification conflicts with a 6–7 range. Do you mean 6–7 PM (18:00–19:00), or 12:00–13:00?";
-    return { reply: clarification, toolsUsed: [], pendingActions: [], semanticIntent };
-  }
-
-  if (hasAmbiguousClockRange(resolvedCalendarText) && (turnIsTaskDomain || semanticIntent.domains.includes("calendar"))) {
-    const clarification = chatLocale === "fa"
-      ? "برای اینکه زمان را اشتباه ثبت نکنم، این بازه صبح است یا بعدازظهر/شب؟"
-      : "Should I use AM or PM for that time range?";
-    logger.info({ feature: "chat", contextIntent: intent, reason: "ambiguous_12_hour_range" }, "AI chat requested time clarification");
-    return { reply: clarification, toolsUsed: [], pendingActions: [], semanticIntent };
-  }
-
-  // Calendar move/delete commands are resolved against verified server data,
-  // not guessed IDs from the model. The resulting write still requires approval.
-  const calendarMutation = detectCalendarMutationKind(contextText);
-  if (calendarMutation && selectedNames.includes(calendarMutation === "move" ? "update_calendar_block" : "delete_calendar_block")) {
-    const result = await prepareDeterministicCalendarMutation({
-      userId,
-      workspaceId: workspaceId ?? (await getWorkspaceAccess(userId)).id,
-      contextText,
-      lastUserText,
-      mutation: calendarMutation,
-      now,
-      timezone: user.timezone,
-      locale: chatLocale,
-      referencesPreviousContext: dialogueFrame.referencesPreviousContext,
-    });
-    return { ...result, semanticIntent };
-  }
-
-  // Explicit task creation is a high-value deterministic workflow. Parse the
-  // title/date/time on the server and queue the registered tool directly so a
-  // provider that declines function-calling cannot turn a valid command into a
-  // conversational refusal. No write executes until the user approves it.
-  const taskAssignmentNeedsVerifiedMember = turnIsTaskDomain && isTaskAssigneeRequest(routingContextText);
-  const taskAssignmentMissingTitle = taskAssignmentNeedsVerifiedMember && !extractTaskTitle(routingContextText);
-  if (shouldPrepareTaskCreationDeterministically({
-    blocksUnconfirmedWrite: modelBlocksUnconfirmedWrite,
-    hasPendingTaskAction: Boolean(pendingTaskAction),
-    taskAssignmentNeedsVerifiedMember,
-    taskAssignmentMissingTitle,
-    createTaskToolAvailable: selectedNames.includes("create_task"),
-    isTaskTitleClarification,
-    // Agent-first (v18.91): with the full catalog offered, availability no
-    // longer implies a task request — only prepare deterministically when
-    // this turn's understood intent is actually in the task domain.
-    // Only genuine creation commands (workspace_change intent) take the
-    // deterministic fast path — planning turns about existing tasks
-    // («کارام رو بچین») must reach the model and its schedule tools.
-    isTaskCreationTurn: turnIsTaskDomain && intent === "workspace_change",
-  })) {
-    // A short answer to "what should I call the task?" supplies the missing
-    // title; it is not a correction. Only an explicit correction turn should
-    // discard the prior title and require a newly extracted replacement.
-    const isTitleCorrection = dialogueFrame.turnKind === "correction";
-    const directTitleAnswer = persistedDialogueState?.lastQuestion?.expectedSlot === "title"
-      && dialogueFrame.turnKind !== "correction"
-      && isLikelyTaskTitleAnswer(lastUserText)
-      ? lastUserText.trim().replace(/^[«“"']+|[»”"']+$/gu, "").trim()
-      : undefined;
-    const title = isTitleCorrection
-      ? latestNluTaskTitle ?? latestUserTaskTitle
-      : isDistinctTaskCreation
-        ? latestNluTaskTitle ?? latestUserTaskTitle
-        : latestNluTaskTitle
-          ?? directTitleAnswer
-          ?? persistedDialogueState?.slots.title?.value
-          ?? contextualNluTaskTitle
-          ?? extractTaskTitle(contextText)
-          ?? trustedConversationUnderstanding?.slots.taskTitle?.value;
-    if (!title) {
-      // Agent-first (v18.91): when the deterministic extractor cannot ground
-      // a title (e.g. «برای فیزیک ۴ یک تسک بساز») but this is not a title
-      // clarification continuation, fall through to the model loop — the
-      // model sees the full conversation and the complete catalog and can
-      // ground the title itself, instead of asking again for a title the
-      // user already stated. The final-reply guard below still asks for the
-      // title if the model ends up creating nothing.
-      if (isTaskTitleClarification) {
-        return {
-          reply: chatLocale === "fa" ? "حتماً. عنوان تسک چی باشه؟" : "Sure. What should I call the task?",
-          toolsUsed: [],
-          pendingActions: [],
-          semanticIntent,
-        };
-      }
-    } else {
-    // Parse the time window before deriving calendar intent. A timed task is
-    // implicitly a calendar commitment in NEXORA, even when the user does not
-    // repeat the word "calendar". Keeping this order also avoids reading the
-    // block-scoped `window` before initialization (which caused chat 500s).
-    let window: { startsAt: Date; endsAt: Date } | null = sameTimeWindow;
-    if (!window && containsTimeRange(resolvedCalendarText)) {
-      const parsedWindow = parseCalendarWindow(resolvedCalendarText, now, user.timezone);
-      if (!parsedWindow) {
-        return {
-          reply: chatLocale === "fa" ? "بازهٔ زمانی معتبر را مشخص کن؛ مثلاً فردا از ۱۸:۰۰ تا ۱۹:۰۰." : "Please provide a valid time range, for example tomorrow from 18:00 to 19:00.",
-          toolsUsed: [],
-          pendingActions: [],
-          semanticIntent,
-        };
-      }
-      if ("clarification" in parsedWindow) {
-        return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: [], semanticIntent };
-      }
-      window = parsedWindow;
-    }
-    const calendarRequested = isExplicitCalendarRequest(contextText)
-      || isCalendarAttachmentRequest(contextText)
-      || Boolean(window);
-    if (!window && calendarRequested) {
-      return {
-        reply: chatLocale === "fa" ? "تسک را به تقویم اضافه می‌کنم؛ لطفاً روز و بازهٔ دقیق شروع و پایان را مشخص کن." : "I can add the task to your calendar. Please provide the day and an exact start/end time range.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-
-    const dateOnlyDueAt = !window ? parseDateOnlyDueAt(contextText, now, user.timezone) : undefined;
-    const args = {
-      title,
-      ...(window ? { startAt: window.startsAt, dueAt: window.endsAt } : dateOnlyDueAt ? { dueAt: dateOnlyDueAt } : {}),
-      ...(calendarRequested && window ? { calendarBlock: { startsAt: window.startsAt, endsAt: window.endsAt } } : {}),
-    };
-    const queued = await queuePendingAction(userId, workspaceId ?? (await getWorkspaceAccess(userId)).id, "create_task", args, now, true);
-    const pendingActions = await loadActions(userId, [queued.action.id], workspaceId);
-    const range = window ? formatCalendarRange(window.startsAt, window.endsAt, chatLocale, user.timezone) : undefined;
-    const reply = queued.executed ? actionApprovalReply(queued.action, chatLocale) : calendarRequested && range
-      ? chatLocale === "fa"
-        ? `تسک «${title}» و بلوک تقویم آن برای ${range} آمادهٔ تأیید نهایی است. هنوز چیزی ثبت نشده؛ «تأیید و اجرا» را بزن یا همین‌جا بگو «تأیید کن».`
-        : `Task "${title}" and its calendar block for ${range} are ready for final approval. Nothing has been saved yet; select Approve & apply or reply "approve".`
-      : chatLocale === "fa"
-        ? `تسک «${title}»${range ? ` برای ${range}` : dateOnlyDueAt ? ` با موعد ${new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: user.timezone }).format(dateOnlyDueAt)}` : ""} آمادهٔ تأیید نهایی است. هنوز ثبت نشده؛ «تأیید و اجرا» را بزن.`
-        : `Task "${title}"${range ? ` for ${range}` : dateOnlyDueAt ? ` due ${new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: user.timezone }).format(dateOnlyDueAt)}` : ""} is ready for final approval. It has not been saved yet; select Approve & apply.`;
-    logger.info({ feature: "chat", event: "deterministic_task_action_prepared", hasCalendarBlock: Boolean(calendarRequested && window), deduplicated: queued.deduplicated }, "Prepared explicit task command without model tool-call dependency");
-    return { reply, toolsUsed: ["create_task"], pendingActions, semanticIntent };
-    }
-  }
-
-  // Standalone calendar blocks (study, sleep, breaks, appointments) are also
-  // prepared deterministically when the user explicitly says to put them on
-  // the calendar. Task-linked requests above stay on the atomic create_task path.
-  // Agent-first (v18.91): with the full catalog, create_task is always
-  // "selected", so gate the deterministic calendar path on understood
-  // domains instead of selection narrowness.
-  // v18.92: approval answers («بذارش تو برنامم») fall through to the model
-  // loop (which owns the dialogue slots) instead of re-asking title/range.
-  if (!semanticIntent.domains.includes("task") && semanticIntent.domains.includes("calendar") && selectedNames.includes("commit_schedule") && isExplicitCalendarRequest(contextText) && !isAffirmativeReply(lastUserText)) {
-    const latestUserCalendarTitle = extractCalendarBlockTitle(lastUserText);
-    const isDistinctCalendarCreation = isExplicitCalendarRequest(lastUserText) && !isCalendarAttachmentRequest(lastUserText);
-    const title = latestNluCalendarTitle
-      ?? (isDistinctCalendarCreation
-        ? latestUserCalendarTitle
-        : persistedDialogueState?.slots.calendarTitle?.value
-          ?? contextualNluCalendarTitle
-          ?? extractCalendarBlockTitle(contextText)
-          ?? trustedConversationUnderstanding?.slots.calendarTitle?.value);
-    if (!title) {
-      return {
-        reply: chatLocale === "fa" ? "عنوان برنامه‌ای که باید در تقویم ثبت کنم چیست؟" : "What title should I use for the calendar block?",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-    if (!containsTimeRange(contextText)) {
-      return {
-        reply: chatLocale === "fa" ? "برای ثبت در تقویم، روز و بازهٔ دقیق شروع و پایان را مشخص کن؛ مثلاً فردا از ۱۸:۰۰ تا ۱۹:۰۰." : "Please provide the day and exact start/end time range, for example tomorrow from 18:00 to 19:00.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-    const parsedWindow = parseCalendarWindow(resolvedCalendarText, now, user.timezone);
-    if (!parsedWindow) {
-      return {
-        reply: chatLocale === "fa" ? "روز و ساعت معتبر را مشخص کن؛ مثلاً فردا ساعت ۱۸:۰۰ تا ۱۹:۰۰." : "Please provide a valid day and time range.",
-        toolsUsed: [],
-        pendingActions: [],
-        semanticIntent,
-      };
-    }
-    if ("clarification" in parsedWindow) {
-      return { reply: parsedWindow.clarification, toolsUsed: [], pendingActions: [], semanticIntent };
-    }
-    const selectedWorkspace = await getWorkspaceAccess(userId, workspaceId);
-    const wantsTeamWorkspace = selectedWorkspace.type === "team" && /(?:تیم|گروه|workspace|team|project)/iu.test(contextText);
-    const queued = await queuePendingAction(userId, selectedWorkspace.id, "commit_schedule", {
-      workspaceTarget: wantsTeamWorkspace ? "selected" : "personal",
-      blocks: [{ title, startsAt: parsedWindow.startsAt, endsAt: parsedWindow.endsAt }],
-    }, now, true);
-    const pendingActions = await loadActions(userId, [queued.action.id], selectedWorkspace.id);
-    const range = formatCalendarRange(parsedWindow.startsAt, parsedWindow.endsAt, chatLocale, user.timezone);
-    return {
-      reply: queued.executed ? actionApprovalReply(queued.action, chatLocale) : chatLocale === "fa"
-        ? `برنامهٔ «${title}» برای ${range} آمادهٔ تأیید است و منتظر تأیید توست. هنوز در تقویم ثبت نشده؛ «تأیید و اجرا» را بزن.`
-        : `Calendar block "${title}" for ${range} is ready for approval. It has not been added yet; select Approve & apply.`,
-      toolsUsed: ["commit_schedule"],
-      pendingActions,
-      semanticIntent,
-    };
-  }
-
   const needsDecision = shouldLoadDecisionBriefing(intent, routingContextText);
   // Prefetched planning facts replace the larger workspace snapshot. Keep the
   // snapshot only when prefetch is disabled or a deterministic priority briefing
@@ -2816,9 +1171,8 @@ async function completeChat(
     decision: decisionBriefing,
   }));
 
-  // Keep model tools that were not safely covered by deterministic prefetch.
-  // Failed or truncated prefetches remain available to the model as fallback tools.
-  const names: string[] = [...new Set(remainingToolNames(selectedNames, prefetchCalls, usePrefetch ? prefetched : undefined))];
+  // Prefetch only seeds context; it never removes a tool from the agent.
+  const names: string[] = [...new Set(selectedNames)];
   const allowedToolNames: ReadonlySet<string> = new Set<string>(names);
   const today = toLocalIsoDate(now, user.timezone);
   const hasModelTools = names.length > 0;
@@ -2940,13 +1294,9 @@ async function completeChat(
   if (!compactReadPrompt) {
     addSystemSegment("semantic_intent_safety", "Semantic intent analysis is a best-effort interpretation of the current request, not authorization. Treat the user's actual wording and conversation context as the source of truth. If the analysis is mixed or uncertain, resolve the ambiguity before any write action. Never infer missing task titles, dates, times, owners, or entity ids from the analysis.");
   }
-  const pendingTaskContextRelevant = Boolean(pendingTaskAction && (
-    dialogueFrame.referencesPreviousContext
-    || isCalendarAttachmentRequest(lastUserText)
-    || isTaskReference(lastUserText)
-    || assistantAskedForCalendarTime(boundedHistory)
-  ));
-  if (pendingTaskAction && pendingTaskContextRelevant) {
+  // v18.93: the verified pending action is factual context; the model
+  // decides whether the current turn refers to it (no keyword gating).
+  if (pendingTaskAction) {
     const pendingArgs = parsePendingTaskArgs(pendingTaskAction);
     if (pendingArgs) {
       addSystemSegment("pending_task_action", userData("pending_task_action", {
@@ -2999,7 +1349,14 @@ async function completeChat(
     tools,
   });
   const pendingActionIds: string[] = [];
+  // Writes queued this turn that are genuinely waiting for approval.
+  // Directly executed/rejected actions (approve_pending_action etc.) and
+  // auto-executed writes do not block further chained writes (v18.93).
+  const waitingWriteActionIds: string[] = [];
   const toolsUsed: string[] = usePrefetch ? [...new Set<string>(prefetched.filter((item) => item.ok).map((item) => String(item.tool)))] : [];
+  // Model-called tools this turn (prefetch seeding excluded): outcome
+  // gates below judge what the agent actually did, not what was seeded.
+  const modelToolsUsed: string[] = [];
   let inputTokens = 0;
   let outputTokens = 0;
   let providerInputTokens = 0;
@@ -3083,6 +1440,16 @@ async function completeChat(
     ? (delta: string) => { streamedChars += delta.length; onTextDelta(delta); }
     : undefined;
   const writableTools = tools.filter((definition) => getTool(definition.name)?.mode === "write");
+  const turnIsTaskDomain = semanticIntent.domains.includes("task")
+    || Boolean(conversationUnderstanding?.domains.includes("task"));
+  // A legitimate clarifying question is endorsed by the understanding
+  // model (it reported missing slots / a clarification), not by matching
+  // punctuation or phrases in the reply text (v18.93).
+  const turnLegitimatelyAsksClarification = Boolean(
+    conversationUnderstanding?.clarification
+    || (conversationUnderstanding?.missingSlots.length ?? 0) > 0
+    || trustedConversationUnderstanding?.clarification
+    || (trustedConversationUnderstanding?.missingSlots.length ?? 0) > 0);
   let actionRetryUsed = false;
   let stallRetryUsed = false;
   let hadToolErrors = false;
@@ -3122,7 +1489,7 @@ async function completeChat(
               && trustedConversationUnderstanding.domains.length > 0
               && !trustedConversationUnderstanding.domains.includes("task")
               ? undefined
-              : requiredToolForChatTurn(intent, routingContextText, names, conversation);
+              : undefined;
     // Explicit-action handling (bounded retry, then the canned failure) must
     // not swallow legitimate conversational replies. It applies to workspace
     // changes, and to planning turns where one specific tool is required this
@@ -3191,20 +1558,21 @@ async function completeChat(
       // Never override a reply when this turn already ran tools or queued an
       // action (agent-first fall-through may ground the title from context
       // the deterministic extractor cannot see) — v18.91.
-      if (turnIsTaskDomain && intent === "workspace_change" && names.includes("create_task") && toolsUsed.length === 0 && pendingActionIds.length === 0 && !hasExplicitTaskTitle(contextText) && !isClarifyingQuestion(result.text)) {
+      if (turnIsTaskDomain && (conversationUnderstanding?.action === "create" || intent === "workspace_change") && names.includes("create_task") && modelToolsUsed.length === 0 && pendingActionIds.length === 0 && !conversationUnderstanding?.slots.taskTitle?.value && !extractTaskTitle(contextText) && !turnLegitimatelyAsksClarification) {
         const clarification = chatLocale === "fa" ? "حتماً. عنوان تسک چی باشه؟" : "Sure. What should I call the task?";
         logWorkflow(round + 1);
         const pending = await loadActions(userId, pendingActionIds, workspaceId);
         return { reply: clarification, toolsUsed, pendingActions: pending, semanticIntent };
       }
 
-      // A reply that only promises imminent work ("I am now preparing…",
-      // "please wait a moment", «در حال آماده‌سازی هستم») ends the turn with
-      // nothing done — nothing runs after the reply, so the user waits
-      // forever (v18.89). When tools were offered but none ran, spend one
-      // bounded repair round telling the model to act now or answer fully.
-      if (!stallRetryUsed && tools.length > 0 && toolsUsed.length === 0 && pendingActionIds.length === 0
-        && !isClarifyingQuestion(result.text) && replyLooksLikeStallPromise(result.text)) {
+      // Outcome-based stall repair (v18.93): an explicit action request
+      // that produced no tool result and no queued action ends the turn with
+      // nothing done — whatever the reply wording. Spend one bounded repair
+      // round telling the model to act now or answer fully. Legitimate
+      // clarification is recognized from the understanding model, not from
+      // matching promise phrases in the text.
+      if (!stallRetryUsed && tools.length > 0 && modelToolsUsed.length === 0 && pendingActionIds.length === 0
+        && hasExplicitActionIntent && !turnLegitimatelyAsksClarification) {
         stallRetryUsed = true;
         conversation.push({ role: "assistant", text: result.text || "I am preparing the requested work." });
         systemForModel = `${system}\n\nYour previous response only promised future work and ended the turn. Nothing runs after your reply, so the user would wait forever. In this round, either call the needed tool(s) now (${names.join(", ")}) or deliver the complete answer immediately. Never end with a promise such as "I am now preparing/checking…", "please wait a moment", or "I will send it shortly".`;
@@ -3214,7 +1582,7 @@ async function completeChat(
       // Small/fast models sometimes answer an explicit action request conversationally
       // even though a write tool is available. Give them one bounded retry. The next
       // round also forces the specific safe tool when the request is fully specified.
-      if (hasExplicitActionIntent && pendingActionIds.length === 0 && !actionRetryUsed && !isClarifyingQuestion(result.text)) {
+      if (hasExplicitActionIntent && pendingActionIds.length === 0 && !actionRetryUsed && !turnLegitimatelyAsksClarification) {
         actionRetryUsed = true;
         conversation.push({ role: "assistant", text: result.text || "I have not prepared the requested change yet." });
         const availableWrites = writableTools.map((definition) => definition.name).join(", ");
@@ -3236,11 +1604,11 @@ async function completeChat(
           ? chatLocale === "fa"
             ? "تغییر با موفقیت اعمال شد."
             : "The change was applied successfully."
-        : stallRetryUsed && toolsUsed.length === 0 && replyLooksLikeStallPromise(result.text)
+        : stallRetryUsed && modelToolsUsed.length === 0 && !turnLegitimatelyAsksClarification
           ? chatLocale === "fa"
             ? "متأسفانه این بار کاری انجام نشد و پاسخی آماده نشد؛ هیچ تغییری ثبت نشده است. لطفاً یک بار دیگر تلاش کن."
             : "Sorry — nothing was prepared this time and no change was made. Please try once more."
-        : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors) && !isClarifyingQuestion(result.text)
+        : hasExplicitActionIntent && (actionRetryUsed || hadToolErrors) && !turnLegitimatelyAsksClarification
           ? chatLocale === "fa"
             ? "درخواستت را فهمیدم، اما این بار ابزار اجرایی پاسخ معتبری برنگرداند؛ هیچ تغییری ثبت نشده است. لطفاً دوباره تلاش کن."
             : "I understood the request, but the execution tool did not return a valid action. No change was made. Please try again."
@@ -3298,7 +1666,7 @@ async function completeChat(
       }
       const registeredTool = getTool(call.name);
       if (registeredTool?.mode === "write") {
-        if (pendingActionIds.length > 0) {
+        if (waitingWriteActionIds.length > 0) {
           return {
             callId: call.id,
             name: call.name,
@@ -3321,8 +1689,17 @@ async function completeChat(
       const modelTaskTitle = call.name === "create_task" && isRecord(call.input) && typeof call.input.title === "string"
         ? call.input.title.trim()
         : "";
+      // Grounded titles: user's own wording, the understanding model's
+      // evidence-backed slot, or verified tool results already in this
+      // conversation (e.g. the title carried over from a pending action the
+      // agent just listed/rejected while correcting it) (v18.93).
+      const normalizedModelTitle = normalizeDialogueText(modelTaskTitle);
+      const slotTaskTitle = conversationUnderstanding?.slots.taskTitle?.value ?? "";
       const modelTitleGrounded = modelTaskTitle.length > 0
-        && normalizeDialogueText(contextText).includes(normalizeDialogueText(modelTaskTitle));
+        && (normalizeDialogueText(contextText).includes(normalizedModelTitle)
+          || normalizeDialogueText(slotTaskTitle) === normalizedModelTitle
+          || conversation.some((message) => message.role === "tool"
+            && message.results.some((result) => normalizeDialogueText(result.content).includes(normalizedModelTitle))));
       if (call.name === "create_task" && !hasExplicitTaskTitle(contextText) && !modelTitleGrounded) {
         return {
           callId: call.id,
@@ -3332,32 +1709,6 @@ async function completeChat(
         };
       }
       let normalizedCall = call;
-      if (call.name === "create_task" && isCalendarAttachmentRequest(contextText)) {
-        const createTool = getTool("create_task");
-        const parsedCreate = createTool?.schema.safeParse(call.input);
-        if (parsedCreate?.success) {
-          const args = parsedCreate.data as PendingTaskArgs;
-          const rawArgs = call.input && typeof call.input === "object" && !Array.isArray(call.input)
-            ? call.input as Record<string, unknown>
-            : {};
-          if (!args.calendarBlock && args.startAt && args.dueAt) {
-            normalizedCall = {
-              ...call,
-              input: {
-                ...rawArgs,
-                calendarBlock: { startsAt: args.startAt.toISOString(), endsAt: args.dueAt.toISOString() },
-              },
-            };
-          } else if (!args.calendarBlock) {
-            return {
-              callId: call.id,
-              name: call.name,
-              content: "The user explicitly requested a calendar block, but no exact start and end times were supplied. Ask for the missing day and time; do not queue a task-only action.",
-              isError: true,
-            };
-          }
-        }
-      }
       // v18.92: an explicit workspace-change command ("just do it") executes
       // to completion in this turn; inferred/hypothetical turns stay
       // approval-gated (blocksUnconfirmedWrite forces read-only tools below).
@@ -3373,7 +1724,7 @@ async function completeChat(
         && ["create", "update", "delete", "complete", "assign", "schedule", "reschedule"].includes(trusted.action)
         && !modelBlocksUnconfirmedWrite);
       const autoExec = (intent === "workspace_change" || understandingConfirmsExecution) && !modelBlocksUnconfirmedWrite;
-      return runToolCall(userId, normalizedCall, pendingActionIds, now, allowedToolNames, workspaceId, signal, contextText, user.timezone, conversation, lastUserText, turnAnalysis, activeGoalForTurn, autoExec);
+      return runToolCall(userId, normalizedCall, pendingActionIds, waitingWriteActionIds, now, allowedToolNames, workspaceId, signal, contextText, user.timezone, conversation, lastUserText, turnAnalysis, activeGoalForTurn, autoExec);
     }));
     assertChatActive(signal);
     hadToolErrors ||= results.some((item) => item.isError === true);
@@ -3381,6 +1732,7 @@ async function completeChat(
     // action queued). Invalid schemas and runtime failures are not successes.
     for (const item of results) {
       if (!item.isError && !toolsUsed.includes(item.name)) toolsUsed.push(item.name);
+      if (!item.isError && !modelToolsUsed.includes(item.name)) modelToolsUsed.push(item.name);
     }
     conversation.push({ role: "tool", results });
   }
@@ -3589,6 +1941,7 @@ async function runToolCall(
   userId: string,
   call: { id: string; name: string; input: unknown },
   pendingActionIds: string[],
+  waitingWriteActionIds: string[],
   now: Date,
   allowedToolNames: ReadonlySet<string>,
   workspaceId?: string,
@@ -3711,6 +2064,45 @@ async function runToolCall(
     }
 
     const actionWorkspaceId = workspaceId ?? (await getWorkspaceAccess(userId)).id;
+    // v18.93: chat approval/cancellation is agent-driven — the model calls
+    // these tools after resolving the id via list_pending_actions, and the
+    // runtime executes them through the exact approval path. They are never
+    // queued as pending actions themselves.
+    if (tool.name === "approve_pending_action" || tool.name === "reject_pending_action") {
+      const actionId = (parsed.data as { actionId: string }).actionId;
+      // Safety gate (v18.93): chat approval/cancellation executes only on a
+      // trusted explicit confirmation of previous context — a model tool
+      // call alone never approves. Inferred/hypothetical turns also never
+      // see these write tools (core-reads-only offering when blocked).
+      const turnUnderstanding = turnAnalysis?.conversationUnderstanding;
+      const userConfirmed = Boolean(turnUnderstanding
+        && turnUnderstanding.confidence >= 0.72
+        && turnUnderstanding.explicitness === "explicit"
+        && turnUnderstanding.referencesPreviousContext);
+      if (!userConfirmed) {
+        return {
+          callId: call.id,
+          name: call.name,
+          content: "This pending action can only be approved or rejected after the user's explicit confirmation in this conversation. Name the prepared change and ask the user to confirm; do not retry until they do.",
+          isError: true,
+        };
+      }
+      try {
+        const dto = tool.name === "approve_pending_action"
+          ? await approveAction(userId, actionId, actionWorkspaceId, now)
+          : await rejectAction(userId, actionId, actionWorkspaceId, now);
+        pendingActionIds.push(actionId);
+        return {
+          callId: call.id,
+          name: call.name,
+          content: JSON.stringify({ [tool.name === "approve_pending_action" ? "approved" : "rejected"]: true, action: dto }),
+        };
+      } catch (error) {
+        logger.warn({ err: error, tool: tool.name, actionId }, "Chat pending-action tool failed");
+        const message = error instanceof AppError ? error.message : "The pending action could not be updated.";
+        return { callId: call.id, name: call.name, content: `${message} No change was confirmed for this action.`, isError: true };
+      }
+    }
     const queued = await queuePendingAction(userId, actionWorkspaceId, tool.name, parsed.data, now, autoExecuteWrites);
     const action = queued.action;
     if (signal?.aborted) {
@@ -3751,6 +2143,7 @@ async function runToolCall(
       }
     }
     pendingActionIds.push(action.id);
+    waitingWriteActionIds.push(action.id);
     return {
       callId: call.id,
       name: call.name,

@@ -2,152 +2,80 @@ import { getTool } from "./ai.tools.js";
 import { isTaskAssigneeRequest } from "./task-assignee-resolution.js";
 
 /**
- * Deterministic context assembly for read-only chat requests. The router runs
- * only read tools it can parameterize safely; any selected tool requiring a
- * user-specific query/id stays available to the model for a later round.
+ * Broad context seeding for chat turns. Prefetch runs only parameter-free
+ * read slices; every tool stays available to the model for exact queries.
  */
 export type PrefetchCall = { tool: string; input: Record<string, unknown> };
 export type PrefetchResult = { tool: string; ok: boolean; content: string };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const OVERDUE_CUE = /(?:\boverdue\b|\bpast due\b|عقب.?افتاده|دیرکرد|موعد(?:شان|ش)? گذشته)/iu;
-const COMPLETED_CUE = /(?:\bcompleted\b|\bdone tasks?\b|\bfinished tasks?\b|تکمیل.?شده|انجام.?شده|تمام.?شده)/iu;
-const IN_PROGRESS_CUE = /(?:\bin progress\b|\bcurrently working\b|در حال انجام|در.?جریان)/iu;
-// Only an explicit "high-priority" phrase is a filter. Wording such as
-// "most important tasks" or "based on priority" is a ranking request over
-// the whole open list; filtering it to priority=high returned an empty
-// slice and the model wrongly reported an empty task list (v18.71).
-const HIGH_PRIORITY_CUE = /\bhigh[- ]priority\b|اولویت بالا|با اولویت بالا|اولویتش بالا/iu;
-const TASK_RANKING_CUE = /\bmost important\b|\btop tasks?\b|\btop priorities\b|\bpriorit(?:y|ize|ise|isation|ization)\b|\bbased on\b.{0,40}\b(?:priority|due dates?|deadlines?)\b|\bby (?:due dates?|priority|deadline)\b|\bsummar(?:ize|ise)\b.{0,40}\btasks?\b|مهم.?ترین|بر اساس اولویت|براساس اولویت|اولویت.?بندی/iu;
-const URGENT_CUE = /(?:\burgent\b|\bcritical tasks?\b|فوری|اضطراری)/iu;
-const CAPACITY_REQUEST_CUE = /(?:\bcapacity\b|\bworkload\b|team load|ظرفیت|بار کاری|حجم کار|مشغولیت)/iu;
-const ARCHIVED_CUE = /(?:\barchived\b|\barchive\b|بایگانی|آرشیو)/iu;
-const INACTIVE_CUE = /(?:\binactive\b|\bpaused routines?\b|غیرفعال|متوقف شده)/iu;
-const PAST_CALENDAR_CUE = /(?:\blast week\b|\bpast week\b|\byesterday\b|\brecent meetings?\b|هفته گذشته|هفته قبل|دیروز)/iu;
-const SHORT_FOCUS_PERIOD_CUE = /(?:\blast 7 days\b|\blast week\b|\bthis week\b|هفته گذشته|هفته قبل|این هفته)/iu;
-const LONG_FOCUS_PERIOD_CUE = /(?:\blast 90 days\b|\bthree months\b|\bquarter\b|سه ماه|فصل گذشته)/iu;
-const ALL_ITEMS_CUE = /(?:\ball\b|\beverything\b|همه|تمام)/iu;
-const COUNT_CUE = /(?:\bhow many\b|\bcount\b|\bnumber of\b|چند(?:\s+تا)?\s*(?:تسک|وظیفه|کار|عضو|همکار|پروژه|هدف)|تعداد)/iu;
-const PAST_DAY_CUE = /(?:\byesterday\b|دیروز)/iu;
 
-/** Maps selected read-tool names to bounded arguments tailored to the request. */
+/**
+ * Agent-first prefetch (v18.93): seed the prompt with broad, bounded,
+ * cue-free reads of the user's current status so the agent starts from
+ * facts (open work, the coming week, active goals/projects) instead of
+ * the server guessing filters from keywords. Specific slices (overdue,
+ * completed, a past week, a priority filter, ...) are the agent's job:
+ * every prefetched read stays available as a model tool with its full
+ * schema, so the agent can re-query with exact arguments when needed.
+ * The only keyword-sensitive case left is a safety one: member lookup is
+ * not prefetched for assignment requests, because the assignee name must
+ * be bound to a verified UUID inside a visible tool round.
+ */
 export function planPrefetch(names: readonly string[], now: Date, queryText = ""): PrefetchCall[] {
   const calls: PrefetchCall[] = [];
   for (const name of names) {
     switch (name) {
-      case "list_my_work_tasks": {
-        const priority = URGENT_CUE.test(queryText) ? "urgent" : HIGH_PRIORITY_CUE.test(queryText) ? "high" : undefined;
-        const ranking = !priority && TASK_RANKING_CUE.test(queryText);
-        const extra = priority ? { priority } : {};
-        if (OVERDUE_CUE.test(queryText)) calls.push({ tool: name, input: { overdue: true, limit: 10, ...extra } });
-        else if (COMPLETED_CUE.test(queryText)) calls.push({ tool: name, input: { status: "done", limit: 8, ...extra } });
-        else if (IN_PROGRESS_CUE.test(queryText)) calls.push({ tool: name, input: { status: "in_progress", limit: 10, ...extra } });
-        else if (COUNT_CUE.test(queryText)) calls.push({ tool: name, input: { status: ALL_ITEMS_CUE.test(queryText) ? "all" : "open", limit: 1, ...extra } });
-        else if (ALL_ITEMS_CUE.test(queryText)) calls.push({ tool: name, input: { status: "all", limit: 14, ...extra } });
-        else calls.push({ tool: name, input: { status: "open", limit: ranking ? 20 : 14, ...extra } });
+      case "list_my_work_tasks":
+        calls.push({ tool: name, input: { status: "open", limit: 20 } });
         break;
-      }
-      case "list_tasks": {
-        const priority = URGENT_CUE.test(queryText) ? "urgent" : HIGH_PRIORITY_CUE.test(queryText) ? "high" : undefined;
-        const ranking = !priority && TASK_RANKING_CUE.test(queryText);
-        const extra = priority ? { priority } : {};
-        if (OVERDUE_CUE.test(queryText)) {
-          calls.push({ tool: name, input: { overdue: true, limit: 10, ...extra } });
-        } else if (COMPLETED_CUE.test(queryText)) {
-          calls.push({ tool: name, input: { status: "done", limit: 8, ...extra } });
-        } else if (IN_PROGRESS_CUE.test(queryText)) {
-          calls.push({ tool: name, input: { status: "in_progress", limit: 10, ...extra } });
-        } else if (ALL_ITEMS_CUE.test(queryText)) {
-          calls.push({ tool: name, input: { limit: 14, ...extra } });
-        } else {
-          calls.push({ tool: name, input: { status: "todo", limit: ranking ? 10 : 8, ...extra } });
-          calls.push({ tool: name, input: { status: "in_progress", limit: ranking ? 8 : 6, ...extra } });
-        }
+      case "list_tasks":
+        calls.push({ tool: name, input: { status: "todo", limit: 8 } });
+        calls.push({ tool: name, input: { status: "in_progress", limit: 6 } });
         break;
-      }
-      case "list_goals": {
-        const countQuestion = /\bhow many\b|\bcount\b|\bnumber of\b|چند|تعداد/iu.test(queryText);
-        const status = /\bpaused\b|متوقف/iu.test(queryText) ? "paused" : /\babandoned\b|رها شده|کنار گذاشته/iu.test(queryText) ? "abandoned" : COMPLETED_CUE.test(queryText) ? "completed" : /\bactive\b|فعال/iu.test(queryText) ? "active" : countQuestion || ALL_ITEMS_CUE.test(queryText) ? undefined : "active";
-        calls.push({ tool: name, input: { ...(status ? { status } : {}), limit: countQuestion ? 1 : 5 } });
+      case "list_goals":
+        calls.push({ tool: name, input: { status: "active", limit: 5 } });
         break;
-      }
-      case "list_projects": {
-        const countQuestion = /\bhow many\b|\bcount\b|\bnumber of\b|چند|تعداد/iu.test(queryText);
-        const status = ARCHIVED_CUE.test(queryText) ? "archived" : /\bactive\b|فعال/iu.test(queryText) ? "active" : countQuestion || ALL_ITEMS_CUE.test(queryText) ? undefined : "active";
-        calls.push({ tool: name, input: { ...(status ? { status } : {}), limit: countQuestion ? 1 : 6 } });
+      case "list_projects":
+        calls.push({ tool: name, input: { status: "active", limit: 6 } });
         break;
-      }
       case "list_workspace_members":
-        // Assignment needs a verified member ID in the model/tool transcript.
-        // Keep this lookup as a visible tool round so the server can bind the
-        // requested name to the exact returned UUID before preparing the write.
         if (!isTaskAssigneeRequest(queryText)) {
-          calls.push({ tool: name, input: /\bhow many\b|\bcount\b|\bnumber of\b|چند|تعداد/iu.test(queryText) ? { countOnly: true, limit: 1 } : { limit: 20 } });
+          calls.push({ tool: name, input: { limit: 20 } });
         }
         break;
       case "get_team_analytics":
-        calls.push({ tool: name, input: { view: CAPACITY_REQUEST_CUE.test(queryText) ? "capacity" : "overview" } });
+        calls.push({ tool: name, input: { view: "overview" } });
         break;
       case "list_routines":
-        calls.push({ tool: name, input: INACTIVE_CUE.test(queryText) ? { activeOnly: false } : {} });
+        calls.push({ tool: name, input: {} });
         break;
       case "get_my_work_calendar":
-      case "get_calendar": {
-        const past = PAST_CALENDAR_CUE.test(queryText);
-        // "Today" summaries need earlier-today blocks too (from yesterday as
-        // a timezone-safe stand-in for start-of-day) and a tighter horizon
-        // than the generic next-7-days window (v18.76).
-        const todayOnly = !past && /\btoday(?:'s)?\b|امروز/iu.test(queryText);
-        // Schedule/routine planning needs the fuller picture of the week to
-        // find free slots and conflicts, not a today's-summary slice (v18.92).
-        const planningHorizon = /schedule|routine|habit|free time|برنامه|روتین|عادت|وقت خالی|زمان خالی/iu.test(queryText);
-        const pastDays = PAST_DAY_CUE.test(queryText) ? 1 : past ? 7 : todayOnly ? 1 : 0;
+      case "get_calendar":
+        // Yesterday through the next 7 days (covers earlier-today blocks
+        // plus the planning horizon) for every turn — no window guessing.
         calls.push({
           tool: name,
           input: {
-            from: new Date(now.getTime() - pastDays * DAY_MS).toISOString(),
-            to: past ? now.toISOString() : new Date(now.getTime() + (todayOnly ? 2 * DAY_MS : 7 * DAY_MS)).toISOString(),
-            limit: planningHorizon ? 50 : 12,
+            from: new Date(now.getTime() - DAY_MS).toISOString(),
+            to: new Date(now.getTime() + 7 * DAY_MS).toISOString(),
+            limit: 50,
           },
         });
         break;
-      }
       case "get_focus_insights":
-        calls.push({ tool: name, input: { days: LONG_FOCUS_PERIOD_CUE.test(queryText) ? 90 : SHORT_FOCUS_PERIOD_CUE.test(queryText) ? 7 : 30 } });
+        calls.push({ tool: name, input: { days: 30 } });
         break;
       case "get_progress":
         calls.push({ tool: name, input: {} });
         break;
       default:
-        // Query-specific tools (workspace/document search and project timeline)
-        // are deliberately left for model-driven tool calling.
+        // Query-specific tools (workspace/document search and project
+        // timeline) are left for model-driven tool calling.
         break;
     }
   }
   return calls;
-}
-
-/** Return selected tools that were not safely covered by deterministic prefetch. */
-export function remainingToolNames(
-  selectedNames: readonly string[],
-  calls: readonly PrefetchCall[],
-  results?: readonly PrefetchResult[],
-): string[] {
-  const callsByTool = new Map<string, PrefetchCall[]>();
-  for (const call of calls) callsByTool.set(call.tool, [...(callsByTool.get(call.tool) ?? []), call]);
-  const resultsByTool = new Map<string, PrefetchResult[]>();
-  for (const result of results ?? []) resultsByTool.set(result.tool, [...(resultsByTool.get(result.tool) ?? []), result]);
-  return selectedNames.filter((name) => {
-    const matchingCalls = callsByTool.get(name);
-    if (!matchingCalls?.length) return true;
-    if (!results) return false;
-    const matchingResults = resultsByTool.get(name) ?? [];
-    // Keep the tool available if any deterministic slice failed or did not return.
-    return matchingResults.length !== matchingCalls.length || matchingResults.some((result) => {
-      if (!result.ok) return true;
-      try { return (JSON.parse(result.content) as { truncated?: boolean }).truncated === true; } catch { return false; }
-    });
-  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

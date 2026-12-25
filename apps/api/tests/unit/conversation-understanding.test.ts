@@ -221,7 +221,7 @@ describe("model-assisted conversational understanding", () => {
     expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(true);
   });
 
-  it("keeps a direct answer to a title clarification on the deterministic path", () => {
+  it("sends a direct answer to a title clarification through model understanding (v18.93)", () => {
     const state = {
       status: "collecting",
       intent: { originalRequest: "یک تسک برام بساز" },
@@ -241,15 +241,15 @@ describe("model-assisted conversational understanding", () => {
       semanticHint,
       state,
       hasDeterministicallyResolvedReply: true,
-    })).toBe(false);
+    })).toBe(true);
   });
 
-  it("keeps a clear planning request on the deterministic fast path", () => {
+  it("sends a clear planning request through model understanding (v18.93)", () => {
     const messages = [{ role: "user" as const, content: "Plan my week" }];
     const frame = buildDialogueFrame(messages);
     const semanticHint = classifySemanticIntent(messages[0]!.content);
     expect(frame.intentHint).toBe("planning");
-    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(false);
+    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(true);
   });
 
   it("escalates misspelled action verbs instead of dropping the request at the regex router", () => {
@@ -315,7 +315,7 @@ describe("model-assisted conversational understanding", () => {
     expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state })).toBe(true);
   });
 
-  it("keeps a fully grounded day-part clarification on the fast path", () => {
+  it("sends a fully grounded day-part clarification through model understanding (v18.93)", () => {
     const state = {
       status: "collecting",
       intent: { originalRequest: "برای فردا یک تسک فیزیک از ساعت ۶ تا ۸ بساز" },
@@ -334,7 +334,7 @@ describe("model-assisted conversational understanding", () => {
     ];
     const frame = buildDialogueFrame(messages);
     const semanticHint = classifySemanticIntent(messages.map((item) => item.content).join("\n"));
-    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state })).toBe(false);
+    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state })).toBe(true);
   });
 
   it("escalates hypothetical and negated command wording before deterministic write routing", () => {
@@ -365,11 +365,11 @@ describe("model-assisted conversational understanding", () => {
     expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(true);
   });
 
-  it("keeps ordinary personal conversation on the lightweight path", () => {
+  it("sends ordinary personal conversation through model understanding (v18.93)", () => {
     const messages = [{ role: "user" as const, content: "امروز خیلی خسته‌ام" }];
     const frame = buildDialogueFrame(messages);
     const semanticHint = classifySemanticIntent(messages[0]!.content);
-    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(false);
+    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(true);
   });
 
   it("does not spend an understanding call on a greeting", () => {
@@ -379,10 +379,10 @@ describe("model-assisted conversational understanding", () => {
     expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(false);
   });
 
-  it("does not use the semantic fallback for a clear, high-confidence task command", () => {
+  it("uses model understanding even for a clear, high-confidence task command (v18.93)", () => {
     const messages = [{ role: "user" as const, content: "Add task: Buy a notebook" }];
     const frame = buildDialogueFrame(messages);
     const semanticHint = classifySemanticIntent(messages[0]!.content);
-    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(false);
+    expect(shouldUseConversationUnderstanding({ messages, frame, semanticHint, state: null })).toBe(true);
   });
 });

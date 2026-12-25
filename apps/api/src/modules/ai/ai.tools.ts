@@ -1001,7 +1001,7 @@ const TOOLS: Tool[] = [
           : workspaceId;
       const created = args.scenarioId || !hasTaskLinkedBlocks
         ? await createBlocks(userId, args.blocks!, manualOptions, manualWorkspaceId)
-        : await createMyWorkScheduleBlocks(userId, args.blocks!, workspaceId);
+        : await createMyWorkScheduleBlocks(userId, args.blocks!, workspaceId, new Date(), { allowOutsideAvailability: true });
       return {
         count: created.length,
         blocks: created.map((block) => ({
@@ -1254,7 +1254,7 @@ const TOOLS: Tool[] = [
   }),
   defineTool({
     name: "list_pending_actions",
-    description: "List approval-pending actions in the selected workspace (changes the assistant prepared that wait for the user's Approve & apply). Use when the user asks what is waiting for approval or what you prepared earlier. Returns action ids, tool names and human summaries; executing or rejecting happens in Action review, not by calling tools. The user approves each prepared action there — tell them what is waiting and ask them to review it.",
+    description: "List approval-pending actions in the selected workspace (changes prepared earlier that wait for the user's go-ahead). Use when the user asks what is waiting, refers to an earlier prepared change ('that task you prepared'), or before approving/rejecting/editing one. Returns action ids, tool names, summaries and the exact stored arguments — pass an id to approve_pending_action (user explicitly confirmed) or reject_pending_action (user cancelled, or you will replace it with a corrected version built from these args).",
     mode: "read",
     schema: z.object({ status: z.enum(["pending", "executing", "executed", "rejected", "failed"]).optional(), limit: z.number().int().min(1).max(50).optional() }).strict(),
     execute: async (userId, args, workspaceId) => {
@@ -1269,7 +1269,7 @@ const TOOLS: Tool[] = [
         items: rows.map((row) => {
           let summary = row.tool;
           try { summary = getTool(row.tool)?.summarize(row.args as never) ?? row.tool; } catch { summary = row.tool; }
-          return { id: row.id, tool: row.tool, status: row.status, summary, createdAt: row.createdAt };
+          return { id: row.id, tool: row.tool, status: row.status, summary, args: row.args, createdAt: row.createdAt };
         }),
       };
     },
@@ -1489,6 +1489,32 @@ const TOOLS: Tool[] = [
       const selectedWorkspaceId = await workspaceIdFor(userId, workspaceId);
       const result = await markAllNotificationsRead(userId, selectedWorkspaceId);
       return result;
+    },
+  }),
+
+  // v18.93: chat approval/cancellation is agent-driven. These write tools are
+  // executed directly by the chat runtime's approval path (same locks/expiry/
+  // audit as the Action Review buttons) and are never queued as pending
+  // actions themselves; the registry execute is a backstop that must never run.
+  defineTool({
+    name: "approve_pending_action",
+    description: "Approve and execute one pending action prepared earlier (identical execution to the Approve & apply button). Use ONLY when the user explicitly confirms in this conversation that a prepared change should go ahead (e.g. «تایید میدم، انجامش بده» or 'yes, apply it'). Resolve the exact actionId with list_pending_actions first — never guess ids; if several actions are pending and the user did not say which, name them and ask one question instead of approving. Returns the executed action with its result.",
+    mode: "write",
+    schema: z.object({ actionId: z.uuid() }).strict(),
+    summarize: () => "Approve pending action",
+    execute: async () => {
+      throw AppError.unprocessable("approve_pending_action is executed by the chat runtime, not the approval queue.");
+    },
+  }),
+
+  defineTool({
+    name: "reject_pending_action",
+    description: "Reject one pending prepared action so it will not be applied (identical to rejecting it in Action review). Use when the user cancels a prepared change, or when the user wants it changed: reject the outdated pending action, then prepare a corrected replacement with the proper create/update tool using the args from list_pending_actions. Resolve the exact actionId with list_pending_actions first — never guess ids.",
+    mode: "write",
+    schema: z.object({ actionId: z.uuid() }).strict(),
+    summarize: () => "Reject pending action",
+    execute: async () => {
+      throw AppError.unprocessable("reject_pending_action is executed by the chat runtime, not the approval queue.");
     },
   }),
 ];

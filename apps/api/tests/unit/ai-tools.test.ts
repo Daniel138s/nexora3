@@ -159,14 +159,17 @@ describe("tool catalog understandability (v18.90)", () => {
   });
 
   it("covers the whole project: goal structure, drafts, pending actions, reminders (v18.91)", () => {
-    expect(ALL_TOOL_NAMES.length).toBe(53);
+    expect(ALL_TOOL_NAMES.length).toBe(55);
     expect(READ_TOOL_NAMES.length).toBe(24);
-    expect(WRITE_TOOL_NAMES.length).toBe(29);
+    expect(WRITE_TOOL_NAMES.length).toBe(31);
     for (const name of ["create_goal", "update_goal", "delete_goal", "create_key_result", "update_key_result_value",
       "delete_key_result", "create_milestone", "update_milestone", "delete_milestone", "apply_goal_plan",
       "list_pending_actions", "list_goal_plan_drafts", "list_reminders", "create_reminder",
       "list_focus_sessions", "create_focus_session", "update_focus_session", "list_notifications",
-      "mark_notification_read", "mark_all_notifications_read"]) {
+      "mark_notification_read", "mark_all_notifications_read",
+      // v18.93: the agent itself approves/rejects pending actions by id
+      // after the user explicitly confirms in conversation.
+      "approve_pending_action", "reject_pending_action"]) {
       expect(ALL_TOOL_NAMES, name).toContain(name);
       expect(getTool(name)?.description.length, name).toBeGreaterThanOrEqual(70);
     }
@@ -177,6 +180,11 @@ describe("tool catalog understandability (v18.90)", () => {
     expect(byName.get("apply_goal_plan")).toContain("list_goal_plan_drafts");
     expect(byName.get("propose_goal_plan")).toContain("apply_goal_plan");
     expect(byName.get("list_pending_actions")).toContain("approve");
+    expect(byName.get("list_pending_actions")).toContain("arguments");
+    expect(byName.get("approve_pending_action")).toContain("list_pending_actions");
+    expect(byName.get("reject_pending_action")).toContain("list_pending_actions");
+    expect(getTool("approve_pending_action")?.mode).toBe("write");
+    expect(getTool("reject_pending_action")?.mode).toBe("write");
     expect(byName.get("create_focus_session")).toContain("update_focus_session");
     expect(byName.get("list_notifications")).toContain("mark_notification_read");
     expect(byName.get("mark_notification_read")).toContain("list_notifications");

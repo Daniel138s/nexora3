@@ -3,7 +3,7 @@ import { logger } from "../../infrastructure/logger.js";
 import { toLocalIsoDateTime } from "../../common/utils/time.js";
 import { aiGateway } from "./gateway.js";
 import { normalizeDialogueText, type DialogueMessage, type DialogueFrame } from "./dialogue-intelligence.js";
-import { hasNearMissIntentCue, isConservativeSpellingCorrection } from "./intent-typo-detection.js";
+import { isConservativeSpellingCorrection } from "./intent-typo-detection.js";
 import type { DialogueState } from "./dialogue-state.js";
 import type { SemanticIntentFrame } from "./semantic-intent.js";
 
@@ -63,19 +63,6 @@ export type ConversationUnderstandingInput = {
 
 const ACTIVE_DIALOGUE_STATUSES = new Set(["processing", "collecting", "ready_for_execution", "awaiting_approval", "needs_retry"]);
 
-const ACTION_TRIGGER_TERMS = [
-  "create", "make", "add", "build", "put", "schedule", "move", "delete", "remove", "update",
-  "change", "complete", "finish", "plan", "organize", "arrange", "reschedule", "set", "book", "cancel",
-  "fit", "slot", "reserve", "pencil", "squeeze", "include", "place", "insert",
-  "بساز", "بذار", "بزار", "بگذار", "حذف", "پاک", "منتقل", "جابجا", "تغییر", "ویرایش",
-  "تکمیل", "انجام", "بچین", "تنظیم", "اضافه", "ثبت", "قرار", "بنداز", "زمانبندی",
-];
-
-function hasActionVerbCue(text: string): boolean {
-  const tokens = text.split(/[^\p{L}\p{N}]+/u).filter((token) => token.length >= 3);
-  const phraseCue = /(?:جا\s*(?:باز|خالی)?\s*بده|جا\s*(?:باز|خالی)\s*کن|ببر(?:ش)?\s+تو\s+(?:برنامه|تقویم)|بنداز(?:ش)?\s+(?:برای|تو)|وقت.{0,18}(?:خالی|آزاد|پیدا|جور).{0,12}(?:کن|بده)|(?:یه|یک)?\s*(?:وقت|زمان|تایم).{0,20}(?:پیدا|جور|خالی|آزاد).{0,12}(?:کن|بده)|(?:پیدا|جور)\s*کن.{0,20}(?:وقت|زمان|تایم)|(?:make|find|get).{0,18}(?:some )?(?:time|room)|fit.{0,30}in|slot.{0,30}in|make.{0,20}room|pencil.{0,15}in|squeeze.{0,20}in)/iu.test(text);
-  return phraseCue || tokens.some((token) => ACTION_TRIGGER_TERMS.includes(token));
-}
 
 type EvidenceSource = string | DialogueMessage[];
 
@@ -180,115 +167,17 @@ export function shouldUseConversationUnderstanding(input: {
   hasDeterministicallyResolvedReply?: boolean;
   hasDeterministicallyResolvedRequest?: boolean;
 }): boolean {
+  // Agent-first (v18.93): the understanding model runs on essentially every
+  // turn. Semantic interpretation is the agent's job — keyword/regex cue
+  // scoring no longer decides whether the message gets understood. The only
+  // skips are truly empty input and pure greetings, where there is nothing
+  // to interpret. The hint/state fields remain in the signature for callers
+  // and tests; they no longer gate the decision.
   const latest = normalizeDialogueText(input.messages.at(-1)?.content ?? "");
   if (!latest || latest.length < 2) return false;
   if (input.frame.turnKind === "greeting") return false;
-  const nonExecutionIntentCue = /(?:نمی.?خوام|نمی.?خواهم|نمی.?خوام\s*(?:بسازی|بسازم|ایجاد)|نمی.?خواهم\s*(?:بسازی|بسازم|ایجاد)|don't|do not|never|not yet|should\s+i\b|should\s+we\b|what if|maybe|perhaps|would it be|is it better|به\s*نظرت|بهتره|آیا|می.?خوام\s*بدونم|می.?خواهم\s*بدانم|شاید|اگر|اگه)/iu.test(latest);
-  const typoTolerantIntentCue = hasNearMissIntentCue(latest);
-
-  const activeState = Boolean(input.state && ACTIVE_DIALOGUE_STATUSES.has(input.state.status));
-  const pendingApprovalConfirmation = input.state?.pendingOperation?.status === "pending"
-    && input.frame.turnKind === "confirmation";
-  // Approval is handled by the deterministic, ID-bound approval path. Sending
-  // a simple "yes" through semantic interpretation would add cost without
-  // improving safety or understanding.
-  if (pendingApprovalConfirmation) return false;
-
-  if (!nonExecutionIntentCue && !typoTolerantIntentCue && input.frame.turnKind !== "correction"
-    && (input.hasDeterministicallyResolvedReply || input.hasDeterministicallyResolvedRequest)) return false;
-
-  const dayPartAnswer = input.state?.lastQuestion?.expectedSlot === "date_time"
-    && /^(?:صبح|بامداد|ظهر|عصر|بعدازظهر|بعد از ظهر|شب|morning|afternoon|evening|night)$/iu.test(latest);
-  if (dayPartAnswer && input.state) {
-    const original = normalizeDialogueText(input.state.intent?.originalRequest ?? "");
-    const hasTitle = Boolean(
-      input.state.slots.title?.value
-      || input.state.slots.calendarTitle?.value
-      || input.state.slots.taskTitle?.value
-    );
-    const hasDate = Boolean(
-      input.state.slots.date?.value
-      || input.state.slots.dateExpression?.value
-      || input.state.slots.dueAt?.value
-      || /(?:\b20\d{2}-\d{2}-\d{2}\b|امروز|فردا|پس\s*فردا|today|tomorrow)/iu.test(original),
-    );
-    const hasRange = Boolean(
-      (input.state.slots.startsAt?.value && input.state.slots.endsAt?.value)
-      || input.state.slots.timeRangeExpression?.value
-      || /(?:\d{1,2}(?::\d{2})?\s*(?:تا|الی|to|until|[-–—])\s*\d{1,2}(?::\d{2})?)/iu.test(original),
-    );
-    // A simple day-part answer can stay on the fast path only if the earlier
-    // request's required entities are already durable. If the title/date/range
-    // was lost, ask the model to recover it from the conversation instead of
-    // asking the user to repeat information.
-    // A day-part answer only resolves the time ambiguity. If a required title
-    // was lost from durable state, escalate so the model can recover it from
-    // the active request's evidence; the model must still leave it missing if
-    // the user never supplied one.
-    if (hasTitle && hasDate && hasRange) return false;
-    return true;
-  }
-
-  const activeClarification = activeState && (
-    input.frame.referencesPreviousContext
-    || input.frame.turnKind === "short_reply"
-    || input.frame.turnKind === "continuation"
-    || input.frame.turnKind === "correction"
-    || Boolean(input.state?.lastQuestion)
-  );
-  if (activeClarification) return true;
-  if (input.frame.turnKind === "correction") return true;
-
-  const hasTemporalMarker = /(?:\b20\d{2}-\d{2}-\d{2}\b|امروز|فردا|پس\s*فردا|امشب|این\s*هفته|هفته\s*بعد|ماه\s*بعد|شنبه|یکشنبه|دوشنبه|سه\s*شنبه|چهارشنبه|پنجشنبه|جمعه|tomorrow|today|tonight|this week|next week|next month)/iu.test(latest);
-  const hasTimeDetail = /(?:\b\d{1,2}(?::\d{2})?\b|ساعت|از\s+.+\s+تا|\bfrom\b.+\bto\b|\bat\b)/iu.test(latest);
-  const compactTemporalRequest = hasTemporalMarker
-    && hasTimeDetail
-    && latest.length >= 8
-    && (!input.semanticHint.explicitMutation || input.semanticHint.confidence < 0.82);
-  const unparsedEntity = Boolean(input.hasUnparsedEntityCue);
-  const hasActionableDomain = input.semanticHint.domains.length > 0
-    || input.semanticHint.route !== "general_assistance"
-    || input.frame.intentHint !== "general_assistance";
-  const naturalPlanningSignal = /(?:سرم\s*شلوغه|کار\s*(?:ام|هام|های من)\s*(?:زیاده|زیادن|ریخته|تلنبار|مونده رو هم)|نمی.?رسم|وقت\s*کم\s*دارم|وقت.{0,18}(?:خالی|آزاد).{0,12}(?:کن|بده)|(?:یه|یک)?\s*(?:وقت|زمان|تایم).{0,20}(?:پیدا|جور|خالی|آزاد).{0,12}(?:کن|بده)|جا\s*(?:باز|خالی)\s*کن|جا\s*ندارم|سبک.?تر(?:ش)?\s*کن|فشار\s*کاری|از\s*برنامه\s*عقب|همه\s*کار(?:ام|هام)|به\s*همه\s*کارام\s*برسم|برنامه\s*(?:م|ام|مون|مان)?.{0,30}(?:مرتب|سبک|بچین|تنظیم|سامان|جمع|به\s*هم\s*ریخته)|همه\s*چی\s*قاطی\s*شده|سروسامان\s*(?:بده|بدش)|از\s*کجا\s*شروع\s*کنم|overwhelmed|overwhelming|too much on my plate|too much going on|can't keep up|cannot keep up|can't manage my workload|my workload is too much|my schedule is a mess|make room for|find.{0,18}(?:some )?time|lighten my (?:week|schedule|workload)|my week is packed|behind on my work|help me organize (?:my )?(?:week|day|schedule|work)|sort out my (?:week|schedule|workload)|get my schedule under control|make my workload manageable|fit everything in|prioriti[sz]e my (?:day|week|tasks)|too much work)/iu.test(latest);
-
-  // Keep the genuinely obvious, fully explicit command on the low-cost path.
-  // Non-canonical phrasing, typo-heavy text, active clarifications, and
-  // incomplete entities are escalated even when a keyword router happens to
-  // assign a reasonably high score.
-  const deterministicPlanningFastPath = input.frame.intentHint === "planning"
-    && input.frame.turnKind === "standalone_request"
-    && !unparsedEntity
-    && !typoTolerantIntentCue
-    && !naturalPlanningSignal
-    && !nonExecutionIntentCue;
-  if (deterministicPlanningFastPath) return false;
-
-  const deterministicFastPath = input.semanticHint.confidence >= 0.82
-    && input.semanticHint.domains.length > 0
-    && !unparsedEntity
-    && !typoTolerantIntentCue
-    && !compactTemporalRequest
-    && !nonExecutionIntentCue
-    && input.frame.turnKind === "standalone_request";
-  if (deterministicFastPath) return false;
-
-  const lowConfidenceWithEvidence = input.semanticHint.confidence < 0.82
-    && (input.semanticHint.domains.length > 0 || input.frame.referencesPreviousContext);
-  const unanchoredActionCue = input.semanticHint.domains.length === 0
-    && input.semanticHint.confidence < 0.82
-    && input.frame.intentHint === "general_assistance"
-    && hasActionVerbCue(latest);
-
-  return unparsedEntity
-    || typoTolerantIntentCue
-    || compactTemporalRequest
-    || naturalPlanningSignal
-    || nonExecutionIntentCue
-    || lowConfidenceWithEvidence
-    || unanchoredActionCue
-    || hasActionableDomain;
+  return true;
 }
-
 export function conversationUnderstandingRoute(
   understanding: ConversationUnderstanding | null,
 ): "workspace_change" | "workspace_insight" | "planning" | "general_assistance" | undefined {
