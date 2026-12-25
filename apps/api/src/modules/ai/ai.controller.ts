@@ -138,7 +138,7 @@ export const chatStream: RequestHandler = async (req, res) => {
     // Before the first byte the normal error handler can still answer with a proper status.
     if (!started) throw asChatError(error);
     const appError = error instanceof AppError ? error : undefined;
-    send("error", { message: appError?.message ?? "The assistant could not finish this reply.", code: appError?.code ?? "AI_PROVIDER_ERROR" });
+    send("error", { message: appError?.message ?? "The assistant could not finish this reply.", code: appError?.code ?? "AI_PROVIDER_ERROR", requestId: req.id });
     res.end();
   } finally {
     req.off("aborted", abortOnRequestClose);

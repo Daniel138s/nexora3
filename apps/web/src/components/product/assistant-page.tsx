@@ -468,7 +468,8 @@ export function AssistantProductPage() {
         return t("پاسخ کامل نشد؛ اتصال به سرویس هوش مصنوعی برقرار نشد. چند لحظه دیگر دوباره تلاش کن.", "The reply couldn't be completed because the AI service didn't respond. Please try again in a moment.");
       }
       if (error.status >= 500 || error.code === "INTERNAL_ERROR" || error.code === "UNKNOWN") {
-        return t(`سرور پاسخ نامعتبر برگرداند (HTTP ${error.status})؛ مطمئن شو سرور API روشن و به‌روز است و بعد دوباره تلاش کن.`, `The server returned an unexpected response (HTTP ${error.status}). Make sure the API server is running and up to date, then try again.`);
+        const ref = error.requestId ? ` · ${error.requestId}` : "";
+        return t(`سرور پاسخ نامعتبر برگرداند (HTTP ${error.status})؛ مطمئن شو سرور API روشن و به‌روز است و بعد دوباره تلاش کن.${ref}`, `The server returned an unexpected response (HTTP ${error.status}). Make sure the API server is running and up to date, then try again.${ref}`);
       }
       return error.message;
     }

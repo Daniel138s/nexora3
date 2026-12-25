@@ -8,6 +8,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly details?: { field: string; message: string }[],
+    /** Server request id (envelope/SSE), shown so users can match UI errors to API logs. */
+    readonly requestId?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -139,6 +141,7 @@ async function readBody<T>(res: Response): Promise<{ data: T; meta?: PageMeta }>
       res.status,
       error?.code ?? "UNKNOWN",
       error?.details,
+      typeof error?.requestId === "string" ? error.requestId : undefined,
     );
   }
   return { data: json.data as T, meta: json.meta };
@@ -251,7 +254,7 @@ async function stream<T>(path: string, body: unknown, onDelta?: (text: string) =
       if (parsed.event === "delta" && typeof payload.text === "string") onDelta?.(payload.text);
       else if (parsed.event === "done") result = payload as T;
       else if (parsed.event === "error") {
-        throw new ApiError(String(payload.message ?? "The assistant could not finish this reply."), 502, String(payload.code ?? "AI_PROVIDER_ERROR"));
+        throw new ApiError(String(payload.message ?? "The assistant could not finish this reply."), 502, String(payload.code ?? "AI_PROVIDER_ERROR"), undefined, typeof payload.requestId === "string" ? payload.requestId : undefined);
       }
     }
     if (done) break;
