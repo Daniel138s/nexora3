@@ -1,6 +1,11 @@
 import type { PageMeta, Session } from "./types";
 
-const BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api/v1";
+const LOCALHOST_DEV = typeof window !== "undefined"
+  && (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+// In local dev, call the API directly instead of through the Next rewrite
+// proxy, whose ~30s ceiling aborts long chat streams. NEXT_PUBLIC_API_URL
+// always wins when set.
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? (LOCALHOST_DEV ? `http://${window.location.hostname}:4000/api/v1` : "/api/v1");
 
 export class ApiError extends Error {
   constructor(
