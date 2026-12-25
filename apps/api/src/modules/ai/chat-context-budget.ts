@@ -85,6 +85,57 @@ export function fitChatHistoryWithinBudget(
   return result;
 }
 
+const SEGMENT_IMPORTANCE_RANK: Record<PromptSegment["importance"], number> = {
+  optional: 0,
+  relevant: 1,
+  required: 2,
+};
+
+/**
+ * Shrink assembled prompt segments until system + messages + tools fit the
+ * gateway input ceiling. The base system prompt is never dropped or
+ * truncated; optional evidence goes first, then relevant, then required
+ * segments are truncated (never dropped outright) as a last resort. This
+ * replaces the hard AI_CONTEXT_TOO_LARGE failure for turns whose persisted
+ * context (dialogue state, memories, workspace snapshots) grew large.
+ */
+export function fitChatPromptToBudget(input: {
+  segments: readonly PromptSegment[];
+  /** Chars already committed outside the system prompt (history + tool schemas). */
+  nonSystemChars: number;
+  maxInputChars: number;
+}): { segments: PromptSegment[]; fitted: boolean; droppedCategories: string[] } {
+  const overheadChars = 2500;
+  const systemBudget = Math.max(0, input.maxInputChars - input.nonSystemChars - overheadChars);
+  const sizeOf = (segments: readonly PromptSegment[]) =>
+    segments.reduce((sum, segment) => sum + segment.content.length, 0) + Math.max(0, segments.length - 1) * 2;
+  let segments = input.segments.map((segment) => ({ ...segment }));
+  const droppedCategories: string[] = [];
+  let fitted = false;
+  while (sizeOf(segments) > systemBudget) {
+    const candidates = segments.filter((segment) => segment.category !== "base_system_prompt");
+    if (candidates.length === 0) break;
+    candidates.sort((a, b) =>
+      SEGMENT_IMPORTANCE_RANK[a.importance] - SEGMENT_IMPORTANCE_RANK[b.importance]
+      || b.content.length - a.content.length);
+    const victim = candidates[0]!;
+    const overflow = sizeOf(segments) - systemBudget;
+    if (victim.importance === "required" && victim.content.length > 2000) {
+      const marker = "…[context trimmed to fit the AI input budget]";
+      const allowed = victim.content.length - overflow - marker.length;
+      if (allowed >= 1000 && allowed < victim.content.length) {
+        victim.content = `${victim.content.slice(0, allowed)}${marker}`;
+        fitted = true;
+        continue;
+      }
+    }
+    segments = segments.filter((segment) => segment !== victim);
+    droppedCategories.push(victim.category);
+    fitted = true;
+  }
+  return { segments, fitted, droppedCategories };
+}
+
 /** Provider usage is authoritative; this character estimate is attribution-only. */
 export function estimateTokensFromChars(chars: number): number {
   return Math.max(0, Math.ceil(Math.max(0, chars) / 3));

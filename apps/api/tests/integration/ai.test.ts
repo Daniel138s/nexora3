@@ -2582,6 +2582,112 @@ describe("persistent AI conversations", () => {
     });
   });
 
+  it("does not fail with AI_CONTEXT_TOO_LARGE when the persisted goal plan is huge (v18.94)", async () => {
+    const { token, user } = await signUp();
+    await boostAiQuota();
+    const workspace = await prisma.workspace.findFirstOrThrow({ where: { ownerId: user.id, type: "personal" } });
+    const conversation = await prisma.aiConversation.create({
+      data: { userId: user.id, workspaceId: workspace.id, title: "Life goal" },
+    });
+    const base = Date.now() - 20_000;
+    await prisma.aiConversationMessage.createMany({ data: [
+      { conversationId: conversation.id, role: "user", content: "میخواهم برای زندگیم هدف بزارم و بزارمش توی برنامه‌ام", createdAt: new Date(base) },
+      { conversationId: conversation.id, role: "assistant", content: "حتماً؛ برنامه‌ات را آماده می‌کنم.", createdAt: new Date(base + 1_000) },
+    ] });
+    // A maximal plan (~190k chars by schema limits) persisted in dialogue
+    // state after generation. Before v18.94 it was inlined into every later
+    // turn and the gateway rejected the request with AI_CONTEXT_TOO_LARGE.
+    const filler = "x".repeat(1_000);
+    const hugePlan = {
+      title: "برنامهٔ هدف زندگی",
+      deadline: "2027-09-22",
+      successCriteria: "هدف زندگی منظم و قابل پیگیری",
+      keyResults: [],
+      milestones: Array.from({ length: 12 }, (_, week) => ({
+        title: `هفته ${week + 1}`,
+        dueDate: "2027-01-01",
+        description: filler,
+        tasks: Array.from({ length: 15 }, () => ({ title: "تسک", description: filler, estimatedMinutes: 60, priority: "medium" })),
+      })),
+    };
+    const nowIso = new Date().toISOString();
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    await prisma.aiDialogueState.create({
+      data: {
+        conversationId: conversation.id,
+        revision: 3,
+        expiresAt: new Date(expiresAt),
+        state: {
+          schemaVersion: 1,
+          status: "collecting",
+          intent: {
+            route: "planning",
+            domain: "goal",
+            action: "plan",
+            operation: "planning",
+            confidence: 0.9,
+            originalRequest: "میخواهم برای زندگیم هدف بزارم و بزارمش توی برنامه‌ام",
+            startedAt: nowIso,
+          },
+          entities: { workspaceId: workspace.id, workspaceScope: "personal" },
+          slots: {},
+          missingSlots: [],
+          collectedAnswers: [],
+          pendingOperation: null,
+          lastQuestion: null,
+          lastUserMessage: "میخواهم برای زندگیم هدف بزارم و بزارمش توی برنامه‌ام",
+          lastAssistantMessage: "حتماً؛ برنامه‌ات را آماده می‌کنم.",
+          turnCount: 3,
+          updatedAt: nowIso,
+          expiresAt,
+          activeGoals: [{
+            id: "goal-context-1",
+            title: "هدف زندگی من",
+            description: "هدف زندگی من",
+            subject: "زندگیم",
+            desiredOutcome: "هدف زندگی منظم",
+            targetDurationDays: 365,
+            planWeeks: 52,
+            startDate: nowIso.slice(0, 10),
+            targetDate: "2027-09-22",
+            availableDailyMinutes: 60,
+            currentSkillLevel: null,
+            constraints: [],
+            plan: hugePlan,
+            planDraftId: "draft-1",
+            appliedGoalId: null,
+            scheduleProposalId: null,
+            planStatus: "current",
+            associatedTasks: [],
+            associatedCalendarEvents: [],
+            schedulingStatus: "needs_availability",
+            userApprovalStatus: "plan_review",
+            sourceConversationId: conversation.id,
+            confidence: 0.9,
+            provenance: {},
+            stage: "planning",
+            updatedAt: nowIso,
+          }],
+        },
+      },
+    });
+    const provider = new ScriptedProvider([
+      U({ route: "planning", domains: ["goal", "calendar"], action: "schedule", operation: "planning", referencesPreviousContext: true }),
+    ], [{ text: "برنامهٔ هدف را بررسی می‌کنم؛ کدام بخش را اول در تقویم بگذاریم؟", toolCalls: [] }]);
+    setAiProviderForTests(provider);
+
+    const res = await request(app).post(`${API}/ai/chat`).set(bearer(token)).send({
+      conversationId: conversation.id,
+      message: "هدف زندگی من رو بزار توی برنامه",
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data.reply).toBeTypeOf("string");
+    expect(res.body.data.reply).not.toContain("too much context");
+    for (const providerRequest of provider.requests) {
+      expect(providerRequest.system.length).toBeLessThan(env.AI_MAX_INPUT_CHARS);
+    }
+  });
+
   it("serializes concurrent turns for the same conversation with a durable lease", async () => {
     const { token } = await signUp();
     setAiProviderForTests(new ScriptedProvider([], [{ text: "Saved", toolCalls: [] }]));

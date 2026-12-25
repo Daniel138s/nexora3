@@ -1,0 +1,65 @@
+NEXORA v18.94.0 — Goal conversations no longer blow the AI context budget
+===========================================================================
+
+Problem
+-------
+A short goal request («میخواهم برای زندگیم هدف بزارم و بزارمش توی برنامه‌ام»)
+failed with 413 AI_CONTEXT_TOO_LARGE ("This AI request contains too much
+context. Shorten the request and try again."). Root cause: the persisted
+dialogue state inlined the FULL goal plan (`plan: goal.plan`) into every
+later turn of the conversation. A maximal plan (12 milestones x 15 tasks
+with 1000-char descriptions) is ~190k chars by schema limits — on top of
+the ~85k base prompt + tool schemas it exceeded AI_MAX_INPUT_CHARS
+(240,000) in the gateway, even with multiple active goals compounding it.
+
+Code
+----
+apps/api/src/modules/ai/dialogue-state.ts
+  - dialogueStatePromptContext: `plan` replaced by compact `planSummary`
+    (title, deadline, truncated successCriteria, milestone/task/keyResult
+    counts, milestone titles+dueDates+task counts) via
+    compactGoalPlanForPrompt — full plan text stays only in the Planner
+    draft. associatedTasks/associatedCalendarEvents capped at 100 ids +
+    total counts; constraints 20x300; collected slot values 300 chars;
+    collectedAnswers last 10 x 300 chars.
+
+apps/api/src/modules/ai/chat-context-budget.ts
+  - New fitChatPromptToBudget: shrinks assembled prompt segments to a
+    char budget — optional segments dropped first (largest first), then
+    relevant, then required segments truncated (never dropped); the
+    base_system_prompt segment is never dropped or truncated.
+
+apps/api/src/modules/ai/chat/chat.core.ts
+  - Fit runs once before the tool loop on the assembled system (so stall/
+    action repair rounds, which rebuild from `system`, also stay fitted),
+    with a reserve of MAX_TOOL_ROUNDS x MAX_TOOL_RESULT_CHARS + 5000 for
+    capped tool results appended in later rounds. Logs
+    chat.context_fitted_to_budget when trimming occurs. The gateway 413
+    remains as a last-resort backstop.
+
+Tests
+-----
+apps/api/tests/unit/dialogue-state.test.ts
+  - Compaction test: ~190k-char plan + 500 associated tasks produce a
+    prompt context < 8k chars with planSummary counts and no filler text.
+apps/api/tests/unit/chat-context-budget.test.ts
+  - fitChatPromptToBudget: no-op when fits; drop order optional ->
+    relevant -> (required truncated, not dropped); base prompt always kept.
+apps/api/tests/integration/ai.test.ts
+  - Seeded dialogue state with a maximal persisted plan + the exact user
+    goal message: HTTP 200 after the fix (reproduced the exact 413
+    AI_CONTEXT_TOO_LARGE before it).
+
+Version / docs
+--------------
+apps/api/src/config/version.ts        18.93.0 -> 18.94.0
+README.md                             v18.94 architecture note
+NEXORA_V18_94_CONTEXT_FIT_FA.md
+NEXORA_V18_94_CHANGED_FILES.txt       (this file)
+
+Verification
+------------
+- API tsc clean. Unit suite: 1277 passed / 3 pre-existing benchmark
+  failures (unchanged). ai.test.ts: 99/99.
+- E2E transcript (scripted provider): routine flow unchanged
+  (ask -> name -> pending -> executed).

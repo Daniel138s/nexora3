@@ -1,4 +1,22 @@
-## Current architecture — v18.93.0 / The Agent Understands and Acts Itself
+## Current architecture — v18.94.0 / Goal Conversations No Longer Blow the Context Budget
+
+A short goal request («میخواهم برای زندگیم هدف بزارم و بزارمش توی برنامه‌ام»)
+could fail with HTTP 413 `AI_CONTEXT_TOO_LARGE` ("This AI request contains
+too much context") because the persisted dialogue state inlined the
+**full goal plan** into every later turn of the conversation — a maximal
+plan is ~190k chars by schema limits, on top of the ~85k base prompt +
+tool schemas. Two fixes: the dialogue-state prompt context now carries a
+compact `planSummary` (title, deadline, counts, milestone titles — never
+task descriptions; the authoritative plan stays in the Planner draft) with
+capped id lists collected slots/answers, and the assembled chat prompt is
+fitted to the gateway ceiling before the first model call
+(`fitChatPromptToBudget`: optional evidence dropped first, relevant next,
+required segments truncated, base prompt always kept, with a reserve for
+tool-round growth). The 413 remains only as a last-resort backstop.
+Regression-tested end-to-end: a seeded ~190k-char persisted plan that
+reproduced the exact 413 now returns HTTP 200.
+
+## Previous architecture — v18.93.0 / The Agent Understands and Acts Itself
 
 The deterministic regex/keyword semantic policy is gone. The model now owns
 interpretation, tool selection/chaining and clarification on every

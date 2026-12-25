@@ -63,7 +63,7 @@ import {
   resolveActiveGoalReference,
   type PersistedGoalContext,
 } from "../goal-context.js";
-import { buildChatContextBudget, buildPromptAttribution, fitChatHistoryWithinBudget, type PromptSegment } from "../chat-context-budget.js";
+import { buildChatContextBudget, buildPromptAttribution, fitChatHistoryWithinBudget, fitChatPromptToBudget, type PromptSegment } from "../chat-context-budget.js";
 import { buildDecisionBriefing } from "../decision-core.js";
 import { formatPrefetch, planPrefetch, runPrefetch, type PrefetchResult } from "../chat-prefetch.js";
 import {
@@ -80,6 +80,12 @@ import {
 
 const MAX_TOOL_ROUNDS = 5;
 const MAX_TOOL_RESULT_CHARS = 4500;
+/**
+ * Reserve for tool rounds that append capped tool results (and short
+ * repair suffixes) after the initial prompt is fitted: the fitted first
+ * request must leave room for every later round of the same turn.
+ */
+const CHAT_CONTEXT_FIT_RESERVE_CHARS = MAX_TOOL_ROUNDS * MAX_TOOL_RESULT_CHARS + 5000;
 const ACTION_TTL_MS = 24 * 60 * 60 * 1000;
 const TASK_ACTION_EXECUTION_LEASE_MS = 2 * 60 * 1000;
 const VERSIONED_TASK_ACTIONS = new Set(["update_task", "delete_task"]);
@@ -1234,7 +1240,7 @@ async function completeChat(
         ? "full" as const
         : "lite" as const;
   const promptOptions = { locale: chatLocale, timezone: user.timezone, today, currentLocalDateTime: toLocalIsoDateTime(now, user.timezone) };
-  const systemSegments: PromptSegment[] = [];
+  let systemSegments: PromptSegment[] = [];
   const seenSystemSegmentContent = new Set<string>();
   const addSystemSegment = (category: string, content: string, importance: PromptSegment["importance"] = "required") => {
     if (seenSystemSegmentContent.has(content)) return;
@@ -1331,7 +1337,7 @@ async function completeChat(
     addSystemSegment("memory_unavailable_rule", "No relevant saved memory matched this request. Do not invent personal facts or claim to remember them.");
   }
   const systemParts = systemSegments.map((segment) => segment.content);
-  const system = systemParts.join("\n\n");
+  let system = systemParts.join("\n\n");
 
   // Use the selected history, not the unfiltered bounded history. This is
   // important after an explicit topic switch: stale task/calendar context must
@@ -1342,6 +1348,33 @@ async function completeChat(
       : { role: "assistant", text: message.content },
   );
   const tools = toolDefinitions(names);
+  // v18.94: fit the assembled prompt to the gateway input ceiling instead of
+  // failing the turn with AI_CONTEXT_TOO_LARGE. Persisted dialogue state,
+  // memories and workspace snapshots can grow with user data; optional
+  // evidence is dropped first and the base prompt is always kept. The
+  // reserve covers capped tool results appended by later rounds.
+  const preliminaryAttribution = buildPromptAttribution({
+    system,
+    segments: systemSegments,
+    messages: conversation,
+    tools,
+  });
+  const promptFit = fitChatPromptToBudget({
+    segments: systemSegments,
+    nonSystemChars: preliminaryAttribution.historyChars + preliminaryAttribution.toolSchemaChars,
+    maxInputChars: env.AI_MAX_INPUT_CHARS - CHAT_CONTEXT_FIT_RESERVE_CHARS,
+  });
+  if (promptFit.fitted) {
+    systemSegments = promptFit.segments;
+    system = systemSegments.map((segment) => segment.content).join("\n\n");
+    logger.warn({
+      feature: "chat",
+      event: "chat.context_fitted_to_budget",
+      droppedSegments: promptFit.droppedCategories,
+      inputCharsBefore: preliminaryAttribution.inputChars,
+      inputLimit: env.AI_MAX_INPUT_CHARS,
+    }, "Trimmed prompt segments to fit the AI input budget");
+  }
   const initialPromptAttribution = buildPromptAttribution({
     system,
     segments: systemSegments,

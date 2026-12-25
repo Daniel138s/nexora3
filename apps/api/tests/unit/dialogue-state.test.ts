@@ -686,6 +686,48 @@ describe("persistent dialogue state", () => {
     expect(otherWorkspace.activeGoals).toEqual([]);
   });
 
+  it("compacts a full goal plan in prompt context instead of inlining it (v18.94)", () => {
+    const goalState = deriveDialogueState({
+      ...baseInput,
+      previous: null,
+      messages: [{ role: "user", content: "I want to learn Deep Learning over the next eight weeks." }],
+      phase: "final",
+    });
+    const filler = "x".repeat(1000);
+    const hugePlan = {
+      title: "Deep Learning plan",
+      deadline: "2027-02-01",
+      successCriteria: "Pass the course",
+      keyResults: [{ title: "Accuracy" }],
+      milestones: Array.from({ length: 12 }, (_, week) => ({
+        title: `Week ${week + 1}`,
+        dueDate: "2027-01-15",
+        description: filler,
+        tasks: Array.from({ length: 15 }, () => ({ title: "task", description: filler })),
+      })),
+    };
+    const goal = goalState.activeGoals![0]!;
+    goal.plan = hugePlan;
+    goal.associatedTasks = Array.from({ length: 500 }, (_, i) => `task-${i}`);
+    const context = dialogueStatePromptContext(goalState, now)!;
+    const serialized = JSON.stringify(context);
+    // The full plan is ~190k chars; the prompt context must stay small.
+    expect(serialized.length).toBeLessThan(8000);
+    expect(serialized).not.toContain(filler);
+    const [contextGoal] = context.activeGoals as Array<Record<string, unknown>>;
+    expect(contextGoal).toMatchObject({
+      associatedTaskCount: 500,
+      planSummary: {
+        title: "Deep Learning plan",
+        milestoneCount: 12,
+        taskCount: 180,
+        keyResultCount: 1,
+      },
+    });
+    expect((contextGoal.associatedTasks as string[]).length).toBeLessThanOrEqual(100);
+    expect(contextGoal.plan).toBeUndefined();
+  });
+
   it("persists applied-goal task ids and schedule-review state", () => {
     const goalState = deriveDialogueState({
       ...baseInput,
