@@ -189,4 +189,38 @@ describe("tool catalog understandability (v18.90)", () => {
     expect(byName.get("list_notifications")).toContain("mark_notification_read");
     expect(byName.get("mark_notification_read")).toContain("list_notifications");
   });
+
+  it("ships a compact model-facing schema without regex patterns or annotation noise", () => {
+    const definitions = toolDefinitions();
+    expect(definitions.length).toBe(55);
+    const violations: string[] = [];
+    const walk = (node: unknown, path: string): void => {
+      if (Array.isArray(node)) return node.forEach((value, index) => walk(value, `${path}[${index}]`));
+      if (node && typeof node === "object") {
+        for (const [key, value] of Object.entries(node)) {
+          if (key === "pattern" || key === "additionalProperties" || key === "title" || key === "$schema") {
+            violations.push(`${path}.${key}`);
+          }
+          walk(value, `${path}.${key}`);
+        }
+      }
+    };
+    for (const definition of definitions) walk(definition.inputSchema, definition.name);
+    expect(violations).toEqual([]);
+
+    // Nullable unions collapse to a type array; bounds are preserved.
+    const createRoutine = definitions.find((tool) => tool.name === "create_routine")?.inputSchema as {
+      properties?: Record<string, { type?: unknown; maxLength?: unknown }>;
+    };
+    expect(createRoutine.properties?.description?.type).toEqual(["string", "null"]);
+    expect(createRoutine.properties?.description?.maxLength).toBe(2000);
+
+    // Core selection semantics survive the diet: names, types, required, enums.
+    const createTask = definitions.find((tool) => tool.name === "create_task")?.inputSchema as {
+      properties?: Record<string, unknown>;
+      required?: string[];
+    };
+    expect(createTask.properties?.title).toBeTruthy();
+    expect(createTask.required).toContain("title");
+  });
 });
