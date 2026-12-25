@@ -128,7 +128,10 @@ export class GapGptProvider implements AiProvider {
         ...(request.system ? [{ role: "system", content: request.system }] : []),
         ...request.messages.flatMap(toChatMessages),
       ],
-      ...(tools.length ? { tools, parallel_tool_calls: false, ...(request.toolChoice ? { tool_choice: { type: "function", function: { name: request.toolChoice.name } } } : {}) } : {}),
+      // No parallel_tool_calls restriction: independent reads should batch into
+      // one round-trip instead of one slow round per tool. The server executes
+      // a round's calls concurrently and the model still chooses every call.
+      ...(tools.length ? { tools, ...(request.toolChoice ? { tool_choice: { type: "function", function: { name: request.toolChoice.name } } } : {}) } : {}),
       ...this.reasoningParams(),
     };
     if (request.onTextDelta) {
